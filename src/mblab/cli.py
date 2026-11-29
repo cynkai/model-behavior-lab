@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 import pandas as pd
 import typer
+import yaml
 from pydantic import ValidationError
 from rich.console import Console
 from rich.markup import escape
@@ -70,8 +71,10 @@ from mblab.stats import Interval
 from mblab.study import (
     DEFAULT_TEMPLATE,
     DEFINITION_FILE,
+    GRADES_FILE,
     PLAN_FILE,
     RECORDS_FILE,
+    UNRECORDED_FILE,
     Study,
     StudyError,
     append_jsonl,
@@ -87,6 +90,7 @@ from mblab.study import (
     template_text,
     write_lock,
 )
+from mblab.task_pack import TaskPack, definition_with_pack, load_task_pack
 from mblab.trend import summarize_trend
 from mblab.validate import ValidationReport, validate_study
 
@@ -248,15 +252,39 @@ def init(
         str, typer.Option(help=f"Experiment template ({', '.join(available_templates())}).")
     ] = DEFAULT_TEMPLATE,
     force: Annotated[bool, typer.Option(help="Overwrite an existing experiment.yaml.")] = False,
+    task_pack: Annotated[
+        Path | None,
+        typer.Option("--task-pack", help="Replace the template tasks with a local JSON task pack."),
+    ] = None,
 ) -> None:
     """Create a study directory with an experiment definition to edit."""
     text = template_text(template)
     parsed = parse_definition(text, template)
-    directory.mkdir(parents=True, exist_ok=True)
-    target = directory / DEFINITION_FILE
-    if target.exists() and not force:
-        raise StudyError(f"{target} already exists (use --force to overwrite)")
-    target.write_text(text, encoding="utf-8")
+    if task_pack is not None:
+        parsed = definition_with_pack(parsed, load_task_pack(task_pack))
+        text = yaml.safe_dump(parsed.model_dump(mode="json"), sort_keys=False, allow_unicode=True)
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        target = directory / DEFINITION_FILE
+        with write_lock(directory, "init"):
+            if task_pack is not None:
+                if task_pack.resolve() == target.resolve():
+                    raise StudyError(
+                        "The task pack and output experiment.yaml must be separate files."
+                    )
+                study_data = (PLAN_FILE, RECORDS_FILE, GRADES_FILE, UNRECORDED_FILE)
+                if any(
+                    (directory / name).exists() or (directory / name).is_symlink()
+                    for name in study_data
+                ):
+                    raise StudyError(
+                        "Task packs require a fresh or unplanned study without records or grades."
+                    )
+            if target.exists() and not force:
+                raise StudyError(f"{target} already exists (use --force to overwrite)")
+            atomic_write_text(target, text)
+    except OSError as exc:
+        raise StudyError(f"Could not initialize {directory}: {exc}") from None
     console.print(f"Created {target}")
     console.print("Next steps:")
     if parsed.execution_method == "official_api":
@@ -349,11 +377,12 @@ def plan(
     show: Annotated[int, typer.Option(help="How many runs of the order to print.")] = 12,
 ) -> None:
     """Generate the randomized run order (plan.json) from experiment.yaml."""
-    definition = load_definition(study / DEFINITION_FILE)
+    definition_path = study / DEFINITION_FILE
+    if not study.is_dir():
+        raise StudyError(f"{definition_path} not found — run `mblab init` first or pass --study")
     plan_path = study / PLAN_FILE
-    new_plan = generate_plan(definition, seed=seed)
     with write_lock(study, "plan"):
-        # Read inside the lock, so a record saved a moment ago counts.
+        definition = load_definition(definition_path)
         existing = load_plan(plan_path)
         if existing is not None and not force:
             raise StudyError(
@@ -370,6 +399,7 @@ def plan(
                 "To change the design, start a new study directory (and a new "
                 "experiment_version)."
             )
+        new_plan = generate_plan(definition, seed=seed)
         save_plan(new_plan, plan_path)
     console.print(
         f"Wrote {plan_path}: {len(new_plan.runs)} runs = {len(definition.conditions)} conditions "
@@ -1358,6 +1388,21 @@ def export(
     console.print(f"Wrote {target} ({len(frame)} rows).")
     if a.synthetic:
         console.print(f"[bold red]{DEMO_BANNER}[/]")
+
+
+tasks_app = typer.Typer(help="Share and reuse registered tasks.", no_args_is_help=True)
+app.add_typer(tasks_app, name="tasks")
+
+
+@tasks_app.command("export")
+@_errors
+def tasks_export(study: StudyOpt = Path(".")) -> None:
+    """Print the study's task definitions as a portable JSON task pack."""
+    try:
+        definition = load_definition(study / DEFINITION_FILE)
+    except (OSError, UnicodeError) as exc:
+        raise StudyError(f"Could not read the study definition: {exc}") from None
+    typer.echo(TaskPack(tasks=definition.tasks).model_dump_json(indent=2))
 
 
 grade_app = typer.Typer(

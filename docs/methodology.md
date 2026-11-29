@@ -90,6 +90,34 @@ basis. Generated text follows fixed wording rules:
   the pilot displayed, verbatim; on a non-pilot study it warns that changing aliases now
   would be post-hoc.
 
+### Local task packs
+
+`mblab tasks export -s STUDY > pack.json` reads and validates only the current experiment
+definition. It exports the tasks in definition order, including prompts, scoring rules,
+reference answers, and any answer examples. It does not read or export plans, responses,
+records, or grades, and does not certify the source study's collection or results.
+
+The format is a local UTF-8 JSON object, `{"schema_version": 1, "tasks": [...]}`, with a
+nonempty list of ordinary task definitions. A pack can be user-authored or edited after
+export. It supplies data only: no executable code, dataset plugins, or remote fetching.
+`mblab init NEW --task-pack pack.json` replaces the selected template's entire task list;
+`--template openai-reasoning-effort` selects the API template instead of the default UI
+template. Task order is preserved in the definition; planning still randomizes runs.
+
+Initialization validates the pack and resulting experiment before writing the definition,
+including the scoring checks for reference answers and answer examples. Unknown fields,
+unsupported schema versions, and invalid tasks are rejected. The template supplies the
+remaining experiment metadata; review the title, hypotheses, conditions, platform, and
+API settings for suitability before planning. Valid scoring rules do not establish that
+the chosen tasks represent a broader population.
+
+Task-pack initialization refuses directories containing `plan.json`, `records.jsonl`,
+`grades.jsonl`, or `api-unrecorded.jsonl`, including when `--force` is supplied. Imported
+tasks become part of `experiment.yaml`, with no continuing dependency on the pack file.
+Later pack edits therefore have no effect. The plan freezes the imported tasks with the
+rest of the definition through its existing hash and snapshot; subsequent edits to the
+study definition remain subject to the pre-registration checks above.
+
 ## 5. Randomization
 
 All `condition × task × repetition` cells are run once. The default strategy,

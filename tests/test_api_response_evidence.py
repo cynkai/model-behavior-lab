@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+import yaml
+
+from mblab.agreement import summarize_agreement
+from mblab.analysis import analyze, build_results
+from mblab.costs import estimate_costs
+from mblab.grading import export_blind_sheet
+from mblab.plan import generate_plan
+from mblab.rates import RateCard, TokenRates
+from mblab.records import included_completions
+from mblab.schema import ApiReported
+from mblab.study import Study, StudyError, parse_definition, template_text
+from mblab.validate import validate_study
+
+from .conftest import FIXED_NOW, make_record
+
+
+def study_with_ids(tmp_path, response_ids, *, manual=False):
+    data = yaml.safe_load(template_text("openai-reasoning-effort"))
+    data["demo"] = True
+    data["tasks"] = [data["tasks"][0]]
+    if manual:
+        data["tasks"][0].pop("answer_examples", None)
+        data["tasks"][0]["scoring"] = {
+            "method": "manual",
+            "rubric": "1 = correct; 0 = incorrect",
+            "max_points": 1,
+            "pass_threshold": 1,
+        }
+    definition = parse_definition(yaml.safe_dump(data))
+    plan = generate_plan(definition, now=FIXED_NOW)
+    records = [
+        make_record(
+            definition,
+            plan,
+            run.run_id,
+            data_origin="synthetic",
+            latency_method="client_timer",
+            confounders={},
+            api_reported=ApiReported(
+                response_id=response_id,
+                model="returned-model",
+                service_tier="default",
+                input_tokens=100,
+                cached_input_tokens=0,
+                output_tokens=20,
+            ),
+        )
+        for run, response_id in zip(plan.runs, response_ids, strict=False)
+    ]
+    return Study(tmp_path, definition, plan, records, [])
+
+
+def duplicate_errors(study):
+    return [
+        issue for issue in validate_study(study).errors if issue.code == "duplicate_api_response"
+    ]
+
+
+def test_duplicate_ids_withhold_all_copies_from_scoring_and_usage(tmp_path):
+    study = study_with_ids(tmp_path, ["resp_same", " resp_same ", "resp_distinct"])
+    analysis = analyze(study)
+    assert list(analysis.included.run_id) == [study.records[2].run_id]
+    assert list(build_results(study).run_id) == [study.records[2].run_id]
+    assert analysis.conditions.n_scored.sum() == 1
+    assert analysis.api.input_tokens_sum.sum() == 100
+    assert analysis.api.output_tokens_sum.sum() == 20
+    assert list(analysis.left_out.values()) == [[r.run_id for r in study.records[:2]]]
+    assert len(duplicate_errors(study)) == 1
+    assert "resp_same" not in duplicate_errors(study)[0].message
+
+
+@pytest.mark.parametrize("ids", [[None, None], ["", "  "], ["resp_a", "resp_b"]])
+def test_identical_answers_without_duplicate_ids_remain_distinct(tmp_path, ids):
+    study = study_with_ids(tmp_path, ids)
+    assert study.records[0].response_text == study.records[1].response_text
+    assert len(analyze(study).included) == 2
+    assert len(list(included_completions(study))) == 2
+    assert not duplicate_errors(study)
+
+
+def test_protocol_excluded_copy_does_not_invalidate_included_observation_or_hide_cost(tmp_path):
+    study = study_with_ids(tmp_path, ["resp_same", " resp_same "])
+    study.records[1] = study.records[1].model_copy(update={"protocol_deviation": "wrong settings"})
+    assert list(analyze(study).included.run_id) == [study.records[0].run_id]
+    assert [r.run_id for r in included_completions(study)] == [study.records[0].run_id]
+    assert not duplicate_errors(study)
+    card = RateCard(
+        sha256="a" * 64,
+        rates={("returned-model", "default"): TokenRates(Decimal(1), Decimal(1), Decimal(1))},
+    )
+    costs = estimate_costs(study, card)
+    assert costs["unplaced_records"] == 0
+    assert costs["total"]["recorded_runs"] == 2
+    assert costs["total"]["priced_runs"] == 0
+    assert costs["total"]["unpriced_reasons"] == {"duplicate_response": 2}
+
+
+@pytest.mark.parametrize("invalid", ["unknown_run", "identity_conflict", "duplicate_run"])
+def test_unplaced_copy_does_not_contaminate_valid_observation(tmp_path, invalid):
+    study = study_with_ids(tmp_path, ["resp_same", " resp_same "])
+    if invalid == "unknown_run":
+        study.records[1] = study.records[1].model_copy(update={"run_id": "unplanned"})
+    elif invalid == "identity_conflict":
+        study.records[1] = study.records[1].model_copy(update={"repetition": 99})
+    else:
+        study.records.append(study.records[1])
+    assert list(analyze(study).included.run_id) == [study.records[0].run_id]
+    assert not duplicate_errors(study)
+
+
+def test_incomplete_duplicate_is_not_a_separate_observation(tmp_path):
+    study = study_with_ids(tmp_path, ["resp_same", "resp_same"])
+    study.records[1] = study.records[1].model_copy(update={"response_status": "incomplete"})
+    assert analyze(study).included.empty
+    assert not list(included_completions(study))
+    assert duplicate_errors(study)
+
+
+def test_duplicate_responses_are_ineligible_for_manual_grading_and_agreement(tmp_path):
+    study = study_with_ids(tmp_path, ["resp_same", "resp_same"], manual=True)
+    assert not list(included_completions(study))
+    assert summarize_agreement(study)[0].eligible_runs == 0
+    with pytest.raises(StudyError, match="no completed responses"):
+        export_blind_sheet(study)
+    study.records.append(
+        study_with_ids(tmp_path, [None, None, "resp_unique"], manual=True).records[2]
+    )
+    sheet, key, count = export_blind_sheet(study)
+    assert count == 1
+    assert sheet.is_file() and key.is_file()
+    assert summarize_agreement(study)[0].eligible_runs == 1
+
+
+@pytest.mark.parametrize("excluded_indices", [[], [1], [0, 1]])
+def test_billing_usage_omits_all_placed_duplicates_but_keeps_unique_deviations(
+    tmp_path, excluded_indices
+):
+    study = study_with_ids(tmp_path, ["resp_same", " resp_same ", "resp_unique"])
+    for index in [*excluded_indices, 2]:
+        study.records[index] = study.records[index].model_copy(
+            update={"protocol_deviation": "wrong settings"}
+        )
+    analysis = analyze(study)
+    assert analysis.api.usage_n.sum() == 1
+    assert analysis.api.input_tokens_sum.sum() == 100
+    assert analysis.api.output_tokens_sum.sum() == 20
+    assert len(analysis.included) == (1 if excluded_indices == [1] else 0)
+    warnings = [w for w in validate_study(study).warnings if w.code == "duplicate_api_usage"]
+    assert bool(warnings) == bool(excluded_indices)
+    assert all("resp_same" not in warning.message for warning in warnings)

@@ -15,12 +15,17 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from mblab.plan import diff_snapshots, planned_prompt
+from mblab.plan import diff_snapshots, plan_integrity_errors, planned_prompt
 from mblab.privacy import scan_text
-from mblab.records import identity_conflicts, included_completions
+from mblab.records import (
+    duplicate_api_response_runs,
+    identity_conflicts,
+    included_completions,
+    unplaced_records,
+)
 from mblab.schema import ManualGrade, RunRecord
 from mblab.scoring import usable_manual_grades
-from mblab.study import Study
+from mblab.study import RECORDS_FILE, Study
 
 Severity = Literal["error", "warning", "info"]
 _MAX_LISTED = 8
@@ -41,6 +46,7 @@ class ValidationReport:
     n_records: int = 0
     n_missing: int = 0
     n_excluded: int = 0
+    n_unreadable_records: int = 0
 
     def add(self, severity: Severity, code: str, message: str, run_id: str | None = None) -> None:
         self.issues.append(Issue(severity, code, message, run_id))
@@ -95,21 +101,26 @@ def _inversions(values: list[Any]) -> int:
 def order_adherence(study: Study) -> OrderAdherence | None:
     """How closely the runs were done in the planned random order.
 
-    Over every pair of recorded runs with different timestamps: the share done in the
-    planned order. None when fewer than two runs can be compared.
+    Over pairs of unique, placed attempts with different timestamps: the share done
+    in planned order. Protocol deviations remain attempts; ambiguous identities and
+    repeated API responses cannot establish separate timestamps. None when fewer
+    than two attempts can be compared.
     """
     plan = study.plan
     if plan is None:
         return None
     planned = plan.by_run_id()
-    seen: set[str] = set()
-    stamps = []
-    for rec in sorted(
-        (r for r in study.records if r.run_id in planned), key=lambda r: planned[r.run_id].sequence
-    ):
-        if rec.run_id not in seen:  # duplicates are reported elsewhere
-            seen.add(rec.run_id)
-            stamps.append(rec.timestamp)
+    unplaced = {run_id for ids in unplaced_records(study).values() for run_id in ids}
+    unavailable = unplaced | duplicate_api_response_runs(
+        study, include_excluded=True, unplaced=unplaced
+    )
+    stamps = [
+        rec.timestamp
+        for rec in sorted(
+            (r for r in study.records if r.run_id not in unavailable),
+            key=lambda r: planned[r.run_id].sequence,
+        )
+    ]
     ties = sum(n * (n - 1) // 2 for n in Counter(stamps).values())
     pairs = len(stamps) * (len(stamps) - 1) // 2 - ties
     if pairs <= 0:
@@ -155,6 +166,8 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
     now = now or datetime.now().astimezone()
 
     for err in study.load_errors:
+        if err.file == RECORDS_FILE:
+            report.n_unreadable_records += 1
         report.add("error", "unreadable_line", f"{err.file} line {err.line}: {err.message}")
 
     if not definition.documented_facts:
@@ -168,16 +181,15 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
     if plan is None:
         if study.records:
             report.add("error", "no_plan", "Records exist but plan.json is missing.")
+        elif study.grades or study.unrecorded_attempts:
+            report.add("error", "no_plan", "Grades or API attempts exist but plan.json is missing.")
         else:
             report.add("info", "no_plan", "No plan yet — run `mblab plan`.")
         return report
 
     report.n_planned = len(plan.runs)
-    run_ids = [r.run_id for r in plan.runs]
-    if len(set(run_ids)) != len(run_ids):
-        report.add("error", "plan_corrupt", "plan.json contains duplicate run ids.")
-    if sorted(r.sequence for r in plan.runs) != list(range(1, len(plan.runs) + 1)):
-        report.add("error", "plan_corrupt", "plan.json sequence numbers are not 1..N.")
+    for message in plan_integrity_errors(plan):
+        report.add("error", "plan_corrupt", message)
 
     condition_ids = {c.id for c in definition.conditions}
     task_ids = {t.id for t in definition.tasks}
@@ -428,7 +440,8 @@ def _check_dataset_level(study: Study, report: ValidationReport) -> None:
             "order_deviation",
             f"The planned random order was followed for {adherence.share:.0%} of run pairs "
             f"({adherence.discordant} of {adherence.pairs} pairs were done in the reverse "
-            "order). Time trends (app updates, practice, server load) can then differ "
+            "order), considering only comparable recorded attempts with distinct timestamps. "
+            "Time trends (app updates, practice, server load) can then differ "
             "between conditions.",
         )
 
@@ -450,6 +463,25 @@ def _check_api_records(study: Study, report: ValidationReport) -> None:
     definition = study.definition
     if definition.execution_method != "official_api":
         return
+    duplicates = duplicate_api_response_runs(study)
+    if duplicates:
+        run_ids = [record.run_id for record in study.records if record.run_id in duplicates]
+        report.add(
+            "error",
+            "duplicate_api_response",
+            "Several included runs carry the same API response ID; all copies are left out "
+            f"of analysis and manual grading: {_listed(run_ids)}.",
+        )
+    billing_duplicates = duplicate_api_response_runs(study, include_excluded=True)
+    if billing_duplicates - duplicates:
+        report.add(
+            "warning",
+            "duplicate_api_usage",
+            "Several placed runs carry the same API response ID, including protocol deviations; "
+            "all copies are omitted from token totals and remain unpriced in cost estimates. "
+            "A unique protocol-included observation remains eligible for analysis: "
+            f"{_listed([r.run_id for r in study.records if r.run_id in billing_duplicates])}.",
+        )
     option_ids = {o.id for o in definition.selection_options}
     no_values: list[str] = []
     mismatch: list[str] = []

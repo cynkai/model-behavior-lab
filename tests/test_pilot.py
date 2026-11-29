@@ -94,7 +94,7 @@ def test_pilot_records_are_labelled_and_never_fit_the_main_study(study_dir):
     a = analyze(main)
     assert a.results.empty
     assert a.left_out == {"run not planned or task not defined": [r.run_id for r in pilot.records]}
-    assert any("left out of every number" in lim.text for lim in a.limitations)
+    assert any("left out of performance results" in lim.text for lim in a.limitations)
 
 
 def test_cli_pilot_and_labels(study_dir):

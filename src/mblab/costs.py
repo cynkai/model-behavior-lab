@@ -11,7 +11,7 @@ from typing import TypedDict
 from pydantic import ValidationError
 
 from mblab.rates import RateCard
-from mblab.records import unplaced_records
+from mblab.records import api_response_id, unplaced_records
 from mblab.schema import ExperimentDefinition, RunRecord
 from mblab.study import RECORDS_FILE, Study, StudyError, read_unrecorded_log
 
@@ -113,11 +113,6 @@ def _price(record: RunRecord, card: RateCard) -> Fraction | str:
     ) / 1_000_000
 
 
-def _response_id(record: RunRecord) -> str:
-    usage = record.api_reported
-    return (usage.response_id or "").strip() if usage is not None else ""
-
-
 def estimate_costs(study: Study, card: RateCard) -> CostEstimate:
     """Price all placed responses, including deviations and incomplete responses."""
     plan = study.require_plan()
@@ -147,7 +142,7 @@ def estimate_costs(study: Study, card: RateCard) -> CostEstimate:
         )
     left_out = {run_id for ids in unplaced_records(study).values() for run_id in ids}
     placed = [record for record in study.records if record.run_id not in left_out]
-    response_ids = Counter(_response_id(record) for record in placed)
+    response_ids = Counter(api_response_id(record) for record in placed)
     subtotals = {condition_id: _Subtotal() for condition_id in current_conditions}
     total = _Subtotal()
     unmatched: Counter[tuple[str | None, str | None]] = Counter()
@@ -157,7 +152,7 @@ def estimate_costs(study: Study, card: RateCard) -> CostEstimate:
                 "record condition is absent from the definition; restore the planned definition"
             )
         usage = record.api_reported
-        response_id = _response_id(record)
+        response_id = api_response_id(record)
         result = (
             "duplicate_response"
             if response_id and response_ids[response_id] > 1

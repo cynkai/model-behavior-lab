@@ -18,7 +18,7 @@ import pandas as pd
 from mblab.agreement import TaskAgreement, summarize_agreement
 from mblab.formatting import confidence_label
 from mblab.plan import diff_snapshots
-from mblab.records import unplaced_records
+from mblab.records import analysis_exclusions, duplicate_api_response_runs
 from mblab.schema import AnalysisPlan, ExperimentDefinition, RunPlan
 from mblab.scoring import score_record
 from mblab.stats import (
@@ -64,6 +64,7 @@ OUTCOMES = [
     "not_scorable",
     "pending",
     "excluded",
+    "invalid_record",
     "missing",
 ]
 
@@ -140,6 +141,32 @@ class OverrideAssessment:
     note: str | None = None
 
 
+@dataclass(frozen=True)
+class RecordCoverage:
+    """Readable rows partition into included, protocol-excluded and invalid rows.
+
+    Missing counts planned runs with no readable row bearing their run ID.
+    """
+
+    planned: int
+    readable_rows: int
+    included: int
+    protocol_excluded: int
+    invalid_rows: int
+    unreadable_rows: int
+    missing_runs: int
+
+    @property
+    def has_record_lines(self) -> bool:
+        return bool(self.readable_rows or self.unreadable_rows)
+
+    @property
+    def empty_message(self) -> str:
+        if self.has_record_lines:
+            return "No included observations are available for performance results."
+        return "No observations recorded yet."
+
+
 @dataclass
 class Analysis:
     definition: ExperimentDefinition
@@ -162,7 +189,7 @@ class Analysis:
     limitations: list[Limitation] = field(default_factory=list)
     claims: list[Claim] = field(default_factory=list)
     primary_latency_method: str | None = None
-    #: Run ids of records left out of every number, by reason (see ``unplaced_records``).
+    #: Run IDs of records left out of performance results, by reason (see ``analysis_exclusions``).
     left_out: dict[str, list[str]] = field(default_factory=dict)
     #: Records collected under an experiment.yaml whose hash differs from plan.json's.
     n_records_changed_definition: int = 0
@@ -185,6 +212,30 @@ class Analysis:
         return not self.included.empty
 
     @property
+    def registration_note(self) -> str:
+        if self.plan is None:
+            return "Using the current experiment definition. No registered plan is on file."
+        if any(issue.code == "plan_corrupt" for issue in self.validation.errors):
+            return "Using the current experiment definition. The stored registration failed validation."
+        if self.plan.definition_sha256 != self.definition.sha256():
+            return "The current experiment definition differs from the definition saved at registration."
+        return "The current experiment definition matches the definition saved at registration."
+
+    @property
+    def coverage(self) -> RecordCoverage:
+        v = self.validation
+        protocol_excluded = int(self.results["excluded"].sum()) if not self.results.empty else 0
+        return RecordCoverage(
+            planned=v.n_planned,
+            readable_rows=v.n_records,
+            included=len(self.results) - protocol_excluded,
+            protocol_excluded=protocol_excluded,
+            invalid_rows=v.n_records - len(self.results),
+            unreadable_rows=v.n_unreadable_records,
+            missing_runs=v.n_missing,
+        )
+
+    @property
     def has_scored_data(self) -> bool:
         return bool(self.has_data and self.conditions["n_scored"].sum() > 0)
 
@@ -201,6 +252,7 @@ class Analysis:
             "definition_sha256": self.definition.sha256(),
             "synthetic_data": self.synthetic,
             "settings": self.settings.__dict__,
+            "coverage": asdict(self.coverage),
             "environment": self.environment,
             "primary_latency_method": self.primary_latency_method,
             "conditions": frame(self.conditions),
@@ -353,10 +405,10 @@ def build_results(study: Study, left_out: set[str] | None = None) -> pd.DataFram
     is_api = definition.execution_method == "official_api"
 
     if left_out is None:
-        left_out = {run_id for ids in unplaced_records(study).values() for run_id in ids}
+        left_out = {run_id for ids in analysis_exclusions(study).values() for run_id in ids}
     rows = []
     for rec in study.records:
-        if rec.run_id in left_out:  # see unplaced_records; validation reports them
+        if rec.run_id in left_out:  # see analysis_exclusions; validation reports them
             continue
         run = plan_runs[rec.run_id]
         task = tasks[rec.task_id]
@@ -568,10 +620,14 @@ def summarize_tasks(definition: ExperimentDefinition, results: pd.DataFrame) -> 
 
 
 def repetition_grid(
-    definition: ExperimentDefinition, plan: RunPlan | None, results: pd.DataFrame
+    definition: ExperimentDefinition,
+    plan: RunPlan | None,
+    results: pd.DataFrame,
+    invalid_run_ids: set[str] | frozenset[str] = frozenset(),
 ) -> pd.DataFrame:
     """One cell per planned run (condition x task x repetition), including missing ones."""
     by_run = {} if results.empty else results.set_index("run_id")["outcome"].to_dict()
+    by_run.update(dict.fromkeys(invalid_run_ids, "invalid_record"))
     rows = []
     if plan:
         for run in plan.runs:
@@ -623,7 +679,9 @@ def summarize_labels(definition: ExperimentDefinition, results: pd.DataFrame) ->
     return pd.DataFrame(rows, columns=["condition_id", *LABEL_CLASSES])
 
 
-def summarize_api(definition: ExperimentDefinition, results: pd.DataFrame) -> pd.DataFrame:
+def summarize_api(
+    definition: ExperimentDefinition, results: pd.DataFrame, duplicate_usage: set[str] | None = None
+) -> pd.DataFrame:
     """Per condition: what the API reported (official_api studies only).
 
     Counts and medians use only runs where the API returned the value; ``*_n``
@@ -658,8 +716,10 @@ def summarize_api(definition: ExperimentDefinition, results: pd.DataFrame) -> pd
         echoed = sub["api_reasoning_effort"].dropna() if not sub.empty else pd.Series(dtype=object)
         reasoning = describe(sub["api_reasoning_tokens"].dropna().tolist() if not sub.empty else [])
         output = describe(sub["api_output_tokens"].dropna().tolist() if not sub.empty else [])
-        # Token totals count every recorded response, excluded runs too: they were billed.
+        # Deviations consume tokens too, but repeated IDs cannot establish distinct usage.
         billed = results[results["condition_id"] == cond.id] if not results.empty else results
+        if duplicate_usage and not billed.empty:
+            billed = billed[~billed["run_id"].isin(duplicate_usage)]
         both = (
             billed[billed["api_input_tokens"].notna() & billed["api_output_tokens"].notna()]
             if not billed.empty
@@ -1387,7 +1447,7 @@ def build_limitations(analysis: Analysis) -> list[Limitation]:
 
     res = analysis.results
     if analysis.plan is not None:
-        missing = len(analysis.plan.runs) - len(res)
+        missing = analysis.validation.n_missing
         if missing > 0:
             out.append(
                 Limitation(
@@ -1421,8 +1481,8 @@ def build_limitations(analysis: Analysis) -> list[Limitation]:
         out.append(
             Limitation(
                 "data",
-                f"{total} record(s) are left out of every number because they cannot be "
-                f"matched to the plan ({reasons}). `mblab validate` lists them.",
+                f"{total} record(s) are left out of performance results ({reasons}). "
+                "`mblab validate` lists them.",
             )
         )
     if res.empty:
@@ -1704,7 +1764,7 @@ def analyze(study: Study, settings: AnalysisSettings | None = None) -> Analysis:
     if settings is None:
         settings = AnalysisSettings.preregistered(study.definition, study.plan)
     definition = study.definition
-    unplaced = unplaced_records(study)
+    unplaced = analysis_exclusions(study)
     left_out = {run_id for ids in unplaced.values() for run_id in ids}
     results = build_results(study, left_out)
     inc = results[~results["excluded"]] if not results.empty else results
@@ -1726,13 +1786,15 @@ def analyze(study: Study, settings: AnalysisSettings | None = None) -> Analysis:
         conditions=conditions,
         latency=summarize_latency(definition, results),
         tasks=summarize_tasks(definition, results),
-        grid=repetition_grid(definition, study.plan, results),
+        grid=repetition_grid(definition, study.plan, results, left_out),
         difficulty=summarize_difficulty(definition, results),
         labels=labels,
         comparisons=pairwise_comparisons(definition, results, settings, primary),
         overrides=assess_overrides(definition, results, labels, settings, primary),
         environment=environment,
-        api=summarize_api(definition, results),
+        api=summarize_api(
+            definition, results, duplicate_api_response_runs(study, include_excluded=True)
+        ),
         validation=validate_study(study),
         primary_latency_method=primary,
         left_out=unplaced,

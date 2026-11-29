@@ -6,12 +6,71 @@ import random
 from datetime import datetime
 from typing import Any
 
+from pydantic import ValidationError
+
 from mblab import __version__
 from mblab.schema import ExperimentDefinition, PlannedRun, RunPlan
 
 #: Prefix of every run id in a pilot study's plan, so a pilot record or a filled-in
 #: pilot CSV can never be taken for a run of the main study.
 PILOT_RUN_PREFIX = "pilot:"
+
+
+def plan_integrity_errors(plan: RunPlan) -> list[str]:
+    """Check registration against its original snapshot, allowing custom IDs and order."""
+    errors = []
+    run_ids = [run.run_id for run in plan.runs]
+    if len(set(run_ids)) != len(run_ids):
+        errors.append("plan.json contains duplicate run ids.")
+    if sorted(run.sequence for run in plan.runs) != list(range(1, len(plan.runs) + 1)):
+        errors.append("plan.json sequence numbers are not 1..N.")
+    try:
+        definition = ExperimentDefinition.model_validate(plan.definition_snapshot)
+    except ValidationError:
+        errors.append("plan.json definition snapshot is not a valid experiment definition.")
+        return errors
+    if definition.sha256() != plan.definition_sha256:
+        errors.append("plan.json definition snapshot does not match its registered hash.")
+    if (
+        plan.experiment_id != definition.experiment_id
+        or plan.experiment_version != definition.experiment_version
+        or plan.strategy != definition.randomization.strategy
+    ):
+        errors.append("plan identity or strategy differs from the definition.")
+
+    conditions = {condition.id: condition for condition in definition.conditions}
+    task_ids = {task.id for task in definition.tasks}
+    slots = [(run.condition_id, run.task_id, run.repetition) for run in plan.runs]
+    if (
+        len(slots) != definition.planned_run_count
+        or len(set(slots)) != len(slots)
+        or any(
+            condition not in conditions
+            or task not in task_ids
+            or not 1 <= rep <= definition.repetitions
+            for condition, task, rep in slots
+        )
+    ):
+        errors.append("plan does not contain the complete registered run matrix.")
+    for run in plan.runs:
+        condition = conditions.get(run.condition_id)
+        if condition is None:
+            continue
+        block = (
+            run.repetition if definition.randomization.strategy == "blocked_by_repetition" else 1
+        )
+        if (
+            run.experiment_id != definition.experiment_id
+            or run.experiment_version != definition.experiment_version
+            or run.platform != definition.platform
+            or run.execution_method != definition.execution_method
+            or run.model_selection != condition.model_selection
+            or run.message_override != condition.message_override
+            or run.block != block
+        ):
+            errors.append("a planned run differs from its registered condition.")
+            break
+    return errors
 
 
 def make_run_id(condition_id: str, task_id: str, repetition: int) -> str:
@@ -21,7 +80,10 @@ def make_run_id(condition_id: str, task_id: str, repetition: int) -> str:
 
 def planned_prompt(plan: RunPlan, task_id: str) -> str | None:
     """The prompt of ``task_id`` as pre-registered in plan.json's definition snapshot."""
-    for task in plan.definition_snapshot.get("tasks", []):
+    tasks = plan.definition_snapshot.get("tasks", [])
+    if not isinstance(tasks, list):
+        return None
+    for task in tasks:
         if isinstance(task, dict) and task.get("id") == task_id:
             prompt = task.get("prompt")
             return prompt if isinstance(prompt, str) else None
@@ -113,7 +175,7 @@ def diff_snapshots(old: Any, new: Any, path: str = "") -> list[str]:
     if isinstance(old, list) and isinstance(new, list):
         changes = []
         # Lists of objects with ids (conditions, tasks, ...) are compared by id.
-        if all(isinstance(x, dict) and "id" in x for x in old + new):
+        if all(isinstance(x, dict) and isinstance(x.get("id"), str) for x in old + new):
             old_by = {x["id"]: x for x in old}
             new_by = {x["id"]: x for x in new}
             for key in list(old_by) + [k for k in new_by if k not in old_by]:

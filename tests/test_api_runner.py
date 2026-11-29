@@ -89,6 +89,7 @@ def connection_error(cause: BaseException | None) -> APIConnectionError:
 def make_response(
     text: str = "Working.\nANSWER: 265",
     *,
+    response_id: str = "resp_test",
     status: str = "completed",
     effort: str | None = "low",
     reasoning_tokens: int | None = 128,
@@ -104,7 +105,7 @@ def make_response(
         None if reasoning_tokens is None else SimpleNamespace(reasoning_tokens=reasoning_tokens)
     )
     return SimpleNamespace(
-        id="resp_test",
+        id=response_id,
         model="test-model-2026-01-01",
         status=status,
         output=[SimpleNamespace(type="message", content=content)],
@@ -142,7 +143,11 @@ class FakeClient:
             raise item
         if item is None:
             effort = kwargs["reasoning"]["effort"]
-            return make_response(f"ANSWER: {CORRECT[kwargs['input']]}", effort=effort)
+            return make_response(
+                f"ANSWER: {CORRECT[kwargs['input']]}",
+                effort=effort,
+                response_id=f"resp_call_{len(self.calls)}",
+            )
         return item
 
 
@@ -355,7 +360,7 @@ def test_requests_follow_the_plan_and_copy_only_returned_values(api_study, fake,
     assert rec.client_version == "openai-python 0.0.0-fake"
     assert rec.response_status == "completed"
     reported = rec.api_reported
-    assert reported.model == "test-model-2026-01-01" and reported.response_id == "resp_test"
+    assert reported.model == "test-model-2026-01-01" and reported.response_id == "resp_call_1"
     assert (reported.input_tokens, reported.output_tokens, reported.reasoning_tokens) == (
         100,
         300,
@@ -368,7 +373,7 @@ def test_requests_follow_the_plan_and_copy_only_returned_values(api_study, fake,
 def test_missing_values_stay_missing(api_study, fake):
     fake.client.script = [
         make_response(usage=False, effort=None),
-        make_response(reasoning_tokens=None),
+        make_response(reasoning_tokens=None, response_id="resp_second"),
     ]
     _send(api_study, fake, limit=2)
     first, second = Study.load(api_study).records
@@ -476,6 +481,23 @@ def test_key_is_never_written_or_echoed(api_study, fake):
     for path in api_study.rglob("*"):
         if path.is_file():
             assert FAKE_KEY not in path.read_text(encoding="utf-8"), path
+
+
+def test_corrupt_registration_blocks_preview_and_send(api_study, fake):
+    study = Study.load(api_study)
+    plan = study.require_plan()
+    truncated = plan.model_copy(update={"runs": plan.runs[:-1]})
+    save_plan(truncated, study.plan_path)
+    invalid_study = Study.load(api_study)
+    preview = runner.invoke(app, ["run-api", "-s", str(api_study), "--dry-run"], env=ENV)
+    assert preview.exit_code == 2 and "registered run matrix" in preview.output
+    with pytest.raises(StudyError, match="registered run matrix"):
+        api_runner.send_runs(
+            invalid_study, truncated.runs[:1], client=fake.client, sdk=fake.module, min_interval=0
+        )
+    assert fake.client.calls == []
+    assert not study.records_path.exists()
+    assert not (api_study / api_runner.UNRECORDED_FILE).exists()
 
 
 def test_refuses_ui_studies_and_changed_definitions(study_dir, api_study):
@@ -613,7 +635,9 @@ def test_tracebacks_do_not_print_the_key(api_study, tmp_path, mode):
 def test_validation_flags_api_inconsistencies(api_study, fake):
     fake.client.script = [
         make_response(effort="high"),  # first run requests medium
-        SimpleNamespace(**{**vars(make_response()), "model": "other-model"}),
+        SimpleNamespace(
+            **{**vars(make_response(response_id="resp_other")), "model": "other-model"}
+        ),
     ]
     _send(api_study, fake, limit=2)
     codes = {i.code for i in validate_study(Study.load(api_study)).warnings}

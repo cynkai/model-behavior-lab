@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Registered evidence and report verification
+
+- Validation checks that the stored plan covers each registered condition, task and
+  repetition once with the settings in its original definition. API previews and sends
+  require a valid plan.
+- Analysis and blind grading omit included API records that share a nonempty response
+  ID. Usage totals also check protocol-excluded records for shared IDs.
+- Reports, analysis JSON and the dashboard distinguish missing runs from unreadable,
+  invalid and protocol-excluded records. Report verification handles carriage returns
+  and compares result rows even when their labels resemble generation metadata.
+
 ### Pilot and demo destinations
 
 - `mblab pilot` and `mblab demo` protect existing studies, observations, grades and

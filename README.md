@@ -403,12 +403,20 @@ Everything is a local file. There is no database and no server-side component.
   overrides of merged defaults still work. A repeated JSON key also invalidates a saved
   plan or the affected ledger line. For study records, grades and held API attempts,
   `mblab validate` identifies the unreadable line and analysis omits its contents.
+- **Check collection coverage.** `mblab validate` checks the full condition × task ×
+  repetition matrix against the definition stored at registration. `mblab run-api`
+  checks it before preview and again before sending. In reports and
+  `mblab analyze --json FILE`, a planned run is missing when no readable row bears
+  its ID. A duplicate or invalid row can be present without contributing an outcome.
 - **Records must fit the plan.** Imports refuse a record whose run is not planned or
   whose experiment, condition, selections, task, or repetition differ from the plan, so
   pilot records (run ids `pilot:…`) or another study's file cannot slip in. Analysis
   leaves out any such record already in the study and every copy of a run recorded
   twice, says how many in the limitations, and the report opens with a banner while
-  validation finds errors. `official_api` studies take no hand-entered rows.
+  validation finds errors. In API studies, included runs sharing a nonempty response
+  ID are also omitted from analysis and blind grading. Usage totals omit every
+  placed row with a shared ID, including protocol deviations. `official_api`
+  studies take no hand-entered rows.
 - **Confounders and run order.** Tool use and usage-limit notices are asked fresh for
   every run, never copied from the previous one. Values outside a confounder's
   `recommended` ones are listed per condition in the limitations (also when every run has

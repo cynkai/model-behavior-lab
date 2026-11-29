@@ -75,11 +75,12 @@ NO_DATA = (
     "_No observations have been recorded yet, so this report intentionally contains no "
     "result tables or figures._"
 )
+_LINE_BREAK = re.compile(r"\r\n?|\n")
 
 
 def _cell(value: object) -> str:
     text = "—" if value is None or (isinstance(value, float) and pd.isna(value)) else str(value)
-    return text.replace("|", "\\|").replace("\n", " ")
+    return _LINE_BREAK.sub(" ", text.replace("|", "\\|"))
 
 
 def md_table(headers: list[str], rows: Sequence[Sequence[object]]) -> str:
@@ -166,7 +167,7 @@ def _interval(row: object) -> Interval | None:
 
 def _header(a: Analysis, now: datetime, code: CodeVersion) -> list[str]:
     d = a.definition
-    planned = len(a.plan.runs) if a.plan else 0
+    coverage = a.coverage
     origin = "synthetic demo data" if a.synthetic else "observed by the experimenter"
     if d.pilot:
         origin += ", pilot study"
@@ -180,14 +181,13 @@ def _header(a: Analysis, now: datetime, code: CodeVersion) -> list[str]:
         out += [
             "> **NOT THE PRE-REGISTERED ANALYSIS:** "
             + "; ".join(departures)
-            + ". The settings fixed in experiment.yaml were overridden on the command line, so "
+            + ". The settings in experiment.yaml were overridden on the command line, so "
             "every result below is exploratory.",
             "",
         ]
     if a.validation.errors:
         out += [
-            f"> **VALIDATION ERRORS ({len(a.validation.errors)}).** Records that cannot be "
-            "matched to the plan are left out of every number below. Fix the errors listed in "
+            f"> **VALIDATION ERRORS ({len(a.validation.errors)}).** Review the errors listed in "
             "Appendix B (`mblab validate`) before relying on or sharing this report.",
             "",
         ]
@@ -201,7 +201,11 @@ def _header(a: Analysis, now: datetime, code: CodeVersion) -> list[str]:
                     "Generated",
                     f"{now.isoformat(timespec='seconds')} by model-behavior-lab {code.label()}",
                 ],
-                ["Data", f"{len(a.results)} recorded of {planned} planned runs ({origin})"],
+                [
+                    "Data",
+                    f"{coverage.readable_rows} recorded rows, {coverage.included} included, "
+                    f"{coverage.planned} planned runs ({origin})",
+                ],
             ],
         ),
         "",
@@ -217,8 +221,7 @@ def _research_and_hypotheses(a: Analysis) -> list[str]:
     out += [f"- {q.strip()}" for q in d.research_questions]
     out += ["", "## 2. Hypotheses", ""]
     out += [
-        "Pre-registered in `experiment.yaml` (fixed before data collection; the definition hash "
-        "above identifies the exact version).",
+        a.registration_note,
         "",
     ]
     if not d.hypotheses:
@@ -333,8 +336,8 @@ def _conditions(a: Analysis) -> list[str]:
                 "Role",
                 "Hypotheses",
                 "Planned",
-                "Recorded",
-                "Excluded",
+                "Included + protocol exclusions",
+                "Protocol exclusions",
             ],
             rows,
         ),
@@ -347,9 +350,8 @@ def _conditions(a: Analysis) -> list[str]:
         + (
             ""
             if a.order is None
-            else " The runs were done in that order."
-            if a.order.share == 1
-            else f" The runs followed that order for {a.order.share:.0%} of run pairs."
+            else f" Among {a.order.pairs} comparable pairs of recorded attempts, "
+            f"{a.order.share:.0%} followed the planned order."
         ),
         "",
     ]
@@ -363,7 +365,7 @@ def _method(a: Analysis) -> list[str]:
     ]
     n_manual = sum(1 for t in d.tasks if isinstance(t.scoring, ManualScoring))
     blinding = (
-        "All tasks are scored automatically by pre-registered rules, which never see the condition."
+        "All tasks are scored automatically using the rules above, without condition information."
         if n_manual == 0
         else f"{n_manual} task(s) are graded by hand from a blind sheet without condition "
         "metadata (response style can still hint at the condition)."
@@ -395,7 +397,7 @@ def _method(a: Analysis) -> list[str]:
                 "- **Thinking indicator** — whether the client showed a thinking/reasoning "
                 "indicator, and the duration it displayed (copied verbatim).",
                 "- **Displayed label** — the model name the client showed, classified against "
-                "pre-registered labels and aliases as matching the per-message selection, the "
+                "the configured labels and aliases as matching the per-message selection, the "
                 "default, both, another option, or none.",
             ]
         ),
@@ -410,7 +412,7 @@ def _method(a: Analysis) -> list[str]:
         "not compared.",
         f"- Per-message vs. default: a condition counts as consistent with a reference only if "
         f"the interval for their difference lies within ±{s.equivalence_fraction:.0%} of the gap "
-        "between the two reference conditions (a pre-registered equivalence margin). An interval "
+        "between the two reference conditions (the equivalence margin). An interval "
         "that merely includes 0 is inconclusive. The position column places the condition on a "
         "scale where the default-only reference is 0 and the per-message reference is 1.",
         "- Runs with a recorded protocol deviation are excluded from the primary analysis and "
@@ -421,33 +423,54 @@ def _method(a: Analysis) -> list[str]:
 
 def _results(a: Analysis) -> list[str]:
     out = ["## 6. Results", ""]
+    coverage = a.coverage
+    if coverage.has_record_lines:
+        out += [
+            "### 6.1 Data completeness",
+            "",
+            md_table(
+                [
+                    "Planned runs",
+                    "Readable rows",
+                    "Included",
+                    "Protocol exclusions",
+                    "Invalid rows",
+                    "Unreadable rows",
+                    "Missing runs",
+                ],
+                [
+                    [
+                        coverage.planned,
+                        coverage.readable_rows,
+                        coverage.included,
+                        coverage.protocol_excluded,
+                        coverage.invalid_rows,
+                        coverage.unreadable_rows,
+                        coverage.missing_runs,
+                    ]
+                ],
+            ),
+            "",
+            "A planned run is missing when no readable row has its run ID. "
+            "Invalid rows and protocol exclusions are omitted from performance results.",
+            "",
+        ]
     if not a.has_data:
-        note = (
-            "_No included observations are available for performance results. "
-            "Manual grading coverage is shown below._"
-            if a.grading_agreement
-            else NO_DATA
-        )
+        if coverage.has_record_lines:
+            note = f"_{coverage.empty_message}_"
+        elif a.grading_agreement:
+            note = (
+                "_No observations have been recorded yet. Manual grading coverage is shown below._"
+            )
+        else:
+            note = NO_DATA
         return [*out, note, "", *_grading_agreement(a)]
     conf = confidence_label(a.settings.confidence)
-    planned = len(a.plan.runs) if a.plan else 0
     inc = a.included
     out += [
-        "### 6.1 Data completeness",
-        "",
-        md_table(
-            ["Planned", "Recorded", "Excluded", "Missing", "Not completed", "Format failures"],
-            [
-                [
-                    planned,
-                    len(a.results),
-                    int(a.results["excluded"].sum()),
-                    max(planned - len(a.results), 0),
-                    int((inc["response_status"] != "completed").sum()),
-                    int((inc["score_status"] == "format_failure").sum()),
-                ]
-            ],
-        ),
+        f"Included observations with incomplete, refused or error responses: "
+        f"{int((inc['response_status'] != 'completed').sum())}. "
+        f"Format failures: {int((inc['score_status'] == 'format_failure').sum())}.",
         "",
         "### 6.2 Condition comparison",
         "",
@@ -585,13 +608,15 @@ def _api_results(a: Analysis) -> list[str]:
                 "Incomplete (reason)",
                 "Reasoning tokens: median [Q1–Q3]",
                 "Median output tokens",
-                "Input / output tokens, all recorded responses",
+                "Input / output tokens (usage n)",
             ],
             rows,
         ),
         "",
         "Values are copied from the API responses and not independently verified. Reasoning "
-        "tokens are part of output tokens. Run `mblab cost -s STUDY --rates rates.json` to "
+        "tokens are part of output tokens. Totals include protocol exclusions with both counts. "
+        "Every placed row sharing a nonempty response ID with another placed row is omitted "
+        "from these totals. Run `mblab cost -s STUDY --rates rates.json` to "
         "estimate the cost of recorded token usage with a supplied rate card.",
         "",
         "### 6.5 Per-message selection vs. default",
@@ -794,6 +819,8 @@ def _rest_of_results(a: Analysis, conf: str) -> list[str]:
 def _interpretation(a: Analysis) -> list[str]:
     out = ["## 7. Interpretation", ""]
     if not a.has_data:
+        if a.coverage.has_record_lines:
+            return [*out, "_No included observations are available to interpret._", ""]
         return [*out, "_Nothing to interpret until observations are recorded._", ""]
     if a.synthetic:
         out += [
@@ -1022,26 +1049,40 @@ def render_report(
 
 # -- checking a report against the data ------------------------------------------------------
 
-#: Lines that differ between two runs of the same analysis on the same data — when the
-#: report was made and which copy of the code made it. ``mblab report --check`` ignores them.
-_VOLATILE = (
-    (re.compile(r"^\| Generated \| .* \|$"), "| Generated | … |"),
-    (re.compile(rf"^\| ({CODE_ROW}|Tool version) \| .* \|$"), r"| \1 | … |"),
-    (
-        re.compile(r'^pip install "git\+https://github\.com/cynkai/model-behavior-lab[^"]*"$'),
-        "pip install …",
-    ),
-    (re.compile(r"^\*\*Code\.\*\* .*$"), "**Code.** …"),
+# Match the generation row in its metadata table. "Generated" is also a valid condition ID.
+_MADE_WITH = re.compile(
+    r"^(\| Definition SHA-256 \| [^|\n]+ \|\n)"
+    r"\| Generated \| [^|\n]+ by model-behavior-lab (?P<code>[^|\n]+) \|(?=\n\| Data \| )",
+    re.MULTILINE,
 )
-_MADE_WITH = re.compile(r"^\| Generated \| .* by model-behavior-lab (.+?) \|$", re.MULTILINE)
+_REPRODUCTION_TABLE = "\n## 10. Reproduction\n\n| Item | Value |\n|---|---|\n"
+_REPRODUCTION_VOLATILE = (
+    (
+        re.compile(rf"^\| ({CODE_ROW}|Tool version) \| model-behavior-lab [^|\n]+ \|$", re.M),
+        r"| \1 | … |",
+    ),
+    (
+        re.compile(
+            r'^(```bash\n)pip install "git\+https://github\.com/cynkai/model-behavior-lab'
+            r'(?:@[^"\s/]+)?"(?=\nmblab validate -s <study-dir>\n)',
+            re.M,
+        ),
+        r"\1pip install …",
+    ),
+    (re.compile(r"^(```\n\n)\*\*Code\.\*\* .+$", re.M), r"\1**Code.** …"),
+)
 _NOT_PREREGISTERED = "> **NOT THE PRE-REGISTERED ANALYSIS:**"
 
 
 def _normalized(text: str) -> list[str]:
-    lines = text.replace("\r\n", "\n").split("\n")
-    for pattern, placeholder in _VOLATILE:
-        lines = [pattern.sub(placeholder, line) for line in lines]
-    return lines
+    text = _MADE_WITH.sub(r"\1| Generated | … |", _LINE_BREAK.sub("\n", text), count=1)
+    body, heading, tail = text.rpartition(_REPRODUCTION_TABLE)
+    if not heading:
+        return text.split("\n")
+    reproduction, end, appendix = tail.partition("\n## Appendix A. Excluded runs\n")
+    for pattern, placeholder in _REPRODUCTION_VOLATILE:
+        reproduction = pattern.sub(placeholder, reproduction, count=1)
+    return (body + heading + reproduction + end + appendix).split("\n")
 
 
 @dataclass(frozen=True)
@@ -1073,10 +1114,10 @@ def compare_reports(existing: str, new: str, *, ignore_volatile: bool = True) ->
         difflib.unified_diff(old_lines, new_lines, "existing report", "made now", lineterm="")
     )
     changed = sum(line.startswith(("+", "-")) for line in diff[2:])
-    match = _MADE_WITH.search(existing)
+    match = _MADE_WITH.search(_LINE_BREAK.sub("\n", existing))
     return ReportComparison(
         diff=diff,
         changed_lines=changed,
-        made_with=match.group(1) if match else None,
+        made_with=match["code"] if match else None,
         settings_differ=(_NOT_PREREGISTERED in existing) != (_NOT_PREREGISTERED in new),
     )

@@ -988,7 +988,7 @@ def _print_api_table(a: Analysis) -> None:
         "echoed effort ≠ sent",
         "incomplete",
         "reasoning tokens median [Q1–Q3]",
-        "input / output tokens, all recorded responses",
+        "input / output tokens (usage n)",
         title="Values reported by the API (as returned, not verified)",
     )
     for r in a.api.itertuples():
@@ -1001,7 +1001,7 @@ def _print_api_table(a: Analysis) -> None:
             ", ".join(f"{k} ({v})" for k, v in sorted(r.incomplete_reasons.items())) or "—",
             f"{tokens(r.reasoning_tokens_median)} [{tokens(r.reasoning_tokens_q1)}–"
             f"{tokens(r.reasoning_tokens_q3)}]",
-            f"{tokens(r.input_tokens_sum)} / {tokens(r.output_tokens_sum)}",
+            f"{tokens(r.input_tokens_sum)} / {tokens(r.output_tokens_sum)} (n={r.usage_n})",
         )
     console.print(table)
 
@@ -1189,17 +1189,19 @@ def analyze_cmd(
         console.print(f"[bold red]{DEMO_BANNER}[/]")
     if d.pilot:
         console.print(f"[bold yellow]{PILOT_BANNER}[/]")
-    planned = len(a.plan.runs) if a.plan else 0
+    coverage = a.coverage
     console.print(
-        f"Recorded {len(a.results)} of {planned} planned runs; "
-        f"{int(a.results['excluded'].sum()) if not a.results.empty else 0} excluded."
+        f"{coverage.planned} planned runs, {coverage.missing_runs} missing. "
+        f"{coverage.readable_rows} readable rows: {coverage.included} included, "
+        f"{coverage.protocol_excluded} protocol exclusions, {coverage.invalid_rows} invalid. "
+        f"{coverage.unreadable_rows} unreadable rows."
     )
     _print_validation_summary(a.validation)
     if json_out:
         write_output_bytes(s.root, json_out, dump_json(a.to_dict()).encode("utf-8"))
         console.print(f"Wrote {json_out}")
     if not a.has_data:
-        console.print("No observations recorded yet — there is nothing to analyse.")
+        console.print(coverage.empty_message)
         return
     _print_condition_table(a)
     if a.definition.execution_method == "official_api":
@@ -1942,7 +1944,10 @@ def report(
             "says so at the top. Details: mblab validate"
         )
     if not a.has_data:
-        console.print("No observations yet: the report contains the design but no results.")
+        if a.coverage.has_record_lines:
+            console.print(a.coverage.empty_message)
+        else:
+            console.print("No observations yet: the report contains the design but no results.")
 
 
 @app.command()

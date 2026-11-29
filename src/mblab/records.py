@@ -168,10 +168,57 @@ def unplaced_records(study: Study) -> dict[str, list[str]]:
     return out
 
 
+def api_response_id(record: RunRecord) -> str:
+    """Normalize the provider identifier; missing IDs do not establish duplication."""
+    usage = record.api_reported
+    return (usage.response_id or "").strip() if usage is not None else ""
+
+
+def duplicate_api_response_runs(
+    study: Study, *, include_excluded: bool = False, unplaced: set[str] | None = None
+) -> set[str]:
+    """Find repeated responses among placed, protocol-included API observations.
+
+    Unplaced or protocol-excluded rows cannot invalidate an otherwise unique included
+    observation. All included copies are withheld; choosing one would privilege its
+    condition. Billing sets include_excluded to consider placed deviations too.
+    """
+    if study.definition.execution_method != "official_api":
+        return set()
+    if unplaced is None:
+        unplaced = {run_id for ids in unplaced_records(study).values() for run_id in ids}
+    candidates = [
+        record
+        for record in study.records
+        if record.run_id not in unplaced
+        and (include_excluded or not record.excluded)
+        and record.execution_method == "official_api"
+    ]
+    counts = Counter(api_response_id(record) for record in candidates)
+    return {
+        record.run_id
+        for record in candidates
+        if (response_id := api_response_id(record)) and counts[response_id] > 1
+    }
+
+
+def analysis_exclusions(study: Study) -> dict[str, list[str]]:
+    """Records withheld from scientific summaries, grouped by observable reason."""
+    out = unplaced_records(study)
+    duplicates = duplicate_api_response_runs(
+        study, unplaced={run_id for ids in out.values() for run_id in ids}
+    )
+    if duplicates:
+        out["duplicate API response ID among included records"] = [
+            record.run_id for record in study.records if record.run_id in duplicates
+        ]
+    return out
+
+
 def included_completions(study: Study, left_out: set[str] | None = None) -> Iterator[RunRecord]:
-    """Yield completed, protocol-adherent records that can be placed in the study plan."""
+    """Yield completed, protocol-adherent records eligible as distinct observations."""
     if left_out is None:
-        left_out = {run_id for ids in unplaced_records(study).values() for run_id in ids}
+        left_out = {run_id for ids in analysis_exclusions(study).values() for run_id in ids}
     for record in study.records:
         if (
             record.run_id not in left_out

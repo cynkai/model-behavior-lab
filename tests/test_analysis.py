@@ -302,7 +302,7 @@ def test_order_adherence_is_reported(study_dir, definition, plan):
     assert a.order is not None and a.order.share == 0 and a.order.pairs == 15
     assert any("planned random order for 0% of run pairs" in lim.text for lim in a.limitations)
     text = render_report(a, Study.load(study_dir), now=FIXED_NOW)
-    assert "The runs followed that order for 0% of run pairs." in text
+    assert "Among 15 comparable pairs of recorded attempts, 0% followed the planned order." in text
 
 
 def test_uneven_incompletion_is_standardized_and_reported(study_dir, definition, plan):

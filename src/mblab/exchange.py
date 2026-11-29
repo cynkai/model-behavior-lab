@@ -17,6 +17,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -26,7 +27,7 @@ from pydantic import BaseModel, Field, ValidationError
 from mblab.csvcells import read_csv_sheet, sheet_text, to_cell
 from mblab.import_json import parse_import_json
 from mblab.records import build_record, identity_conflicts, parse_decimal
-from mblab.schema import PlannedRun, RunRecord
+from mblab.schema import PlannedRun, RunPlan, RunRecord
 from mblab.study import (
     DEFINITION_FILE,
     RECORDS_FILE,
@@ -68,6 +69,8 @@ ENTRY_COLUMNS = [
     "latency_confidence",
     "new_conversation",
 ]
+TEMPLATE_PLAN_HASH = "template_plan_sha256"
+TEMPLATE_DEFINITION_HASH = "template_definition_sha256"
 TRAILING_COLUMNS = ["protocol_deviation", "notes", "recorded_by", "data_origin"]
 CONFOUNDER_PREFIX = "confounder."
 _TRUE = {"true", "yes", "y", "1"}
@@ -76,7 +79,19 @@ _FALSE = {"false", "no", "n", "0"}
 
 def template_columns(study: Study) -> list[str]:
     confounders = [f"{CONFOUNDER_PREFIX}{c.id}" for c in study.definition.confounders]
-    return [*PLAN_COLUMNS, "prompt_text", *ENTRY_COLUMNS, *confounders, *TRAILING_COLUMNS]
+    return [
+        *PLAN_COLUMNS,
+        "prompt_text",
+        *ENTRY_COLUMNS,
+        *confounders,
+        *TRAILING_COLUMNS,
+        TEMPLATE_PLAN_HASH,
+        TEMPLATE_DEFINITION_HASH,
+    ]
+
+
+def _template_hashes(study: Study, plan: RunPlan) -> dict[str, str]:
+    return {TEMPLATE_PLAN_HASH: plan.sha256(), TEMPLATE_DEFINITION_HASH: study.definition.sha256()}
 
 
 def _refuse_manual_entry(study: Study) -> None:
@@ -91,6 +106,7 @@ def write_template_csv(study: Study, path: Path, *, force: bool = False) -> int:
     _refuse_manual_entry(study)
     plan = study.require_collection_plan()
     columns = template_columns(study)
+    hashes = _template_hashes(study, plan)
     # UTF-8 with a byte-order mark: spreadsheet apps (Excel in particular) then read
     # non-ASCII text such as "—" correctly instead of garbling it. Cells go through
     # to_cell, so a prompt that starts with "=" is shown as text, not run as a formula.
@@ -102,6 +118,7 @@ def write_template_csv(study: Study, path: Path, *, force: bool = False) -> int:
         writer.writeheader()
         for run in sorted(plan.runs, key=lambda r: r.sequence):
             row = {col: "" for col in columns}
+            row.update(hashes)
             row.update(
                 run_id=run.run_id,
                 experiment_id=run.experiment_id,
@@ -191,16 +208,23 @@ class ImportResult:
     errors: list[str] = field(default_factory=list)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True)
 class _CSVContext:
     study: Study
     default_tz: tzinfo | None
-    planned: dict[str, PlannedRun]
+
+    @cached_property
+    def planned(self) -> dict[str, PlannedRun]:
+        return self.study.require_plan().by_run_id()
+
+    @cached_property
+    def template_hashes(self) -> dict[str, str]:
+        return _template_hashes(self.study, self.study.require_plan())
 
 
 def row_to_record(row: dict[str, str], study: Study, default_tz: tzinfo | None) -> RunRecord | None:
     """Convert one CSV row to a validated record. Returns None for an unfilled row."""
-    return _row_to_record(row, _CSVContext(study, default_tz, study.require_plan().by_run_id()))
+    return _row_to_record(row, _CSVContext(study, default_tz))
 
 
 def _row_to_record(row: dict[str, str], context: _CSVContext) -> RunRecord | None:
@@ -219,6 +243,13 @@ def _row_to_record(row: dict[str, str], context: _CSVContext) -> RunRecord | Non
     run = context.planned.get(run_id)
     if run is None:
         raise ValueError(f"run_id {run_id!r} is not in the plan")
+    if TEMPLATE_PLAN_HASH in row or TEMPLATE_DEFINITION_HASH in row:
+        for column, expected_hash in context.template_hashes.items():
+            if row.get(column, "").strip().lower() != expected_hash:
+                raise ValueError(
+                    f"{column} does not match this study. Check the original entry sheet "
+                    "and use its matching plan and experiment definition."
+                )
 
     for col in PLAN_COLUMNS[1:]:
         given = row.get(col)
@@ -297,13 +328,11 @@ def import_file(study: Study, path: Path, default_tz: tzinfo | None = None) -> I
     suffix = path.suffix.lower()
     if suffix == ".csv":
         _refuse_manual_entry(study)
-        context: _CSVContext | None = None
+        context = _CSVContext(study, default_tz)
         for number, row in enumerate(
             read_csv_rows(path, required=("run_id", "timestamp")), start=2
         ):
             try:
-                if context is None:
-                    context = _CSVContext(study, default_tz, study.require_plan().by_run_id())
                 record = _row_to_record(row, context)
             except ValidationError as exc:
                 result.errors.append(f"row {number}: {format_validation_error(exc)}")

@@ -130,6 +130,8 @@ mblab report -s my-study
 
 스프레드시트가 편하다면 `mblab template -s my-study`로 계획된 실행마다 한 행인 CSV를 만들어
 채운 뒤 `mblab import my-study/exports/entry-template.csv -s my-study`로 가져옵니다.
+같은 빈 입력표를 다시 만들면 기존 파일이 유지됩니다. 새 시트는 `--out round-2.csv`로
+만들고, 기존 파일을 비우고 교체하려는 경우에만 `--force`를 사용하세요.
 대시보드의 *Run plan & recording* 화면에도 입력 양식이 있습니다. 앱 설정, 시간 측정, 무엇이
 프로토콜 이탈인지 등 단계별 절차는 [experiment-protocol.md](experiment-protocol.md)에
 있습니다.
@@ -393,7 +395,11 @@ my-study/
 - **스프레드시트.** mblab이 쓰는 CSV(입력용 템플릿, 블라인드 채점지, 결과 내보내기)는
   스프레드시트 앱이 바로 읽을 수 있도록 BOM이 붙은 UTF-8입니다. 저장할 때도 "CSV UTF-8"로
   저장하세요. 가져올 때 `prompt_text`가 계획된 프롬프트와 다르면, 그 행에
-  `protocol_deviation`이 적혀 있지 않은 한 거부합니다. 입력용 템플릿과 채점지의 열 이름은
+  `protocol_deviation`이 적혀 있지 않은 한 거부합니다. 이탈을 명시하면 보낸 프롬프트의
+  들여쓰기와 줄바꿈도 그대로 저장합니다. 새 입력표에는 등록 계획과 실험 정의를 식별하는
+  `template_plan_sha256`, `template_definition_sha256` 열이 있습니다. 두 열을 유지하세요.
+  입력한 행 중 하나라도 다른 버전에서 가져왔으면 전체 저장을 중단합니다. 두 열이 없는 예전
+  입력표는 기존처럼 실행 필드와 프롬프트로 확인합니다. 입력용 템플릿과 채점지의 열 이름은
   각각 달라야 하며 모든 행의 셀 수는 머리글과 같아야 합니다. 입력 시트는 긴 응답도 읽으며,
   따옴표로 묶은 응답 안의 CR, LF, CRLF 줄바꿈을 그대로 보존합니다. 쉼표나 줄바꿈이 들어간 셀은
   큰따옴표로 감싸세요. 메모만 입력한 관측 행에도 시각이 필요합니다. JSON 기록과 블라인드

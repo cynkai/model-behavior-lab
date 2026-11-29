@@ -47,6 +47,7 @@ from mblab.schema import (
     RegexScoring,
     SequenceScoring,
 )
+from mblab.scoring import format_score_number
 from mblab.stats import Interval
 from mblab.study import (
     DEFINITION_FILE,
@@ -130,11 +131,11 @@ def stable_report_inputs(root: Path) -> Iterator[None]:
 def scoring_text(task) -> str:
     rule = task.scoring
     if isinstance(rule, NumericScoring):
-        tol = f" ± {rule.abs_tolerance:g}" if rule.abs_tolerance else ""
+        tol = f" ± {format_score_number(rule.abs_tolerance)}" if rule.abs_tolerance else ""
         if isinstance(rule.expected, list):
-            numbers = ", ".join(f"{v:g}" for v in rule.expected)
+            numbers = ", ".join(format_score_number(v) for v in rule.expected)
             return f"numeric: exactly the numbers {numbers}{tol}, in this order"
-        return f"numeric: one number equal to {rule.expected:g}{tol}"
+        return f"numeric: one number equal to {format_score_number(rule.expected)}{tol}"
     if isinstance(rule, DateScoring):
         return f"date: exactly one YYYY-MM-DD date, equal to {rule.expected.isoformat()}"
     if isinstance(rule, SequenceScoring):

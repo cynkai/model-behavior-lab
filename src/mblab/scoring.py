@@ -180,6 +180,11 @@ def _canonical_number(value: Decimal) -> str:
     return str(Decimal((sign, digits[:end], exponent + len(digits) - end))).lower()
 
 
+def format_score_number(value: float) -> str:
+    """Display a registered or evaluated score value without rounding its digits."""
+    return _canonical_number(Decimal(str(value)))
+
+
 def find_sequence(text: str, items: Sequence[str]) -> tuple[list[str] | None, str]:
     """The items in the order ``text`` names them, or ``None`` if one is missing or repeated."""
     positions: dict[str, int] = {}
@@ -244,7 +249,7 @@ def score_automatic(task: Task, response_text: str) -> ScoreResult:
         ok = [i.casefold() for i in order] == [i.casefold() for i in rule.expected]
         return _scored(ok, answer, f"read {got}; expected {', '.join(rule.expected)}", got)
 
-    tolerance = _canonical_number(Decimal(str(rule.abs_tolerance)))
+    tolerance = format_score_number(rule.abs_tolerance)
     if isinstance(rule.expected, list):
         values = _parse_decimals(answer)
         if values is None:
@@ -258,7 +263,7 @@ def score_automatic(task: Task, response_text: str) -> ScoreResult:
             for v, e in zip(values, rule.expected, strict=True)
         )
         got = ", ".join(_canonical_number(v) for v in values)
-        expected = ", ".join(_canonical_number(Decimal(str(e))) for e in rule.expected)
+        expected = ", ".join(format_score_number(e) for e in rule.expected)
         return _scored(ok, answer, f"read {got}; expected {expected} ± {tolerance}", got)
 
     value, parse_detail = parse_single_decimal(answer)
@@ -266,7 +271,7 @@ def score_automatic(task: Task, response_text: str) -> ScoreResult:
         return _unreadable(answer, parse_detail)
     ok = _numeric_matches(value, rule.expected, rule.abs_tolerance)
     got = _canonical_number(value)
-    expected = _canonical_number(Decimal(str(rule.expected)))
+    expected = format_score_number(rule.expected)
     why = f"parsed {got}; expected {expected} ± {tolerance}"
     return _scored(ok, answer, why, got)
 
@@ -304,7 +309,10 @@ def score_record(task: Task, record: RunRecord, grades: Sequence[ManualGrade] = 
         correct=mean_points >= rule.pass_threshold,
         score=mean_points / rule.max_points,
         extracted_answer=None,
-        detail=f"mean {mean_points:g}/{rule.max_points:g} from {len(usable)} grade(s)",
+        detail=(
+            f"mean {format_score_number(mean_points)}/{format_score_number(rule.max_points)} "
+            f"from {len(usable)} grade(s)"
+        ),
         source="manual",
         n_graders=len(usable),
         grader_disagreement=disagreement,

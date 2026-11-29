@@ -51,6 +51,13 @@
   client-version summaries complete within partially implemented version monitoring,
   with API/model monitoring remaining future work.
 
+### Corrections to graded records
+
+- Recording and importing corrections check stored grades before writing the batch.
+  A correction to graded material requires a new grade. Metadata-only corrections
+  preserve the original scores when the graded record can be identified uniquely. API execution
+  stops before sending when a planned run has grades and its response record is missing.
+
 ### Cross-study manual UI comparison
 
 - `mblab compare LEFT RIGHT [--json]` compares two compatible `manual_ui` studies in different directories for

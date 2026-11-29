@@ -345,6 +345,11 @@ Everything is a local file. There is no database and no server-side component.
 - **The plan stays once data exists.** Records, grades, and the API attempt log all preserve
   the registration. If `plan.json` is lost after collection, restore the original from backup. Each record keeps the hash of the `experiment.yaml` it
   was collected under, and reports list what changed since planning.
+- **Corrections after grading.** Once a grade is stored, a replacement must preserve
+  the task, prompt and response the grader saw. You can still correct observation metadata.
+  To regrade corrected material, archive the original study, remove the affected grades in
+  a working copy, correct the record, and export a fresh blind sheet. An API study with grades for
+  a planned run whose record is missing must recover or review those grades before sending.
 - **Spreadsheets.** CSV files written by mblab (entry template, blind grading sheet,
   results export) are UTF-8 with a byte-order mark, so spreadsheet apps read them
   correctly. Save them back as "CSV UTF-8". On import, a `prompt_text` that differs from

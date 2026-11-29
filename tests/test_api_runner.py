@@ -26,8 +26,8 @@ from mblab.cli import app
 from mblab.exchange import import_file, write_template_csv
 from mblab.plan import generate_plan
 from mblab.report import render_report
-from mblab.schema import ApiReported, ExperimentDefinition
-from mblab.study import Study, StudyError, parse_definition, save_plan, template_text
+from mblab.schema import ApiReported, ExperimentDefinition, ManualGrade
+from mblab.study import Study, StudyError, parse_definition, save_plan, template_text, write_jsonl
 from mblab.validate import validate_study
 
 from .conftest import FIXED_NOW, make_record
@@ -486,6 +486,56 @@ def test_refuses_ui_studies_and_changed_definitions(study_dir, api_study):
     (api_study / "experiment.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
     with pytest.raises(StudyError, match=r"changed after plan\.json"):
         api_runner.check_api_study(Study.load(api_study))
+
+
+def _write_grades(study, run_ids):
+    write_jsonl(
+        study.grades_path,
+        [
+            ManualGrade(
+                run_id=rid, points=1, max_points=2, grader_id="g", blind=True, graded_at=FIXED_NOW
+            )
+            for rid in run_ids
+        ],
+    )
+
+
+@pytest.mark.parametrize("option", ["--dry-run", "--yes"])
+def test_api_rejects_a_batch_containing_a_graded_run_without_a_record(api_study, fake, option):
+    study = Study.load(api_study)
+    graded = study.require_plan().runs[1]
+    _write_grades(study, [graded.run_id])
+    before = study.grades_path.read_bytes()
+
+    result = CliRunner().invoke(app, ["run-api", "-s", str(api_study), "--limit", "2", option])
+
+    assert result.exit_code == 2, result.output
+    assert graded.run_id in result.output and "grade" in result.output
+    assert not fake.client.calls and not study.records_path.exists()
+    assert study.grades_path.read_bytes() == before
+
+
+def test_api_rechecks_for_orphan_grades_after_preview_before_sending(api_study, fake):
+    study = Study.load(api_study)
+    plan = api_runner.check_api_study(study)
+    selected = api_runner.pending_runs(plan, study.recorded_run_ids(), 2)
+    _write_grades(study, [selected[-1].run_id])
+
+    with pytest.raises(StudyError, match=selected[-1].run_id):
+        api_runner.send_runs(study, selected, client=fake.client, sdk=fake.module, min_interval=0)
+
+    assert not fake.client.calls and not study.records_path.exists()
+
+
+def test_api_can_continue_with_grades_for_recorded_or_unplanned_ids(api_study, fake):
+    _send(api_study, fake, limit=1)
+    study = Study.load(api_study)
+    _write_grades(study, [study.records[0].run_id, "unplanned"])
+
+    result = _send(api_study, fake, limit=1)
+
+    assert len(result.recorded) == 1
+    assert len(Study.load(api_study).records) == 2
 
 
 def test_missing_key_and_missing_sdk(monkeypatch):

@@ -78,6 +78,13 @@ def check_api_study(study: Study) -> RunPlan:
             f"study files have unreadable lines ({where}); fix them first (`mblab validate`) "
             "so no run is sent, and billed, twice"
         )
+    graded_without_records = {grade.run_id for grade in study.grades} - study.recorded_run_ids()
+    orphaned = [run.run_id for run in plan.runs if run.run_id in graded_without_records]
+    if orphaned:
+        raise StudyError(
+            f"Planned runs have stored grades but no original record: {', '.join(orphaned)}. "
+            "Review their grades before sending new requests."
+        )
     return plan
 
 

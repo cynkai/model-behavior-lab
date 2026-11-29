@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from mblab.csvcells import from_row, to_cell
 from mblab.records import build_record, identity_conflicts, parse_decimal
@@ -34,6 +34,7 @@ from mblab.study import (
     append_jsonl,
     format_validation_error,
     load_jsonl_lines,
+    read_jsonl,
     rewrite_jsonl_lines,
     write_lock,
 )
@@ -364,6 +365,44 @@ class MergeResult:
     unreadable_kept: list[int] = field(default_factory=list)
 
 
+class _GradeReference(BaseModel):
+    """A damaged or newer grade may still identify the run it belongs to."""
+
+    run_id: str = Field(min_length=1)
+
+
+def _sheet_text(value: str) -> str:
+    """Read line endings the same way as the blind grading sheet importer."""
+    return value.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _check_graded_material(
+    grades_path: Path, originals: dict[str, RunRecord | None], incoming: list[RunRecord]
+) -> None:
+    grades, errors = read_jsonl(grades_path, _GradeReference)
+    graded_ids = {grade.run_id for grade in grades}
+    for record in incoming:
+        if record.run_id not in graded_ids and not errors:
+            continue
+        old = originals.get(record.run_id)
+        if (
+            old is not None
+            and old.task_id == record.task_id
+            and _sheet_text(old.prompt_text) == _sheet_text(record.prompt_text)
+            and _sheet_text(old.response_text) == _sheet_text(record.response_text)
+        ):
+            continue
+        if record.run_id not in graded_ids:
+            raise StudyError(
+                f"Cannot save run {record.run_id}: {grades_path.name} line {errors[0].line} "
+                "has no readable run ID. Check that grade with `mblab validate` first."
+            )
+        raise StudyError(
+            f"Run {record.run_id} has stored grades. Its task, prompt and response must "
+            "match a single existing record. Review the grades before changing this material."
+        )
+
+
 def merge_records(
     study: Study, incoming: list[RunRecord], replace: bool, dry_run: bool
 ) -> MergeResult:
@@ -372,7 +411,8 @@ def merge_records(
     Works on the file as it is on disk right now, under the study's write lock, so a
     record saved meanwhile by another command is neither lost nor overwritten. Lines
     that cannot be read are written back unchanged; a rewrite keeps the previous file
-    as ``records.jsonl.bak``. Nothing is written when there is a conflict.
+    as ``records.jsonl.bak``. Stored grades require a single original record with
+    matching grading material. A conflict prevents the entire batch from being saved.
     """
     batch_ids = [r.run_id for r in incoming]
     dup_in_batch = sorted({rid for rid in batch_ids if batch_ids.count(rid) > 1})
@@ -384,17 +424,24 @@ def merge_records(
     with guard:
         lines = load_jsonl_lines(path, RunRecord.model_validate_json)
         result = MergeResult(unreadable_kept=[line.number for line in lines if line.error])
-        existing = {line.item.run_id for line in lines if line.item is not None}
+        originals: dict[str, RunRecord | None] = {}
+        for line in lines:
+            if line.item is not None:
+                run_id = line.item.run_id
+                originals[run_id] = None if run_id in originals else line.item
         replacements: dict[str, RunRecord] = {}
         for rec in incoming:
-            if rec.run_id not in existing:
+            if rec.run_id not in originals:
                 result.added.append(rec.run_id)
             elif replace:
                 replacements[rec.run_id] = rec
                 result.replaced.append(rec.run_id)
             else:
                 result.conflicts.append(rec.run_id)
-        if result.conflicts or dry_run or not (result.added or result.replaced):
+        if result.conflicts or not incoming:
+            return result
+        _check_graded_material(study.grades_path, originals, incoming)
+        if dry_run:
             return result
 
         added = [rec for rec in incoming if rec.run_id in set(result.added)]

@@ -492,11 +492,11 @@ refuse a field they do not know rather than ignore it. A version that reads a ne
 line and keeps it untouched) with a message that says to update; an unknown field or
 scoring method is reported with the same advice, or to check the spelling.
 
-**Checking a shared report.** The report's *Reproduction* section gives the SHA-256 of
-every file it was made from (including `api-unrecorded.jsonl` in official-API studies,
-whose billed-but-unrecorded responses are counted among the limitations), the version
-and git commit of the code that made it, and the commands that repeat it, with any
-analysis options that differ from the pre-registered ones. The commit comes from the git
+**Checking a shared report.** The report's *Reproduction* section hashes the parsed
+definition and run plan, plus the raw record and grade files. For official-API studies
+it also hashes `api-unrecorded.jsonl`, which tracks billed-but-unrecorded responses.
+The section gives the code version, git commit, and commands to repeat the analysis,
+including any options that differ from the pre-registered ones. The commit comes from the git
 checkout the code runs from, or from pip's record of a `git+https://…` install; when
 neither is available the report says the commit is not recorded, and when the checkout
 has uncommitted changes it says the exact code cannot be installed.
@@ -505,6 +505,13 @@ only the generation time and the lines naming the code; it writes nothing and ex
 status 1 when anything else differs. Without `--check`, `mblab report` does not replace an
 existing report whose content differs unless `--force` is given, so following a
 reproduction recipe cannot overwrite the report being checked.
+
+`mblab manifest` records the raw SHA-256 of each of the five study inputs, including
+the exact spelling, whitespace, and line endings of the definition and plan. It accepts
+regular files and records an absent optional input as `null`. Reports, exports, and
+backups fall outside its scope. Checking a trusted reference establishes byte equality
+for those inputs. Use `mblab validate` to assess their contents and retain independent
+collection evidence if you need to establish their origin.
 
 ## 11. Threats to validity
 

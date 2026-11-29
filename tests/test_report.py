@@ -258,3 +258,91 @@ def test_report_check_compares_and_writes_nothing(study_dir, definition, plan):
     assert _cli("report", "-s", study_dir, "--check", study_dir / "missing.md").exit_code == 2
     combined = _cli("report", "-s", study_dir, "--check", submitted, "--force")
     assert combined.exit_code == 2 and "cannot be combined" in combined.output
+
+
+def test_high_precision_report_command_round_trips(study_dir):
+    # Given a report whose confidence cannot be represented with six significant digits.
+    target = study_dir / "precise.md"
+    result = _cli("report", "-s", study_dir, "--confidence", "0.9500001", "--out", target)
+    assert result.exit_code == 0, result.output
+    command = next(
+        line
+        for line in target.read_text().splitlines()
+        if line.startswith("mblab report -s <study-dir>")
+    )
+    import shlex
+
+    args = shlex.split(
+        command.replace("<study-dir>", str(study_dir)).replace("<this-report.md>", str(target))
+    )[1:]
+    before = {p: p.read_bytes() for p in study_dir.rglob("*") if p.is_file()}
+    # When the exact command printed in the report is executed.
+    checked = _cli(*args)
+    # Then it reproduces the report and does not write anything.
+    assert checked.exit_code == 0, checked.output
+    assert {p: p.read_bytes() for p in study_dir.rglob("*") if p.is_file()} == before
+
+
+def test_report_check_detects_full_plan_changes_but_not_formatting(study_dir):
+    import json
+
+    # Given a report and a semantically identical, reformatted plan.
+    target = study_dir / "submitted.md"
+    assert _cli("report", "-s", study_dir, "--out", target).exit_code == 0
+    path = study_dir / "plan.json"
+    plan_data = json.loads(path.read_text())
+    path.write_text(json.dumps(plan_data, sort_keys=True, separators=(",", ":")))
+    assert _cli("report", "-s", study_dir, "--check", target).exit_code == 0
+    plan_data["runs"][0]["sequence"], plan_data["runs"][1]["sequence"] = (
+        plan_data["runs"][1]["sequence"],
+        plan_data["runs"][0]["sequence"],
+    )
+    path.write_text(json.dumps(plan_data))
+    before = {p: p.read_bytes() for p in study_dir.rglob("*") if p.is_file()}
+    # When order changes without changing the seed or definition.
+    checked = _cli("report", "-s", study_dir, "--check", target)
+    # Then the full-plan digest differs, without writing any files.
+    assert checked.exit_code == 1, checked.output
+    assert "-| plan.json (parsed) SHA-256" in checked.output
+    assert {p: p.read_bytes() for p in study_dir.rglob("*") if p.is_file()} == before
+
+
+@pytest.mark.parametrize("check", [False, True])
+@pytest.mark.parametrize("phase", ["analyze", "render_report"])
+@pytest.mark.parametrize(
+    "filename",
+    ["experiment.yaml", "plan.json", "records.jsonl", "grades.jsonl", "api-unrecorded.jsonl"],
+)
+def test_report_rejects_concurrent_input_changes(study_dir, monkeypatch, check, phase, filename):
+    import mblab.cli as cli
+
+    # Given an existing report, and a source edit after load or after report hashing.
+    target = study_dir / "submitted.md"
+    assert _cli("report", "-s", study_dir, "--out", target).exit_code == 0
+    original_report = target.read_bytes()
+    original = getattr(cli, phase)
+    path = study_dir / filename
+
+    def with_concurrent_edit(*args, **kwargs):
+        result = original(*args, **kwargs)
+        with path.open("a") as stream:
+            stream.write("\n")
+        return result
+
+    monkeypatch.setattr(cli, phase, with_concurrent_edit)
+    args = ["--check", target] if check else ["--out", target, "--force"]
+    # When preparing a report while collection or editing changes an input.
+    result = _cli("report", "-s", study_dir, *args)
+    # Then no inconsistent report is emitted and the existing output is unchanged.
+    assert result.exit_code == 2, result.output
+    assert filename in result.output and "Retry" in result.output
+    assert target.read_bytes() == original_report
+    assert not (study_dir / ".mblab.lock").exists()
+
+
+def test_replication_instructions_use_registered_seed_override(study_dir):
+    result = _cli("plan", "-s", study_dir, "--force", "--seed", "413", "--show", "0")
+    assert result.exit_code == 0, result.output
+    text = _report(study_dir)
+    assert "`mblab init <new-study-dir>`" in text
+    assert "`mblab plan -s <new-study-dir> --seed 413`" in text

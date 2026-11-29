@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Export and report integrity
+
+- Study analysis, results exports, entry templates, and Markdown reports protect the
+  study’s input files and recovery backup from accidental output-path collisions.
+- The report’s reproduction section identifies the full parsed plan, including run order,
+  and preserves the exact confidence override in its commands. Fresh collection instructions
+  include the seed used to register the plan. A change to a study input
+  while a CLI report is being generated or checked requires a retry.
+
 ### Registered plans during API collection
 
 - API execution checks the confirmed plan and selected runs again under the study lock before

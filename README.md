@@ -365,6 +365,11 @@ Everything is a local file. There is no database and no server-side component.
   so a study that does not use them stays readable by earlier versions. A version that
   meets a newer `schema_version`, or a field or scoring method it does not know, refuses
   that file or line and says to update (or to check the spelling) instead of guessing.
+- **Report reproduction.** The report records a fingerprint of the full parsed plan,
+  including the randomized order. If an input changes during `report` or `report --check`,
+  rerun the command after the writer finishes. Check older reports with the code revision
+  listed in their Reproduction section. Analysis, exports, templates and reports protect
+  the current study’s input and backup files when choosing an output path.
 - **The plan stays once data exists.** Records, grades, and the API attempt log all preserve
   the registration. If `plan.json` is lost after collection, restore the original from backup. Each record keeps the hash of the `experiment.yaml` it
   was collected under, and reports list what changed since planning.

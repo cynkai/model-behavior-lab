@@ -10,7 +10,8 @@ from __future__ import annotations
 import difflib
 import hashlib
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -47,7 +48,15 @@ from mblab.schema import (
     SequenceScoring,
 )
 from mblab.stats import Interval
-from mblab.study import GRADES_FILE, RECORDS_FILE, UNRECORDED_FILE, Study
+from mblab.study import (
+    DEFINITION_FILE,
+    GRADES_FILE,
+    PLAN_FILE,
+    RECORDS_FILE,
+    UNRECORDED_FILE,
+    Study,
+    StudyError,
+)
 
 SCOPE_NOTE = (
     "**Scope of claims.** This report describes what the client displayed and how the "
@@ -85,6 +94,37 @@ def _sha256_file(path: Path) -> str | None:
     if not path.exists():
         return None
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _input_stamp(path: Path) -> tuple[int, int, int, int, int] | None:
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return None
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+@contextmanager
+def stable_report_inputs(root: Path) -> Iterator[None]:
+    """Reject concurrent source edits across load, analysis, and report hashing without writes."""
+    paths = [
+        root / name
+        for name in (DEFINITION_FILE, PLAN_FILE, RECORDS_FILE, GRADES_FILE, UNRECORDED_FILE)
+    ]
+    before = [_input_stamp(path) for path in paths]
+    try:
+        yield
+    finally:
+        changed = [
+            path.name
+            for path, stamp in zip(paths, before, strict=True)
+            if _input_stamp(path) != stamp
+        ]
+        if changed:
+            raise StudyError(
+                f"Study inputs changed while preparing the report: {', '.join(changed)}. "
+                "Retry after collection or editing has stopped; no report was written or checked."
+            )
 
 
 def scoring_text(task) -> str:
@@ -855,14 +895,14 @@ def _options(a: Analysis) -> tuple[str, list[str]]:
     s = a.settings
     flags = []
     if s.confidence != pre.confidence:
-        flags.append(f" --confidence {s.confidence:g}")
+        flags.append(f" --confidence {s.confidence!r}")
     if s.min_n != pre.min_n:
         flags.append(f" --min-n {s.min_n}")
     unset = []
     if s.equivalence_fraction != pre.equivalence_fraction:
         unset.append(
-            f"The equivalence fraction {s.equivalence_fraction:g} was set outside the command "
-            f"line (pre-registered: {pre.equivalence_fraction:g}); the commands below use the "
+            f"The equivalence fraction {s.equivalence_fraction!r} was set outside the command "
+            f"line (pre-registered: {pre.equivalence_fraction!r}); the commands below use the "
             "pre-registered value."
         )
     return "".join(flags), unset
@@ -874,6 +914,7 @@ def _reproduction(a: Analysis, study: Study, code: CodeVersion) -> list[str]:
     rows = [
         ["experiment.yaml (parsed) SHA-256", f"`{a.definition.sha256()}`"],
         ["plan.json definition hash", f"`{plan.definition_sha256}`" if plan else "—"],
+        ["plan.json (parsed) SHA-256", f"`{plan.sha256()}`" if plan else "—"],
         ["records.jsonl SHA-256", f"`{_sha256_file(study.root / RECORDS_FILE) or '—'}`"],
         ["grades.jsonl SHA-256", f"`{_sha256_file(study.root / GRADES_FILE) or '—'}`"],
     ]
@@ -895,6 +936,8 @@ def _reproduction(a: Analysis, study: Study, code: CodeVersion) -> list[str]:
         [CODE_ROW, _code_cell(code)],
     ]
     flags, unset = _options(a)
+    template_flag = " --template openai-reasoning-effort" if api else ""
+    seed = plan.seed if plan else a.definition.randomization.seed
     return [
         "## 10. Reproduction",
         "",
@@ -915,13 +958,13 @@ def _reproduction(a: Analysis, study: Study, code: CodeVersion) -> list[str]:
         _code_note(code),
         "",
         *[line for text in unset for line in (text, "")],
-        (
-            "To run the experiment again: `mblab init --template openai-reasoning-effort`, copy "
-            "the same `experiment.yaml`, then `mblab plan` (same seed → same order) and "
-            "`mblab run-api`. Responses will differ from run to run; compare distributions."
-            if _is_api(a)
-            else "To run the experiment again: `mblab init`, copy the same `experiment.yaml`, "
-            "then `mblab plan` (same seed → same order) and follow docs/experiment-protocol.md."
+        f"To collect new observations, run `mblab init <new-study-dir>{template_flag}`, "
+        "copy the original `experiment.yaml` into that directory, and generate the seeded "
+        f"run order with `mblab plan -s <new-study-dir> --seed {seed}`. "
+        + (
+            "Preview the requests with `mblab run-api -s <new-study-dir> --dry-run`."
+            if api
+            else "Follow docs/experiment-protocol.md to record the new observations."
         ),
         "",
     ]

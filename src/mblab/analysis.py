@@ -92,7 +92,7 @@ class AnalysisSettings:
         """Settings that differ from the pre-registered ones ("name X instead of Y")."""
         pre = definition.analysis or AnalysisPlan()
         return [
-            f"{name} {getattr(self, name):g} instead of {getattr(pre, name):g}"
+            f"{name} {getattr(self, name)!r} instead of {getattr(pre, name)!r}"
             for name in ("confidence", "min_n", "equivalence_fraction")
             if getattr(self, name) != getattr(pre, name)
         ]

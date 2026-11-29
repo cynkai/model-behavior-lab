@@ -75,11 +75,12 @@ NO_DATA = (
     "_No observations have been recorded yet, so this report intentionally contains no "
     "result tables or figures._"
 )
+_LINE_BREAK = re.compile(r"\r\n?|\n")
 
 
 def _cell(value: object) -> str:
     text = "—" if value is None or (isinstance(value, float) and pd.isna(value)) else str(value)
-    return text.replace("|", "\\|").replace("\n", " ")
+    return _LINE_BREAK.sub(" ", text.replace("|", "\\|"))
 
 
 def md_table(headers: list[str], rows: Sequence[Sequence[object]]) -> str:
@@ -1022,26 +1023,40 @@ def render_report(
 
 # -- checking a report against the data ------------------------------------------------------
 
-#: Lines that differ between two runs of the same analysis on the same data — when the
-#: report was made and which copy of the code made it. ``mblab report --check`` ignores them.
-_VOLATILE = (
-    (re.compile(r"^\| Generated \| .* \|$"), "| Generated | … |"),
-    (re.compile(rf"^\| ({CODE_ROW}|Tool version) \| .* \|$"), r"| \1 | … |"),
-    (
-        re.compile(r'^pip install "git\+https://github\.com/cynkai/model-behavior-lab[^"]*"$'),
-        "pip install …",
-    ),
-    (re.compile(r"^\*\*Code\.\*\* .*$"), "**Code.** …"),
+# Match the generation row in its metadata table. "Generated" is also a valid condition ID.
+_MADE_WITH = re.compile(
+    r"^(\| Definition SHA-256 \| [^|\n]+ \|\n)"
+    r"\| Generated \| [^|\n]+ by model-behavior-lab (?P<code>[^|\n]+) \|(?=\n\| Data \| )",
+    re.MULTILINE,
 )
-_MADE_WITH = re.compile(r"^\| Generated \| .* by model-behavior-lab (.+?) \|$", re.MULTILINE)
+_REPRODUCTION_TABLE = "\n## 10. Reproduction\n\n| Item | Value |\n|---|---|\n"
+_REPRODUCTION_VOLATILE = (
+    (
+        re.compile(rf"^\| ({CODE_ROW}|Tool version) \| model-behavior-lab [^|\n]+ \|$", re.M),
+        r"| \1 | … |",
+    ),
+    (
+        re.compile(
+            r'^(```bash\n)pip install "git\+https://github\.com/cynkai/model-behavior-lab'
+            r'(?:@[^"\s/]+)?"(?=\nmblab validate -s <study-dir>\n)',
+            re.M,
+        ),
+        r"\1pip install …",
+    ),
+    (re.compile(r"^(```\n\n)\*\*Code\.\*\* .+$", re.M), r"\1**Code.** …"),
+)
 _NOT_PREREGISTERED = "> **NOT THE PRE-REGISTERED ANALYSIS:**"
 
 
 def _normalized(text: str) -> list[str]:
-    lines = text.replace("\r\n", "\n").split("\n")
-    for pattern, placeholder in _VOLATILE:
-        lines = [pattern.sub(placeholder, line) for line in lines]
-    return lines
+    text = _MADE_WITH.sub(r"\1| Generated | … |", _LINE_BREAK.sub("\n", text), count=1)
+    body, heading, tail = text.rpartition(_REPRODUCTION_TABLE)
+    if not heading:
+        return text.split("\n")
+    reproduction, end, appendix = tail.partition("\n## Appendix A. Excluded runs\n")
+    for pattern, placeholder in _REPRODUCTION_VOLATILE:
+        reproduction = pattern.sub(placeholder, reproduction, count=1)
+    return (body + heading + reproduction + end + appendix).split("\n")
 
 
 @dataclass(frozen=True)
@@ -1073,10 +1088,10 @@ def compare_reports(existing: str, new: str, *, ignore_volatile: bool = True) ->
         difflib.unified_diff(old_lines, new_lines, "existing report", "made now", lineterm="")
     )
     changed = sum(line.startswith(("+", "-")) for line in diff[2:])
-    match = _MADE_WITH.search(existing)
+    match = _MADE_WITH.search(_LINE_BREAK.sub("\n", existing))
     return ReportComparison(
         diff=diff,
         changed_lines=changed,
-        made_with=match.group(1) if match else None,
+        made_with=match["code"] if match else None,
         settings_differ=(_NOT_PREREGISTERED in existing) != (_NOT_PREREGISTERED in new),
     )

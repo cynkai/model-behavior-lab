@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, localcontext
 from fractions import Fraction
+from itertools import permutations
 from pathlib import Path, PurePosixPath
 from types import ModuleType
 from typing import Any, ClassVar, Literal
@@ -212,7 +213,7 @@ class BenchmarkDefinition(VersionedModel):
             known = ", ".join(sorted(VERIFIERS))
             problems.append(f"unknown verifier '{self.task.verifier}' (known: {known})")
         if not problems:
-            problems += _reference_problems(self.task)
+            problems += _answer_problems(self.task)
         if problems:
             raise ValueError("; ".join(problems))
         return self
@@ -237,8 +238,22 @@ class BenchmarkDefinition(VersionedModel):
         return [hid for hid in cond.hypothesis_ids if hid in wanted]
 
 
-def _reference_problems(task: BenchmarkTask) -> list[str]:
-    """Pre-registered reference answers must be correct by the verifier."""
+def _answer_problems(task: BenchmarkTask) -> list[str]:
+    """Check the registered fields, their labels and their reference answers."""
+    if task.verifier == "task-ordering-8":
+        required = ("count", "lexicographic_first", "other_valid_order")
+        if Counter(a.check for a in task.answers) != Counter(required):
+            return [
+                "task-ordering-8 requires exactly one answer field for each check: "
+                f"{', '.join(required)}"
+            ]
+    for field, other in permutations(task.answers, 2):
+        value, _ = extract_answer(f"{other.label}: value", "answer_line", field.label)
+        if value is not None:
+            return [
+                f"answer fields '{field.id}' and '{other.id}' match the same answer line "
+                f"with label {other.label!r}. Give them distinct labels."
+            ]
     verifier = VERIFIERS[task.verifier]
     truth = verifier.ground_truth()
     results = check_answers(task, verifier, truth, {a.id: a.reference_answer for a in task.answers})

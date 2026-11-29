@@ -19,6 +19,7 @@ from mblab.benchmark import (
     BENCHMARK_FILE,
     RUNS_FILE,
     Benchmark,
+    BenchmarkDefinition,
     BenchmarkRun,
     _answer_values,
     check_answers,
@@ -405,6 +406,64 @@ def test_a_wrong_reference_answer_is_refused(tmp_path):
     path.write_text(text.replace('reference_answer: "23"', 'reference_answer: "24"'), "utf-8")
     with pytest.raises(StudyError, match="not correct according to the verifier"):
         Benchmark.load(root)
+
+
+def test_report_refuses_a_count_only_benchmark(tmp_path, bench):
+    root = _copy(tmp_path)
+    definition = bench.definition.model_dump(mode="json")
+    definition["task"]["answers"] = [
+        field for field in definition["task"]["answers"] if field["check"] == "count"
+    ]
+    definition["reports"][0]["path"] = "reports/count-only.md"
+    (root / BENCHMARK_FILE).write_text(yaml.safe_dump(definition), encoding="utf-8")
+    (root / RUNS_FILE).write_text(
+        "".join(
+            dump_run(run.model_copy(update={"answers": {"count": run.answers["count"]}})) + "\n"
+            for run in bench.runs
+        ),
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(app, ["benchmark", "report", str(root)])
+
+    assert result.exit_code == 2, result.output
+    assert "exactly one" in result.output
+    assert "lexicographic_first" in result.output
+    assert "other_valid_order" in result.output
+    assert not (root / "reports" / "count-only.md").exists()
+
+
+def test_repeated_check_is_refused_even_if_each_field_has_its_own_id_and_label(bench):
+    definition = bench.definition.model_dump(mode="json")
+    fields = definition["task"]["answers"]
+    fields.append({**fields[0], "id": "extra", "label": "Extra count"})
+    with pytest.raises(ValidationError, match="exactly one"):
+        BenchmarkDefinition.model_validate(definition)
+
+
+@pytest.mark.parametrize("other_label", ["TOTAL", "**Total**", "Total: first order"])
+def test_answer_labels_must_distinguish_the_fields_in_a_response(bench, other_label):
+    definition = bench.definition.model_dump(mode="json")
+    count, first, _ = definition["task"]["answers"]
+    count["label"] = "Total"
+    first["label"] = other_label
+    with pytest.raises(ValidationError, match="same answer line"):
+        BenchmarkDefinition.model_validate(definition)
+
+
+def test_custom_answer_ids_labels_and_field_order_are_preserved(bench):
+    definition = bench.definition.model_dump(mode="json")
+    fields = definition["task"]["answers"]
+    fields.reverse()
+    for field, name in zip(fields, ("Another order", "First order", "Total"), strict=True):
+        field.update(id=name.replace(" ", "_"), label=name)
+    task = BenchmarkDefinition.model_validate(definition).task
+    raw = "\n".join(f"**{field['label']}**: {field['reference_answer']}" for field in fields)
+    run = bench.runs[0].model_copy(update={"raw_response": raw, "answers": {}})
+    values = _answer_values(task, run)
+    results = check_answers(task, task_ordering, task_ordering.ground_truth(), values)
+    assert [result.field.id for result in results] == ["Another_order", "First_order", "Total"]
+    assert all(result.correct for result in results)
 
 
 def test_an_unknown_breakdown_key_is_refused(tmp_path, bench):

@@ -24,6 +24,12 @@
 - Study reports preserve the evaluated digits of registered numeric targets and
   tolerances. Manual score details also retain the evaluated mean and scale.
 
+### Task coverage in comparisons
+
+- Pairwise proportion comparisons report the number of observations on shared tasks
+  and apply the registered minimum to those counts. Override assessments use tasks
+  observed in the condition and both references for every rate, difference, and position.
+
 ### Accuracy over time
 
 - Study reports, the dashboard, and analysis JSON order the collection period by

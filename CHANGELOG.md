@@ -51,6 +51,13 @@
   client-version summaries complete within partially implemented version monitoring,
   with API/model monitoring remaining future work.
 
+### Recording while a study changes
+
+- Manual entry and import check the definition and registered plan used to prepare the
+  records before saving. A rejected interactive CLI entry remains available as a separate
+  JSONL draft. Dashboard form submissions are tied to the study and registration displayed
+  when the form was opened.
+
 ### Corrections to graded records
 
 - Recording and importing corrections check stored grades before writing the batch.

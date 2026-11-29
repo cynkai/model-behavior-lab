@@ -28,12 +28,15 @@ from mblab.csvcells import from_row, to_cell
 from mblab.records import build_record, identity_conflicts, parse_decimal
 from mblab.schema import PlannedRun, RunRecord
 from mblab.study import (
+    DEFINITION_FILE,
     RECORDS_FILE,
     Study,
     StudyError,
     append_jsonl,
     format_validation_error,
+    load_definition,
     load_jsonl_lines,
+    load_plan,
     read_jsonl,
     rewrite_jsonl_lines,
     write_lock,
@@ -413,6 +416,7 @@ def merge_records(
     that cannot be read are written back unchanged; a rewrite keeps the previous file
     as ``records.jsonl.bak``. Stored grades require a single original record with
     matching grading material. A conflict prevents the entire batch from being saved.
+    The definition and registration must still match the caller's entry snapshot.
     """
     batch_ids = [r.run_id for r in incoming]
     dup_in_batch = sorted({rid for rid in batch_ids if batch_ids.count(rid) > 1})
@@ -422,6 +426,14 @@ def merge_records(
     path = study.root / RECORDS_FILE
     guard = contextlib.nullcontext() if dry_run else write_lock(study.root, "save records")
     with guard:
+        if (
+            load_definition(study.root / DEFINITION_FILE) != study.definition
+            or load_plan(study.plan_path) != study.plan
+        ):
+            raise StudyError(
+                "The study definition or plan changed while these records were being prepared; "
+                "nothing was saved. Review the current study and retry the entry or import."
+            )
         lines = load_jsonl_lines(path, RunRecord.model_validate_json)
         result = MergeResult(unreadable_kept=[line.number for line in lines if line.error])
         originals: dict[str, RunRecord | None] = {}

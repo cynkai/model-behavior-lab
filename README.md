@@ -322,6 +322,9 @@ Everything is a local file. There is no database and no server-side component.
   the dashboard form, `grade import`, `plan`, `run-api`) takes one study-wide lock and
   reads the files again inside it. They can run side by side: a second writer is told to
   wait, and a run saved by one is never overwritten or sent again by another.
+  If the registration or definition changes during data entry, review the new plan before
+  saving. The CLI keeps a rejected interactive entry in a separate JSONL file under
+  `exports/`. Imports check the registration for the whole batch.
 - **Damaged lines are never deleted.** A line that cannot be read stays exactly as it
   was, a rewrite keeps the previous file as `records.jsonl.bak`, and `mblab validate`
   reports the line so you can fix it.

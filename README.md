@@ -168,6 +168,7 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 | `mblab grade agreement -s STUDY` | Per-task manual grading coverage, exact point agreement, and pass/fail agreement |
 | `mblab analyze [--json FILE]` | Score responses and summarise per condition, with uncertainty |
 | `mblab compare LEFT RIGHT [--json]` | Read-only comparison of two compatible manual UI studies. `--json` prints structured JSON to stdout |
+| `mblab trend -s STUDY [--json]` | Read-only descriptive summaries by observed client version and condition within one manual UI study. `--json` prints structured JSON to stdout |
 | `mblab export [--format csv\|json]` | One row per recorded run, with its score |
 | `mblab report` | Markdown report (`reports/report.md`); never replaces a report with different content unless `--force`, and `--check FILE` compares an existing report with a fresh one instead of writing |
 | `mblab dashboard` | Local web dashboard for a study or a benchmark directory (needs the `dashboard` extra) |
@@ -218,6 +219,34 @@ collection is incomplete. The command is read-only. Records and rates remain sep
 for each study. Collection period, client version, account, and usage limits can affect
 the rates and prevent attributing a difference to the platform alone. See the
 [comparison methodology](docs/methodology.md#cross-study-manual-ui-comparison).
+
+### Client-version trends within a study
+
+`mblab trend` groups one `manual_ui` study by recorded `client_version` and condition.
+It requires a valid plan, a definition unchanged since planning, and records that pass
+validation. Pilots and mixed synthetic and observed data are rejected. Synthetic
+studies carry a banner in text output and a flag in JSON.
+
+```bash
+mblab trend -s my-study
+mblab trend -s my-study --json
+```
+
+Version labels are trimmed and remain case-sensitive. Missing labels and any spelling
+of `unknown` ignoring case share the unknown group. Each label includes all its
+observations, including returns to an earlier version. Each group shows observed
+counts, first and last sent times in UTC, and separate accuracy and task success
+denominators by condition. Distinct scored task counts accompany the rates, with
+per-task scored run counts in JSON. Study-wide planned, recorded, and excluded counts
+and validation warning counts provide context for incomplete collection. A valid plan
+with no records yields no version groups.
+
+Known-version collection windows are checked pairwise for overlap, including shared
+timestamps and interleaving observations. The summaries keep versions separate and
+perform no statistical change-point detection. Collection period, task coverage,
+account, and usage limits can affect results, so differences cannot establish a
+version or platform effect. The command writes no files and makes no service requests.
+See the [trend methodology](docs/methodology.md#client-version-trends).
 
 ### Manual grading agreement
 
@@ -580,13 +609,17 @@ The *Result submission* issue templates list what to include.
 - [x] Inter-rater agreement for manual grading — `mblab grade agreement`
 - [x] Cost per reasoning-effort level (API) with a supplied rate card — `mblab cost`
 - [x] Cross-study manual UI comparison across iOS, Android, and web — `mblab compare`
+- [x] Descriptive client-version trends within a manual UI study — `mblab trend`
+
+Version monitoring is partially implemented. Client-version summaries are available.
+API/model version monitoring and statistical change-point detection remain future work.
 
 Not implemented yet; the data model separates execution methods so these can be added
 without changing UI experiments:
 
 - [ ] Anthropic and Google API runners
 - [ ] Aggregating independent replications; publishing reports on GitHub Pages
-- [ ] Detecting behaviour changes across client or model versions over time
+- [ ] API/model version monitoring and statistical change-point detection
 - [ ] Task packs and benchmark-dataset plugins
 
 ## License

@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
+from rich.text import Text
 
 from mblab import api_runner, install_hint
 from mblab.agreement import summarize_agreement
@@ -86,6 +87,7 @@ from mblab.study import (
     template_text,
     write_lock,
 )
+from mblab.trend import summarize_trend
 from mblab.validate import ValidationReport, validate_study
 
 app = typer.Typer(
@@ -1167,11 +1169,11 @@ def _comparison_rate(correct: int, denominator: int, rate: float | None) -> str:
     return f"{correct}/{denominator} ({pct(rate)})" if denominator else "— (0/0)"
 
 
-def _load_comparison_study(path: Path, side: str) -> Study:
+def _load_labeled_study(path: Path, label: str) -> Study:
     try:
         return Study.load(path)
     except (StudyError, OSError) as exc:
-        raise StudyError(f"{side} study could not be loaded. {exc}") from None
+        raise StudyError(f"{label} could not be loaded. {exc}") from None
 
 
 @app.command("compare")
@@ -1187,7 +1189,7 @@ def compare_cmd(
     if left.resolve() == right.resolve():
         raise StudyError("Provide two different study directories.")
     result = compare_studies(
-        _load_comparison_study(left, "Left"), _load_comparison_study(right, "Right")
+        _load_labeled_study(left, "Left study"), _load_labeled_study(right, "Right study")
     )
     if json_output:
         typer.echo(dump_json(result), nl=False)
@@ -1247,6 +1249,79 @@ def compare_cmd(
     console.print(
         "Each rate describes its recorded sample. Coverage, collection conditions and client "
         "versions can differ between studies."
+    )
+
+
+def _version_label(version: str | None) -> str:
+    return "Unknown" if version is None else json.dumps(version, ensure_ascii=False)
+
+
+@app.command("trend")
+@_errors
+def trend_cmd(
+    study: StudyOpt = Path("."),
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print client-version summaries as JSON.")
+    ] = False,
+) -> None:
+    """Summarize observed outcomes by client version within a manual UI study."""
+    result = summarize_trend(_load_labeled_study(study, "Study"))
+    if json_output:
+        typer.echo(dump_json(result), nl=False)
+        return
+
+    console.print("Client-version trends", style="bold")
+    if result["synthetic_data"]:
+        console.print(DEMO_BANNER, style="bold red")
+    console.print(
+        f"{result['experiment_id']} v{result['experiment_version']} on "
+        f"{json.dumps(result['platform'], ensure_ascii=False)}. "
+        f"{result['recorded_runs']}/{result['planned_runs']} runs recorded, "
+        f"{result['excluded_runs']} excluded.",
+        markup=False,
+    )
+    if result["warnings"]:
+        warnings = ", ".join(f"{code} ({count})" for code, count in result["warnings"].items())
+        console.print(
+            f"Validation warnings {warnings}. See mblab validate for details.", markup=False
+        )
+    if not result["versions"]:
+        console.print("No included observations to summarize.")
+        return
+
+    windows = Table("Client version", "First sent (UTC)", "Last sent (UTC)", "Included")
+    table = Table("Version", "Condition", "Included", "Accuracy", "Task success", "Tasks scored")
+    for cohort in result["versions"]:
+        label = _version_label(cohort["client_version"])
+        windows.add_row(
+            Text(label),
+            cohort["first_recorded_at"],
+            cohort["last_recorded_at"],
+            str(cohort["included_runs"]),
+        )
+        for row in cohort["conditions"]:
+            if not row["included_runs"]:
+                continue
+            table.add_row(
+                Text(label),
+                row["condition_id"],
+                str(row["included_runs"]),
+                _comparison_rate(row["correct_runs"], row["scored_runs"], row["accuracy"]),
+                _comparison_rate(
+                    row["correct_runs"], row["success_denominator"], row["success_rate"]
+                ),
+                f"{row['scored_tasks']}/{result['total_tasks']}",
+            )
+    console.print(windows)
+    for first, second in result["overlapping_versions"]:
+        console.print(
+            f"Observation windows overlap for {_version_label(first)} and {_version_label(second)}.",
+            markup=False,
+        )
+    console.print(table)
+    console.print(
+        "Rates describe separate samples of recorded runs. Task coverage, date and client "
+        "configuration can affect the comparison."
     )
 
 

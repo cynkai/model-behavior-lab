@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Client-version trends
+
+- `mblab trend -s STUDY [--json]` summarizes one non-pilot `manual_ui` study by
+  observed client version and condition. It requires a valid plan, an unchanged
+  definition, and validated records. It writes no files and makes no service requests.
+- Version labels are trimmed and case-sensitive. Missing labels and case-insensitive
+  `unknown` share one cohort. Each label groups all its observations, including returns
+  to an earlier version. Known-version collection windows are checked pairwise for
+  inclusive overlap, including shared timestamps and interleaved observations.
+- Cohorts show observed counts, first and last sent times in UTC, separate accuracy
+  and task success denominators, and distinct scored task counts. JSON includes
+  per-task scored run counts. Study-wide planned, recorded, and excluded counts and
+  validation warning counts accompany the results. A valid plan without records
+  returns empty cohorts. Mixed synthetic and observed records are rejected, and
+  synthetic studies carry a text banner and a JSON flag.
+- Summaries keep versions separate and perform no statistical change-point detection.
+  Differences cannot establish a causal version or platform effect. The roadmap marks
+  client-version summaries complete within partially implemented version monitoring,
+  with API/model monitoring remaining future work.
+
 ### Cross-study manual UI comparison
 
 - `mblab compare LEFT RIGHT [--json]` compares two compatible `manual_ui` studies in different directories for

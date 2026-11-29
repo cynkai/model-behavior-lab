@@ -67,8 +67,8 @@ basis. Generated text follows fixed wording rules:
 - `mblab plan` stores the SHA-256 of the *parsed* definition (comments and formatting do
   not count) and a full snapshot in `plan.json`. Each record carries the hash of the
   `experiment.yaml` in force when it was recorded, so a record collected after an edit
-  shows it. Once a run is recorded, `mblab plan --force` refuses to replace `plan.json`:
-  the plan holds the pre-registered order and snapshot that records are checked against.
+  shows it. Records, grades, and API attempt logs all anchor the plan, including unreadable
+  entries. If collection has started and `plan.json` is missing, restore the original plan.
 - `mblab validate` diffs the current definition against the snapshot and names every
   changed path (for example `tasks[T5].scoring.expected`), and lists the records
   collected under a changed definition. Prompts are compared with the prompt in the

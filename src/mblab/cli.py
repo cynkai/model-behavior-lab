@@ -83,9 +83,7 @@ from mblab.study import (
     dump_json,
     format_validation_error,
     load_definition,
-    load_plan,
     parse_definition,
-    read_jsonl,
     save_plan,
     template_text,
     write_lock,
@@ -382,22 +380,18 @@ def plan(
         raise StudyError(f"{definition_path} not found — run `mblab init` first or pass --study")
     plan_path = study / PLAN_FILE
     with write_lock(study, "plan"):
-        definition = load_definition(definition_path)
-        existing = load_plan(plan_path)
-        if existing is not None and not force:
+        current = Study.load(study)
+        definition = current.definition
+        if current.plan is not None and not force:
             raise StudyError(
                 f"{plan_path} already exists. Regenerating can change the run order; "
                 "use --force only if that is intended."
             )
-        records, unreadable = read_jsonl(study / RECORDS_FILE, RunRecord)
-        if existing is not None and (records or unreadable):
+        if current.records or current.grades or current.unrecorded_attempts or current.load_errors:
             raise StudyError(
-                f"{len(records) + len(unreadable)} run(s) are already recorded under "
-                f"{plan_path}, so it is not replaced: it holds the pre-registered order and "
-                "the definition snapshot those records are checked against. Keep it; "
-                "`mblab validate` and the report show what changed in experiment.yaml since. "
-                "To change the design, start a new study directory (and a new "
-                "experiment_version)."
+                "Data is already recorded in the study's records, grades or API attempt log. "
+                "Keep the original plan.json, or restore it from backup if it is missing. "
+                "Start a new study directory to register a different plan."
             )
         new_plan = generate_plan(definition, seed=seed)
         save_plan(new_plan, plan_path)
@@ -724,7 +718,7 @@ def run_api(
     plan_ = api_runner.check_api_study(s)
     d = s.definition
     assert d.api is not None
-    held = api_runner.unrecorded_run_ids(s.root, s.recorded_run_ids())
+    held = s.unrecorded_attempts.keys() - s.recorded_run_ids()
     if held:
         err_console.print(
             f"[yellow]warning:[/] {len(held)} run(s) already returned a billed response that could "

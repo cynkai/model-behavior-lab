@@ -64,6 +64,7 @@ from mblab.formatting import (
     tokens,
 )
 from mblab.grading import export_blind_sheet, import_blind_sheet
+from mblab.manifest import check_manifest, create_manifest
 from mblab.pilot import PILOT_BANNER, create_pilot_study, displayed_labels
 from mblab.plan import generate_plan
 from mblab.provenance import code_version
@@ -1782,6 +1783,41 @@ def grade_agreement(study: StudyOpt = Path(".")) -> None:
 
 
 # -- commands: report and dashboard ----------------------------------------------------
+
+
+@app.command()
+@_errors
+def manifest(
+    study: StudyOpt = Path("."),
+    out: Annotated[Path | None, typer.Option(help="Save the manifest to a new file.")] = None,
+    check: Annotated[
+        Path | None, typer.Option(help="Compare inputs with a saved manifest. Exit 1 on mismatch.")
+    ] = None,
+) -> None:
+    """Print the SHA-256 hashes of study input files, save them, or check a copy."""
+    if check is not None:
+        if out is not None:
+            raise StudyError("Choose either --check or --out.")
+        differences = check_manifest(study, check)
+        if differences:
+            for name, difference in differences.items():
+                typer.echo(f"{name}: {difference}")
+            raise typer.Exit(1)
+        typer.echo("All study inputs match the manifest.")
+        return
+
+    document = create_manifest(study).model_dump_json(indent=2)
+    if out is None:
+        typer.echo(document)
+        return
+    try:
+        check_output_path(study, out)
+        atomic_write_bytes(out, (document + "\n").encode("utf-8"), overwrite=False)
+    except FileExistsError:
+        raise StudyError(f"{out} already exists; choose a new manifest path.") from None
+    except (OSError, RuntimeError) as exc:
+        raise StudyError(f"Could not write the manifest to {out}: {exc}") from None
+    typer.echo(f"Wrote manifest to {out}.")
 
 
 #: Diff lines shown by ``mblab report --check`` before the rest is summarised.

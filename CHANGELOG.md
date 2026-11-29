@@ -37,6 +37,9 @@
 
 ### Export and report integrity
 
+- `mblab manifest` saves or checks the raw SHA-256 hashes of the five study inputs.
+  Copies can be verified in another directory, including changes to file presence.
+
 - Study analysis, results exports, entry templates, and Markdown reports protect the
   study’s input files and recovery backup from accidental output-path collisions.
 - The report’s reproduction section identifies the full parsed plan, including run order,

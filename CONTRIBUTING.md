@@ -134,13 +134,16 @@ Include source information in each task's `source` field when available.
    warning, and read the responses yourself.
 2. Share the study directory: `experiment.yaml`, `plan.json`, `records.jsonl`,
    `grades.jsonl` (if any), `api-unrecorded.jsonl` (official-API studies, if any), and
-   `reports/report.md`. The report's *Reproduction* section lists the hash of each file.
+   `reports/report.md`. To let recipients check the exact input bytes, save a reference
+   with `mblab manifest -s <study> --out inputs.json`.
 3. Open a *Result submission* issue — the *app* form for a study recorded by hand, the
    *official API* form for one sent with `mblab run-api` — with the definition hash, the
    code version from the report, the platform or model, and the dates. Do not include
    account details, API keys, or personal data.
 
-Reviewers install the code named in the report's *Reproduction* section and run the
+Reviewers can check a received copy against the sender's reference with
+`mblab manifest -s <study> --check inputs.json`. To reproduce the analysis, install the
+code named in the report's *Reproduction* section and run the
 commands listed there, ending with `mblab report -s <study> --check <report.md>`. It makes
 the report again, writes nothing, and exits with status 1 unless everything except the
 generation time and the code version matches the submitted report. `mblab report` without

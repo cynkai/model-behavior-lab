@@ -158,6 +158,7 @@ mblab report -s my-study
 | `mblab change-point -s STUDY --condition ID [--min-side N] [--json]` | 수동 UI 또는 API 실험에서 한 조건의 정답률이 변한 시점을 탐색 |
 | `mblab export [--format csv\|json]` | 기록된 실행마다 한 행, 점수 포함 |
 | `mblab report` | Markdown 보고서(`reports/report.md`). 내용이 다른 기존 보고서는 `--force` 없이 덮어쓰지 않고, `--check FILE`은 파일을 쓰지 않고 기존 보고서와 새로 만든 보고서를 비교 |
+| `mblab manifest [--out FILE \| --check FILE]` | 실험 입력 파일의 SHA-256 해시를 JSON으로 출력하거나 새 파일에 저장하고, 받은 사본과 대조 |
 | `mblab dashboard` | 실험 또는 벤치마크 디렉터리의 로컬 웹 대시보드(`dashboard` 추가 설치 필요) |
 | `mblab demo DIR` | 합성 데모 실험 생성 |
 | `mblab benchmark show DIR [--batch NAME]` / `mblab benchmark report DIR [--report ID] [--check 또는 --force]` | 선택한 회차의 실행을 채점합니다. 보고서 ID를 지정하면 해당 보고서만 처리하고, 생략하면 전체를 처리합니다. `--check`로 차이를 검토하고 `--force`로 기존 내용을 교체할 수 있습니다. |
@@ -642,6 +643,13 @@ Streamlit 사용 통계 전송은 끈 상태로 시작합니다. 화면 구성:
 후 실험 디렉터리 전체를 공유해 주세요. 보고서의 *Reproduction* 절에 보고서를 만든 코드의
 커밋이 적혀 있고, `mblab report --check`는 아무 파일도 쓰지 않고 보고서를 다시 만들어
 비교합니다. *Result submission* 이슈 템플릿에 포함할 항목이 있습니다.
+
+전송 전에 `mblab manifest -s original-study --out inputs.json`을 실행하면 정의, 계획,
+실행 기록, 채점 기록, 보류된 API 응답 기록의 원본 바이트에 대한 해시가 저장됩니다.
+수신자는 `mblab manifest -s received-study --check inputs.json`으로 사본을 확인할 수
+있습니다. 선택 파일의 누락과 빈 파일도 구별합니다. 종료 코드는 일치하면 0, 차이가 있으면
+1, 명세가 잘못되었거나 파일을 읽을 수 없으면 2입니다. 수집자의 신원과 관측 경위는 별도의
+근거로 확인해야 합니다.
 
 ## 로드맵
 

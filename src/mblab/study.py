@@ -51,6 +51,7 @@ REPORTS_DIR = "reports"
 EXPORTS_DIR = "exports"
 #: Billed API responses that arrived but could not be recorded (official_api studies).
 UNRECORDED_FILE = "api-unrecorded.jsonl"
+STUDY_INPUT_FILES = (DEFINITION_FILE, PLAN_FILE, RECORDS_FILE, GRADES_FILE, UNRECORDED_FILE)
 #: Held while any command writes to the study.
 LOCK_FILE = ".mblab.lock"
 
@@ -131,11 +132,7 @@ def check_output_path(root: Path, path: Path) -> Path:
     definition_alias = root / DEFINITION_FILE.upper()
     case_insensitive = _same_file(definition_alias, root / DEFINITION_FILE)
     for name in (
-        DEFINITION_FILE,
-        PLAN_FILE,
-        RECORDS_FILE,
-        GRADES_FILE,
-        UNRECORDED_FILE,
+        *STUDY_INPUT_FILES,
         LOCK_FILE,
         f"{RECORDS_FILE}.bak",
     ):

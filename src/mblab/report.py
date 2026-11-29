@@ -51,10 +51,9 @@ from mblab.schema import (
 from mblab.scoring import format_score_number
 from mblab.stats import Interval
 from mblab.study import (
-    DEFINITION_FILE,
     GRADES_FILE,
-    PLAN_FILE,
     RECORDS_FILE,
+    STUDY_INPUT_FILES,
     UNRECORDED_FILE,
     Study,
     StudyError,
@@ -109,10 +108,7 @@ def _input_stamp(path: Path) -> tuple[int, int, int, int, int] | None:
 @contextmanager
 def stable_report_inputs(root: Path) -> Iterator[None]:
     """Reject concurrent source edits across load, analysis, and report hashing without writes."""
-    paths = [
-        root / name
-        for name in (DEFINITION_FILE, PLAN_FILE, RECORDS_FILE, GRADES_FILE, UNRECORDED_FILE)
-    ]
+    paths = [root / name for name in STUDY_INPUT_FILES]
     before = [_input_stamp(path) for path in paths]
     try:
         yield

@@ -176,6 +176,7 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 | `mblab change-point -s STUDY --condition ID [--min-side N] [--json]` | Scan recorded accuracy for one time boundary in a registered manual UI or API condition |
 | `mblab export [--format csv\|json]` | One row per recorded run, with its score |
 | `mblab report` | Markdown report (`reports/report.md`); never replaces a report with different content unless `--force`, and `--check FILE` compares an existing report with a fresh one instead of writing |
+| `mblab manifest [--out FILE \| --check FILE]` | Save or check the SHA-256 hashes of a study's input files. With no option, print the manifest as JSON. |
 | `mblab dashboard` | Local web dashboard for a study or a benchmark directory (needs the `dashboard` extra) |
 | `mblab demo DIR` | Create a synthetic demo study |
 | `mblab benchmark show DIR [--batch NAME]` / `mblab benchmark report DIR [--report ID] [--check or --force]` | Score runs in the selected batches. Write or check one named report, or all reports if the ID is omitted. Replacing a differing report requires `--force`. |
@@ -727,6 +728,24 @@ study directory (after the privacy check) so others can check the report: its
 *Reproduction* section names the commit of the code that made it, and
 `mblab report --check` makes the report again and compares it without writing anything.
 The *Result submission* issue templates list what to include.
+
+### Checking the files in a shared study
+
+The sender can save a manifest before transferring a study. The recipient can then check
+the copy in any directory using that manifest.
+
+```bash
+mblab manifest -s original-study --out inputs.json
+mblab manifest -s received-study --check inputs.json
+```
+
+The manifest records a SHA-256 digest for the exact bytes of `experiment.yaml`,
+`plan.json`, `records.jsonl`, `grades.jsonl`, and `api-unrecorded.jsonl`. A missing
+optional file is recorded as `null`, while an empty file has its own digest. Checking
+lists each differing input as `added`, `missing`, or `changed`. Exit status is 0 for a
+match, 1 for differences, or 2 for an invalid manifest or a read error.
+A match ties the copy to the manifest you trust.
+Establishing who collected the observations requires separate evidence.
 
 ## Roadmap
 

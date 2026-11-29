@@ -56,27 +56,35 @@ def load_task_pack(path: Path) -> TaskPack:
     except OSError as exc:
         raise StudyError(f"{path}: cannot read task pack: {exc.strerror}") from None
     try:
-        data = json.loads(
-            raw.decode("utf-8"), object_pairs_hook=_unique_object, parse_constant=_reject_constant
-        )
-        pack = TaskPack.model_validate(data)
-        if "schema_version" not in pack.model_fields_set:
-            raise StudyError("task pack must declare schema_version: 1")
-        return pack
-    except StudyError as exc:
-        raise StudyError(f"{path}: {exc}") from None
-    except UnicodeDecodeError:
-        raise StudyError(f"{path}: task pack must be UTF-8") from None
+        return parse_task_pack(raw)
     except ValidationError as exc:
         raise StudyError(f"{path}: invalid task pack: {format_validation_error(exc)}") from None
+    except StudyError as exc:
+        raise StudyError(f"{path}: {exc}") from None
+
+
+def parse_task_pack(raw: bytes | str) -> TaskPack:
+    """Parse a pack from a local file or an explicitly invoked dataset plugin."""
+    try:
+        document = raw.decode("utf-8") if isinstance(raw, bytes) else raw
+        data = json.loads(
+            document, object_pairs_hook=_unique_object, parse_constant=_reject_constant
+        )
+        pack = TaskPack.model_validate(data)
+    except ValidationError:
+        raise
+    except UnicodeDecodeError:
+        raise StudyError("task pack must be UTF-8") from None
     except json.JSONDecodeError as exc:
         raise StudyError(
-            f"{path}: invalid task pack JSON at line {exc.lineno}, column {exc.colno}"
+            f"invalid task pack JSON at line {exc.lineno}, column {exc.colno}"
         ) from None
     except (ValueError, RecursionError):
-        raise StudyError(
-            f"{path}: task pack JSON is too deeply nested or has an invalid value"
-        ) from None
+        raise StudyError("task pack JSON is too deeply nested or has an invalid value") from None
+
+    if "schema_version" not in pack.model_fields_set:
+        raise StudyError("task pack must declare schema_version: 1")
+    return pack
 
 
 def definition_with_pack(definition: ExperimentDefinition, pack: TaskPack) -> ExperimentDefinition:

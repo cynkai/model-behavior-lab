@@ -98,8 +98,10 @@ reference answers, and any answer examples. It does not read or export plans, re
 records, or grades, and does not certify the source study's collection or results.
 
 The format is a local UTF-8 JSON object, `{"schema_version": 1, "tasks": [...]}`, with a
-nonempty list of ordinary task definitions. A pack can be user-authored or edited after
-export. It supplies data only: no executable code, dataset plugins, or remote fetching.
+nonempty list of ordinary task definitions. A pack can be written by hand, exported from
+a study, or built with an explicitly selected installed dataset plugin. A plugin runs at
+pack creation time. Record its package version and keep the generated JSON if you need to
+reproduce that task selection. Study initialization reads the saved task data locally.
 `mblab init NEW --task-pack pack.json` replaces the selected template's entire task list;
 `--template openai-reasoning-effort` selects the API template instead of the default UI
 template. Task order is preserved in the definition; planning still randomizes runs.

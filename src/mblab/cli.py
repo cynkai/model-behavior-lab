@@ -44,6 +44,7 @@ from mblab.clipboard import copy_text, paste_text
 from mblab.comparison import compare_studies
 from mblab.costs import estimate_costs
 from mblab.csvcells import to_cell
+from mblab.dataset_plugins import build_dataset_pack, list_dataset_plugins
 from mblab.demo import DEMO_BANNER, create_demo_study
 from mblab.exchange import import_file, merge_records, parse_timezone, write_template_csv
 from mblab.formatting import (
@@ -82,6 +83,7 @@ from mblab.study import (
     StudyError,
     append_jsonl,
     atomic_output_path,
+    atomic_write_bytes,
     atomic_write_text,
     available_templates,
     check_output_path,
@@ -1650,6 +1652,41 @@ def export(
 
 tasks_app = typer.Typer(help="Share and reuse registered tasks.", no_args_is_help=True)
 app.add_typer(tasks_app, name="tasks")
+
+
+@tasks_app.command("plugins")
+@_errors
+def tasks_plugins() -> None:
+    """List installed dataset plugins and their package versions without loading them."""
+    plugins = list_dataset_plugins()
+    if not plugins:
+        typer.echo("No installed dataset plugins.")
+        return
+    typer.echo("Name\tDistribution\tVersion")
+    for plugin in plugins:
+        typer.echo(f"{plugin.name}\t{plugin.distribution}\t{plugin.version}")
+
+
+@tasks_app.command("build")
+@_errors
+def tasks_build(
+    name: Annotated[str, typer.Argument(help="Installed dataset plugin to run.")],
+    out: Annotated[Path, typer.Option("--out", help="New JSON task pack file.")],
+) -> None:
+    """Run one trusted dataset plugin and save its validated tasks for reuse."""
+    target = out.absolute()
+    if target.exists() or target.is_symlink():
+        raise StudyError(f"{out} already exists; choose a new task pack path.")
+    pack = build_dataset_pack(name)
+    try:
+        atomic_write_bytes(
+            target, (pack.model_dump_json(indent=2) + "\n").encode(), overwrite=False
+        )
+    except FileExistsError:
+        raise StudyError(f"{out} already exists; choose a new task pack path.") from None
+    except OSError as exc:
+        raise StudyError(f"Could not write task pack to {out}: {exc.strerror}") from None
+    typer.echo(f"Wrote task pack to {out}.")
 
 
 @tasks_app.command("export")

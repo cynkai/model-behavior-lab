@@ -528,8 +528,8 @@ def page_conditions(study: Study, a: Analysis) -> None:
                         "reasoning tokens median": tokens(r.reasoning_tokens_median),
                         "Q1–Q3": f"{tokens(r.reasoning_tokens_q1)}–{tokens(r.reasoning_tokens_q3)}",
                         "n": r.reasoning_tokens_n,
-                        "input / output tokens, all recorded responses": (
-                            f"{tokens(r.input_tokens_sum)} / {tokens(r.output_tokens_sum)}"
+                        "input / output tokens (usage n)": (
+                            f"{tokens(r.input_tokens_sum)} / {tokens(r.output_tokens_sum)} (n={r.usage_n})"
                         ),
                     }
                     for r in a.api.itertuples()
@@ -538,7 +538,8 @@ def page_conditions(study: Study, a: Analysis) -> None:
         )
         st.caption(
             "Copied from the API responses as returned, not independently verified. Reasoning "
-            "tokens are part of output tokens. No cost is computed."
+            "tokens are part of output tokens. Usage totals include protocol deviations with "
+            "both counts and omit placed rows sharing a response ID."
         )
     else:
         _ui_label_sections(a, mode, conf)

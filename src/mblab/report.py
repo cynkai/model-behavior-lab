@@ -348,9 +348,8 @@ def _conditions(a: Analysis) -> list[str]:
         + (
             ""
             if a.order is None
-            else " The runs were done in that order."
-            if a.order.share == 1
-            else f" The runs followed that order for {a.order.share:.0%} of run pairs."
+            else f" Among {a.order.pairs} comparable pairs of recorded attempts, "
+            f"{a.order.share:.0%} followed the planned order."
         ),
         "",
     ]
@@ -586,13 +585,15 @@ def _api_results(a: Analysis) -> list[str]:
                 "Incomplete (reason)",
                 "Reasoning tokens: median [Q1–Q3]",
                 "Median output tokens",
-                "Input / output tokens, all recorded responses",
+                "Input / output tokens (usage n)",
             ],
             rows,
         ),
         "",
         "Values are copied from the API responses and not independently verified. Reasoning "
-        "tokens are part of output tokens. Run `mblab cost -s STUDY --rates rates.json` to "
+        "tokens are part of output tokens. Totals include protocol exclusions with both counts. "
+        "Every placed row sharing a nonempty response ID with another placed row is omitted "
+        "from these totals. Run `mblab cost -s STUDY --rates rates.json` to "
         "estimate the cost of recorded token usage with a supplied rate card.",
         "",
         "### 6.5 Per-message selection vs. default",

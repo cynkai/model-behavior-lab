@@ -155,7 +155,7 @@ def test_records_that_contradict_the_plan_are_left_out_and_flagged(study_dir, de
     text = render_report(a, study, now=FIXED_NOW)
     header = text.split("\n## ")[0]
     assert "VALIDATION ERRORS" in header
-    assert "3 record(s) are left out of every number" in text
+    assert "3 record(s) are left out of performance results" in text
     assert not BANNED.search(text)
 
 

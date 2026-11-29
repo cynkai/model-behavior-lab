@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -7,9 +8,9 @@ from typer.testing import CliRunner
 
 from mblab.cli import app
 from mblab.plan import generate_plan, plan_integrity_errors
-from mblab.schema import ManualGrade, RunPlan
-from mblab.study import Study, parse_definition, save_plan
-from mblab.validate import validate_study
+from mblab.schema import ApiReported, ManualGrade, RunPlan
+from mblab.study import Study, parse_definition, save_plan, template_text
+from mblab.validate import order_adherence, validate_study
 
 from .conftest import FIXED_NOW, make_record
 
@@ -154,3 +155,53 @@ def test_missing_plan_is_an_error_when_collection_artifacts_exist(definition, tm
         study.unrecorded_attempts["A:T1:r1"] = 1
     report = validate_study(study)
     assert any(issue.code == "no_plan" for issue in report.errors)
+
+
+@pytest.mark.parametrize("invalid", ["duplicate", "foreign"])
+def test_order_ignores_ambiguous_attempts_without_preferring_a_copy(
+    definition, plan, tmp_path, invalid
+):
+    records = [
+        make_record(definition, plan, run.run_id, timestamp=FIXED_NOW + timedelta(minutes=index))
+        for index, run in enumerate(plan.runs[:3])
+    ]
+    # The remaining valid protocol deviation still counts as an actual attempt.
+    records[1].protocol_deviation = "Changed setting during this attempt"
+    conflicting = records[0].model_copy(update={"timestamp": FIXED_NOW + timedelta(minutes=10)})
+    if invalid == "duplicate":
+        records = [conflicting, *records]
+    else:
+        conflicting.experiment_id = "foreign-study"
+        records[0] = conflicting
+    study = Study(tmp_path, definition, plan, records, [])
+
+    for order in (records, list(reversed(records))):
+        study.records = order
+        adherence = order_adherence(study)
+        assert adherence is not None
+        assert (adherence.share, adherence.discordant, adherence.pairs) == (1, 0, 1)
+
+
+@pytest.mark.parametrize("excluded_copy", [False, True])
+def test_order_omits_repeated_api_response_timestamps(tmp_path, excluded_copy):
+    definition = parse_definition(template_text("openai-reasoning-effort"))
+    plan = generate_plan(definition, now=FIXED_NOW)
+    records = [
+        make_record(
+            definition,
+            plan,
+            run.run_id,
+            timestamp=FIXED_NOW + timedelta(minutes=index),
+            latency_method="client_timer",
+            api_reported=ApiReported(response_id=f"response-{index}"),
+        )
+        for index, run in enumerate(plan.runs[:4])
+    ]
+    records[0].api_reported = ApiReported(response_id=" response-1 ")
+    records[0].timestamp = FIXED_NOW + timedelta(minutes=10)
+    if excluded_copy:
+        records[0].protocol_deviation = "Recorded twice"
+
+    adherence = order_adherence(Study(tmp_path, definition, plan, records, []))
+    assert adherence is not None
+    assert (adherence.share, adherence.discordant, adherence.pairs) == (1, 0, 1)

@@ -593,8 +593,12 @@ incomplete. Rate limits, server errors, and failures to connect at all are retri
 read timeout or a dropped connection can come after the API accepted (and billed) the
 request, so such a run is not retried automatically: it is logged in
 `api-unrecorded.jsonl` and held back like a response that could not be recorded.
-Reports list token totals per condition, including responses excluded from outcome
-analysis. `mblab cost` estimates token costs with a supplied rate card under the
+Reports list token totals per condition for placed records with both counts,
+including protocol deviations. A repeated nonempty response ID among these placed
+records makes each copy ineligible for token totals, including copies without usage.
+For performance and blind grading, IDs are compared among placed records without
+protocol deviations. If an ID occurs more than once in this group, every copy is
+omitted. A missing or blank ID alone does not establish duplication. `mblab cost` estimates token costs with a supplied rate card under the
 coverage rules below. A billed response
 that cannot be turned into a record (for example an unexpected status) is listed in
 `api-unrecorded.jsonl` with its id and token counts, reported as a limitation, and its

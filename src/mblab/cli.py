@@ -988,7 +988,7 @@ def _print_api_table(a: Analysis) -> None:
         "echoed effort ≠ sent",
         "incomplete",
         "reasoning tokens median [Q1–Q3]",
-        "input / output tokens, all recorded responses",
+        "input / output tokens (usage n)",
         title="Values reported by the API (as returned, not verified)",
     )
     for r in a.api.itertuples():
@@ -1001,7 +1001,7 @@ def _print_api_table(a: Analysis) -> None:
             ", ".join(f"{k} ({v})" for k, v in sorted(r.incomplete_reasons.items())) or "—",
             f"{tokens(r.reasoning_tokens_median)} [{tokens(r.reasoning_tokens_q1)}–"
             f"{tokens(r.reasoning_tokens_q3)}]",
-            f"{tokens(r.input_tokens_sum)} / {tokens(r.output_tokens_sum)}",
+            f"{tokens(r.input_tokens_sum)} / {tokens(r.output_tokens_sum)} (n={r.usage_n})",
         )
     console.print(table)
 

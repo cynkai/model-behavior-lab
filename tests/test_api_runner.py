@@ -89,6 +89,7 @@ def connection_error(cause: BaseException | None) -> APIConnectionError:
 def make_response(
     text: str = "Working.\nANSWER: 265",
     *,
+    response_id: str = "resp_test",
     status: str = "completed",
     effort: str | None = "low",
     reasoning_tokens: int | None = 128,
@@ -104,7 +105,7 @@ def make_response(
         None if reasoning_tokens is None else SimpleNamespace(reasoning_tokens=reasoning_tokens)
     )
     return SimpleNamespace(
-        id="resp_test",
+        id=response_id,
         model="test-model-2026-01-01",
         status=status,
         output=[SimpleNamespace(type="message", content=content)],
@@ -142,7 +143,11 @@ class FakeClient:
             raise item
         if item is None:
             effort = kwargs["reasoning"]["effort"]
-            return make_response(f"ANSWER: {CORRECT[kwargs['input']]}", effort=effort)
+            return make_response(
+                f"ANSWER: {CORRECT[kwargs['input']]}",
+                effort=effort,
+                response_id=f"resp_call_{len(self.calls)}",
+            )
         return item
 
 
@@ -355,7 +360,7 @@ def test_requests_follow_the_plan_and_copy_only_returned_values(api_study, fake,
     assert rec.client_version == "openai-python 0.0.0-fake"
     assert rec.response_status == "completed"
     reported = rec.api_reported
-    assert reported.model == "test-model-2026-01-01" and reported.response_id == "resp_test"
+    assert reported.model == "test-model-2026-01-01" and reported.response_id == "resp_call_1"
     assert (reported.input_tokens, reported.output_tokens, reported.reasoning_tokens) == (
         100,
         300,
@@ -368,7 +373,7 @@ def test_requests_follow_the_plan_and_copy_only_returned_values(api_study, fake,
 def test_missing_values_stay_missing(api_study, fake):
     fake.client.script = [
         make_response(usage=False, effort=None),
-        make_response(reasoning_tokens=None),
+        make_response(reasoning_tokens=None, response_id="resp_second"),
     ]
     _send(api_study, fake, limit=2)
     first, second = Study.load(api_study).records
@@ -630,7 +635,9 @@ def test_tracebacks_do_not_print_the_key(api_study, tmp_path, mode):
 def test_validation_flags_api_inconsistencies(api_study, fake):
     fake.client.script = [
         make_response(effort="high"),  # first run requests medium
-        SimpleNamespace(**{**vars(make_response()), "model": "other-model"}),
+        SimpleNamespace(
+            **{**vars(make_response(response_id="resp_other")), "model": "other-model"}
+        ),
     ]
     _send(api_study, fake, limit=2)
     codes = {i.code for i in validate_study(Study.load(api_study)).warnings}

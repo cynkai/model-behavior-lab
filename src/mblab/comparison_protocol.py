@@ -41,10 +41,11 @@ def validate_registered_study(
     for issue in report.errors:
         if issue.code == "plan_corrupt":
             raise StudyError(f"{label}: {issue.message}")
+        if issue.code == "duplicate_api_response":
+            raise StudyError(f"{label}: duplicate response ID among included API records.")
     if report.errors:
         codes = ", ".join(sorted({issue.code for issue in report.errors}))
         raise StudyError(f"{label}: validation errors ({codes}); run mblab validate locally.")
-    seen_response_ids: set[str] = set()
     for record in study.records:
         if record.excluded:
             continue
@@ -53,12 +54,6 @@ def validate_registered_study(
             and record.definition_sha256 != plan.definition_sha256
         ) or record.experiment_version != plan.experiment_version:
             raise StudyError(f"{label}: an included record differs from the registered definition.")
-        if expected_method == "official_api" and record.api_reported is not None:
-            response_id = (record.api_reported.response_id or "").strip()
-            if response_id:
-                if response_id in seen_response_ids:
-                    raise StudyError(f"{label}: duplicate response ID among included API records.")
-                seen_response_ids.add(response_id)
         if record.prompt_text != definition.task(record.task_id).prompt:
             raise StudyError(f"{label}: an included record differs from the registered prompt.")
     return report

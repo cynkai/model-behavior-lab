@@ -16,6 +16,7 @@ from pathlib import Path
 
 import yaml
 
+from mblab.definition_yaml import parse_yaml_mapping
 from mblab.plan import generate_plan
 from mblab.records import build_record
 from mblab.schema import (
@@ -26,6 +27,7 @@ from mblab.schema import (
     SequenceScoring,
 )
 from mblab.study import (
+    DEFAULT_TEMPLATE,
     DEFINITION_FILE,
     PLAN_FILE,
     RECORDS_FILE,
@@ -67,7 +69,7 @@ def create_demo_study(root: Path, seed: int = 7, missing: int = 4, force: bool =
         raise StudyError(f"{root} is not empty; choose a new directory or pass --force")
     root.mkdir(parents=True, exist_ok=True)
 
-    data = yaml.safe_load(template_text())
+    data = parse_yaml_mapping(template_text(), DEFAULT_TEMPLATE)
     data["demo"] = True
     data["experiment_id"] = f"demo-{data['experiment_id']}"
     data["title"] = f"[SYNTHETIC DEMO] {data['title']}"

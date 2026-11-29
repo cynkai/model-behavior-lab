@@ -61,6 +61,9 @@
 
 ### Importing observations and grades
 
+- Study and benchmark definitions reject duplicate explicit YAML keys with their line
+  and column. Stored plans and ledger rows reject repeated JSON keys. Study validation
+  identifies unreadable ledger lines, and a correction preserves their original bytes.
 - Entry sheets and blind grading sheets reject duplicate or missing headers, row width
   mismatches, and malformed quoting before saving any observations or grades.
 - Record imports and blind grading keys reject repeated JSON keys. JSON Lines imports

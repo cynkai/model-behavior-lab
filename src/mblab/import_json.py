@@ -1,4 +1,4 @@
-"""Unambiguous JSON decoding for imported observations, grading keys and rate cards."""
+"""Unambiguous JSON decoding for stored study inputs and imported documents."""
 
 from __future__ import annotations
 
@@ -8,14 +8,14 @@ from typing import NoReturn
 
 from pydantic import JsonValue
 
-from mblab.study import StudyError
+from mblab.errors import StudyError
 
 
 def _unique_object(pairs: list[tuple[str, JsonValue]]) -> Mapping[str, JsonValue]:
     result: dict[str, JsonValue] = {}
     for key, value in pairs:
         if key in result:
-            raise StudyError(f"duplicate JSON key {key!r}")
+            raise StudyError("duplicate JSON key; each key must occur only once per object")
         result[key] = value
     return result
 

@@ -35,7 +35,7 @@ from mblab.study import (
     atomic_output_path,
     format_validation_error,
     load_definition,
-    load_jsonl_lines,
+    load_model_lines,
     load_plan,
     read_jsonl,
     rewrite_jsonl_lines,
@@ -434,7 +434,7 @@ def merge_records(
                 "The study definition or plan changed while these records were being prepared; "
                 "nothing was saved. Review the current study and retry the entry or import."
             )
-        lines = load_jsonl_lines(path, RunRecord.model_validate_json)
+        lines = load_model_lines(path, RunRecord)
         result = MergeResult(unreadable_kept=[line.number for line in lines if line.error])
         originals: dict[str, RunRecord | None] = {}
         for line in lines:

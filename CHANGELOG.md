@@ -8,6 +8,11 @@
   `mblab tasks build NAME --out FILE` runs one provider and saves validated tasks in
   a portable JSON pack for use with either study template.
 
+### Confidence intervals
+
+- Confidence interval labels retain the full selected level in study reports, CLI
+  summaries and dashboard charts, including fractional percentages such as 99.5%.
+
 ### Numeric answer fidelity
 
 - Study and benchmark scoring read leading/trailing decimal points and scientific

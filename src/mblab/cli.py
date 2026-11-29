@@ -53,6 +53,7 @@ from mblab.formatting import (
     METRIC_UNITS,
     VERDICT_SHORT,
     agreement_cells,
+    confidence_label,
     interval_text,
     method_text,
     metric_value,
@@ -937,14 +938,14 @@ def validate(
 
 
 def _print_condition_table(a: Analysis) -> None:
-    conf = int(a.settings.confidence * 100)
+    conf = confidence_label(a.settings.confidence)
     api = a.definition.execution_method == "official_api"
     table = Table(
         "cond",
         *(["setting"] if api else ["default", "per-message"]),
         "scored",
         "accuracy",
-        f"{conf}% CI",
+        f"{conf} CI",
         "success",
         "format fail",
         f"median time ({method_text(a.primary_latency_method)})",
@@ -1060,13 +1061,13 @@ def _print_overrides(a: Analysis) -> None:
 
 
 def _print_comparisons(a: Analysis) -> None:
-    conf = int(a.settings.confidence * 100)
+    conf = confidence_label(a.settings.confidence)
     table = Table(
         "metric",
         "first",
         "second",
         "n",
-        f"first − second [{conf}% CI]",
+        f"first − second [{conf} CI]",
         "status",
         title="Pairwise differences",
     )

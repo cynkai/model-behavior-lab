@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import string
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from mblab.stats import Interval
@@ -62,6 +63,11 @@ def _missing(value: object) -> bool:
 
 def pct(value: float | None) -> str:
     return "—" if _missing(value) else f"{100 * value:.0f}%"
+
+
+def confidence_label(confidence: float) -> str:
+    """Display the confidence setting as a percentage, retaining its decimal precision."""
+    return f"{Decimal(str(confidence)):%}"
 
 
 def rubric_points(value: float) -> str:

@@ -16,6 +16,7 @@ from typing import Any, Literal
 import pandas as pd
 
 from mblab.agreement import TaskAgreement, summarize_agreement
+from mblab.formatting import confidence_label
 from mblab.plan import diff_snapshots
 from mblab.records import unplaced_records
 from mblab.schema import AnalysisPlan, ExperimentDefinition, RunPlan
@@ -1646,7 +1647,7 @@ def build_claims(analysis: Analysis) -> list[Claim]:
                     Claim(
                         "observation",
                         f"Condition {row.condition_id}: {row.n_correct} of {row.n_scored} scored "
-                        f"responses correct ({_pct(row.accuracy)}, {int(analysis.settings.confidence * 100)}% "
+                        f"responses correct ({_pct(row.accuracy)}, {confidence_label(analysis.settings.confidence)} "
                         f"CI {_pct(row.accuracy_low)}–{_pct(row.accuracy_high)}).",
                         origin,
                     )

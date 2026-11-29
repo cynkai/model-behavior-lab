@@ -53,6 +53,7 @@ from mblab.formatting import (
     METRIC_UNITS,
     VERDICT_SHORT,
     agreement_cells,
+    confidence_label,
     interval_text,
     md_text,
     method_text,
@@ -455,7 +456,7 @@ def page_conditions(study: Study, a: Analysis) -> None:
         st.info("No scored responses yet. Charts appear once observations are recorded.")
         return
     mode = _mode()
-    conf = int(a.settings.confidence * 100)
+    conf = confidence_label(a.settings.confidence)
     api = a.definition.execution_method == "official_api"
     summary = pd.DataFrame(
         [
@@ -465,7 +466,7 @@ def page_conditions(study: Study, a: Analysis) -> None:
                 "per-message": r.message_override,
                 "correct / scored": f"{r.n_correct}/{r.n_scored}",
                 "accuracy": pct(r.accuracy),
-                f"{conf}% CI": pct_ci(r.accuracy_low, r.accuracy_high),
+                f"{conf} CI": pct_ci(r.accuracy_low, r.accuracy_high),
                 "success rate": pct(r.success_rate),
                 "format failures": r.n_format_failures,
                 "not completed": r.n_not_completed,
@@ -477,7 +478,7 @@ def page_conditions(study: Study, a: Analysis) -> None:
     _chart(
         charts.accuracy_chart(a.conditions, mode, a.settings.confidence),
         summary,
-        f"Dots: accuracy; lines: {conf}% Wilson intervals; right: correct/scored. Format failures "
+        f"Dots: accuracy; lines: {conf} Wilson intervals; right: correct/scored. Format failures "
         "count as incorrect. Intervals treat responses as independent and describe this task set only.",
     )
     st.subheader("Response time")
@@ -544,7 +545,7 @@ def page_conditions(study: Study, a: Analysis) -> None:
     _comparison_sections(a, conf)
 
 
-def _ui_label_sections(a: Analysis, mode: str | None, conf: int) -> None:
+def _ui_label_sections(a: Analysis, mode: str | None, conf: str) -> None:
     st.subheader("Displayed model labels")
     _chart(
         charts.label_chart(a.labels, mode),
@@ -568,8 +569,8 @@ def _ui_label_sections(a: Analysis, mode: str | None, conf: int) -> None:
                 o.condition_id: metric_value(m.condition_value, m.unit),
                 f"default-only ref ({o.default_ref})": metric_value(m.default_ref_value, m.unit),
                 f"per-message ref ({o.override_ref})": metric_value(m.override_ref_value, m.unit),
-                f"vs default ref [{conf}% CI]": interval_text(m.vs_default, m.unit),
-                f"vs per-message ref [{conf}% CI]": "—"
+                f"vs default ref [{conf} CI]": interval_text(m.vs_default, m.unit),
+                f"vs per-message ref [{conf} CI]": "—"
                 if o.stacked
                 else interval_text(m.vs_override, m.unit),
                 "position (0 = default, 1 = per-message)": "—"
@@ -612,7 +613,7 @@ def _ui_label_sections(a: Analysis, mode: str | None, conf: int) -> None:
             )
 
 
-def _comparison_sections(a: Analysis, conf: int) -> None:
+def _comparison_sections(a: Analysis, conf: str) -> None:
     tallies = hypothesis_tallies(a)
     if tallies:
         st.subheader("Hypothesis tallies")
@@ -632,7 +633,7 @@ def _comparison_sections(a: Analysis, conf: int) -> None:
                     "first": r.condition_a,
                     "second": r.condition_b,
                     "n": f"{r.n_a}/{r.n_b}",
-                    f"first − second [{conf}% CI]": interval_text(iv, unit),
+                    f"first − second [{conf} CI]": interval_text(iv, unit),
                     "status": COMPARISON_STATUS[r.status],
                 }
             )
@@ -858,7 +859,7 @@ def page_methodology(study: Study, a: Analysis) -> None:
     st.subheader("Statistics")
     s = a.settings
     st.markdown(
-        f"- Proportions: {int(s.confidence * 100)}% Wilson score intervals. Differences of "
+        f"- Proportions: {confidence_label(s.confidence)} Wilson score intervals. Differences of "
         "proportions: standardized over tasks (each task scored in both conditions counts "
         "equally), stratified Newcombe intervals.\n"
         f"- Differences of medians: percentile bootstrap, {s.bootstrap_resamples} resamples, "

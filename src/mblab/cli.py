@@ -68,7 +68,7 @@ from mblab.provenance import code_version
 from mblab.rates import load_rate_card
 from mblab.records import build_record, condition_instructions, next_pending, parse_decimal
 from mblab.replications import summarize_replications
-from mblab.report import compare_reports, render_report
+from mblab.report import compare_reports, render_report, stable_report_inputs
 from mblab.schema import PlannedRun, RunPlan, RunRecord
 from mblab.stats import Interval
 from mblab.study import (
@@ -1747,9 +1747,10 @@ def report(
     """
     if check is not None and (out is not None or force):
         raise StudyError("--check writes nothing, so it cannot be combined with --out or --force")
-    s = Study.load(study)
-    a = analyze(s, _settings(s, confidence=confidence, min_n=min_n))
-    text = render_report(a, s)
+    with stable_report_inputs(study):
+        s = Study.load(study)
+        a = analyze(s, _settings(s, confidence=confidence, min_n=min_n))
+        text = render_report(a, s)
     if check is not None:
         _check_report(check, text)
         return

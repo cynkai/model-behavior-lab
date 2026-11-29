@@ -690,6 +690,13 @@ class RunPlan(VersionedModel):
     tool_version: str
     runs: list[PlannedRun]
 
+    def sha256(self) -> str:
+        """Hash the full parsed plan, independent of JSON formatting and key order."""
+        canonical = json.dumps(
+            self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
     def by_run_id(self) -> dict[str, PlannedRun]:
         return {run.run_id: run for run in self.runs}
 

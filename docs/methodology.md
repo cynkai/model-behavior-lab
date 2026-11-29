@@ -272,6 +272,42 @@ To collect another platform, create a new directory and copy only `experiment.ya
 Change `platform` before running `mblab plan`, then collect fresh observations there.
 Keep the original study's plan, records, and grades in their original directory.
 
+### Client-version trends
+
+`mblab trend -s STUDY [--json]` reads one non-pilot `manual_ui` study and reports
+descriptive summaries by observed client version and condition. It uses the same
+valid-plan, unchanged-definition, and record-validation requirements as `compare`.
+Mixed synthetic and observed records are rejected. Synthetic data carries a text
+banner and a JSON flag. The command writes no files and makes no service requests.
+
+Version cohorts use `client_version` from included records. Surrounding whitespace is
+trimmed and labels remain case-sensitive. Missing labels and `unknown` in any case
+share one unknown cohort. Each label gathers all its observations, including later
+returns to that version. A valid plan with no included records returns an empty cohort list.
+
+Each cohort reports its included run count and first and last sent timestamps in UTC.
+Per-condition summaries retain independent accuracy and task success denominators.
+Accuracy uses scored completed responses, counting format failures as incorrect.
+Task success includes incomplete, refused, and error responses as failures. Completed
+responses awaiting manual grades and protocol deviations are excluded from both
+denominators. Unrecorded runs contribute only to study-wide planned counts. Versions
+are observed after collection, so no planned count is assigned to a version cohort.
+Study-wide planned, recorded, and excluded counts accompany the cohort counts.
+Distinct scored task counts show coverage for each condition in each cohort, and JSON
+includes scored run counts per task. Text output omits conditions with no included
+records in a cohort. JSON retains every condition, including empty ones. Validation
+warning codes are reported with counts.
+
+Every pair of known-version collection windows is checked for inclusive overlap.
+Windows overlap when the later start is no later than the earlier end, so a shared
+timestamp also counts. Grouping all observations of each label exposes interleaved
+versions and returns to an earlier version through these overlapping windows. Unknown
+versions remain visible in their own cohort and do not enter the overlap check.
+
+These descriptive rates depend on the collection period, task coverage, account,
+usage limits, and other confounders. Use the observed windows and denominators when
+interpreting differences between client versions.
+
 ## 9. Per-message selection vs. default: the decision table
 
 For a test condition with default *X* and per-message selection *Y*, the reference

@@ -7,43 +7,43 @@ from mblab.study import Study, StudyError
 from mblab.validate import ValidationReport, validate_study
 
 
-def _check_study(study: Study, side: str) -> ValidationReport:
-    """Validate one study without exposing its contents in comparison errors."""
+def validate_manual_study(study: Study, label: str) -> ValidationReport:
+    """Validate one study without exposing its contents in error messages."""
     definition = study.definition
     if definition.execution_method != "manual_ui":
-        raise StudyError(f"{side} study: comparison requires manual_ui execution.")
+        raise StudyError(f"{label}: this command requires manual_ui execution.")
     if definition.pilot:
-        raise StudyError(f"{side} study: pilot studies cannot be compared.")
+        raise StudyError(f"{label}: pilot studies are unsupported.")
     plan = study.plan
     if plan is None:
-        raise StudyError(f"{side} study: a registered plan is required.")
+        raise StudyError(f"{label}: a registered plan is required.")
     if (
         plan.definition_sha256 != definition.sha256()
         or plan.definition_snapshot != definition.model_dump(mode="json")
     ):
-        raise StudyError(f"{side} study: the definition differs from its registered plan.")
+        raise StudyError(f"{label}: the definition differs from its registered plan.")
     if (
         plan.experiment_id != definition.experiment_id
         or plan.experiment_version != definition.experiment_version
         or plan.strategy != definition.randomization.strategy
     ):
-        raise StudyError(f"{side} study: plan identity or strategy differs from the definition.")
+        raise StudyError(f"{label}: plan identity or strategy differs from the definition.")
 
     expected = generate_plan(definition, seed=plan.seed, now=plan.generated_at)
     expected_slots = {(run.condition_id, run.task_id, run.repetition): run for run in expected.runs}
     slots = [(run.condition_id, run.task_id, run.repetition) for run in plan.runs]
     if len(slots) != len(expected_slots) or set(slots) != set(expected_slots):
-        raise StudyError(f"{side} study: plan does not contain the complete registered run matrix.")
+        raise StudyError(f"{label}: plan does not contain the complete registered run matrix.")
     for slot, run in zip(slots, plan.runs, strict=True):
         # A hand-planned order and arbitrary unique run IDs do not change a cell's identity.
         ignored = {"run_id", "sequence"}
         if run.model_dump(exclude=ignored) != expected_slots[slot].model_dump(exclude=ignored):
-            raise StudyError(f"{side} study: a planned run differs from its registered condition.")
+            raise StudyError(f"{label}: a planned run differs from its registered condition.")
 
     report = validate_study(study)
     if report.errors:
         codes = ", ".join(sorted({issue.code for issue in report.errors}))
-        raise StudyError(f"{side} study: validation errors ({codes}); run mblab validate locally.")
+        raise StudyError(f"{label}: validation errors ({codes}); run mblab validate locally.")
     for record in study.records:
         if record.excluded:
             continue
@@ -51,13 +51,9 @@ def _check_study(study: Study, side: str) -> ValidationReport:
             record.definition_sha256 is not None
             and record.definition_sha256 != plan.definition_sha256
         ) or record.experiment_version != plan.experiment_version:
-            raise StudyError(
-                f"{side} study: an included record differs from the registered definition."
-            )
+            raise StudyError(f"{label}: an included record differs from the registered definition.")
         if record.prompt_text != definition.task(record.task_id).prompt:
-            raise StudyError(
-                f"{side} study: an included record differs from the registered prompt."
-            )
+            raise StudyError(f"{label}: an included record differs from the registered prompt.")
     return report
 
 
@@ -69,8 +65,8 @@ def check_comparable(left: Study, right: Study) -> tuple[ValidationReport, Valid
     Raw validation messages can contain private data; callers should expose codes
     and counts rather than copying those messages into comparison artifacts.
     """
-    left_report = _check_study(left, "Left")
-    right_report = _check_study(right, "Right")
+    left_report = validate_manual_study(left, "Left study")
+    right_report = validate_manual_study(right, "Right study")
     if left.definition.service != right.definition.service:
         raise StudyError("Left/Right studies: service must match exactly.")
     if left.is_synthetic() != right.is_synthetic():

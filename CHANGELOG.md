@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Registered plans during API collection
+
+- API execution checks the confirmed plan and selected runs again under the study lock before
+  starting the batch. Concurrently recorded runs are skipped. Resending a held run applies
+  to the attempt history visible at preview time.
+- Planning protects the original registration as soon as the study contains records, grades,
+  API attempts, or unreadable ledger entries. A lost plan must be restored from backup.
+
 ### Local task packs
 
 - `mblab tasks export -s STUDY > pack.json` exports ordered tasks from the validated
@@ -15,6 +23,13 @@
   directories containing plans, records, grades, or held API responses, even with
   `--force`. Planning reads the definition under the study lock and freezes the imported
   tasks in the definition hash and snapshot.
+
+### API-reported model summaries
+
+- `mblab api-trend -s STUDY [--json]` groups outcomes by the model ID returned in each
+  included API response. It reports separate denominators by condition, task coverage,
+  observation windows, SDK versions, service tiers and reasoning-effort echo counts.
+  It uses local records and requires no provider credentials.
 
 ### Client-version trends
 

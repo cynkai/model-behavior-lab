@@ -791,6 +791,71 @@ def test_a_stale_copy_of_the_study_does_not_pay_twice(api_study, fake):
     assert len(Study.load(api_study).records) == 2
 
 
+@pytest.mark.parametrize("change", ["model", "seed"])
+def test_replanned_batch_requires_a_new_preview(api_study, fake, change):
+    preview = Study.load(api_study)
+    plan = preview.require_plan()
+    runs = api_runner.pending_runs(plan, set(), 2)
+    config = _api_dict()
+    if change == "model":
+        config["api"]["model"] = "replacement-test-model"
+    text = yaml.safe_dump(config)
+    (api_study / "experiment.yaml").write_text(text, encoding="utf-8")
+    seed = plan.seed + 1 if change == "seed" else plan.seed
+    replacement = generate_plan(parse_definition(text), seed=seed, now=plan.generated_at)
+    save_plan(replacement, preview.plan_path)
+
+    with pytest.raises(StudyError, match="changed"):
+        api_runner.send_runs(preview, runs, client=fake.client, sdk=fake.module, min_interval=0)
+
+    assert fake.client.calls == []
+    assert not preview.records_path.exists()
+    assert not (api_study / api_runner.UNRECORDED_FILE).exists()
+
+
+@pytest.mark.parametrize("selection", ["foreign id", "changed row", "reversed"])
+def test_invalid_selection_rejects_the_whole_batch(api_study, fake, selection):
+    study = Study.load(api_study)
+    first, second = api_runner.pending_runs(study.require_plan(), set(), 2)
+    selections = {
+        "foreign id": [first, second.model_copy(update={"run_id": "foreign-run"})],
+        "changed row": [first, second.model_copy(update={"block": second.block + 1})],
+        "reversed": [second, first],
+    }
+    with pytest.raises(StudyError, match="selected runs"):
+        api_runner.send_runs(
+            study, selections[selection], client=fake.client, sdk=fake.module, min_interval=0
+        )
+    assert fake.client.calls == []
+    assert not study.records_path.exists()
+
+
+@pytest.mark.parametrize("previously_held", [False, True], ids=["new-hold", "another-attempt"])
+def test_resend_skips_a_run_billed_since_preview(api_study, fake, previously_held):
+    if previously_held:
+        fake.client.script = [make_response(status="in_progress")]
+        _send(api_study, fake, limit=1)
+    preview = Study.load(api_study)
+    first, second = api_runner.pending_runs(preview.require_plan(), set(), 2)
+    fake.client.script = [make_response(status="in_progress")]
+    _send(api_study, fake, limit=1, resend_unrecorded=previously_held)
+    calls = len(fake.client.calls)
+
+    result = api_runner.send_runs(
+        preview,
+        [first, second],
+        client=fake.client,
+        sdk=fake.module,
+        resend_unrecorded=True,
+        min_interval=0,
+    )
+
+    assert result.skipped == [first]
+    assert [outcome.run for outcome in result.recorded] == [second]
+    assert len(fake.client.calls) == calls + 1
+    assert Study.load(api_study).recorded_run_ids() == {second.run_id}
+
+
 @pytest.mark.parametrize("cause", [ReadTimeout(), None], ids=["read-timeout", "unknown"])
 def test_possibly_billed_connection_errors_are_held_not_retried(api_study, fake, cause):
     fake.client.script = [connection_error(cause)]

@@ -67,8 +67,8 @@ basis. Generated text follows fixed wording rules:
 - `mblab plan` stores the SHA-256 of the *parsed* definition (comments and formatting do
   not count) and a full snapshot in `plan.json`. Each record carries the hash of the
   `experiment.yaml` in force when it was recorded, so a record collected after an edit
-  shows it. Once a run is recorded, `mblab plan --force` refuses to replace `plan.json`:
-  the plan holds the pre-registered order and snapshot that records are checked against.
+  shows it. Records, grades, and API attempt logs all anchor the plan, including unreadable
+  entries. If collection has started and `plan.json` is missing, restore the original plan.
 - `mblab validate` diffs the current definition against the snapshot and names every
   changed path (for example `tasks[T5].scoring.expected`), and lists the records
   collected under a changed definition. Prompts are compared with the prompt in the
@@ -520,6 +520,27 @@ run is held back from resending unless `--resend-unrecorded` is given. Ctrl+C wa
 until a received response is written. Only one command writes to a study at a time,
 and `run-api` reads the study again under that lock, so a run recorded meanwhile is
 skipped instead of being sent (and billed) twice.
+
+### API-reported model IDs
+
+`mblab api-trend -s STUDY [--json]` uses the response's `api_reported.model` as its
+label. The requested model and output-token cap come from the registered definition.
+The SDK version describes the client library. A provider can keep the same model ID
+when its service changes. Differences in these summaries cannot establish a model release,
+change point, or causal effect.
+
+The command requires a non-pilot official-API study with an intact plan and consistent
+records. It groups included runs by the exact nonblank model ID, with one group for
+absent and whitespace-only IDs. Each group spans its first and last send timestamps in
+UTC. Known groups overlap if their windows share any instant. A nonblank response ID
+used by multiple included runs prevents a summary until the records are corrected.
+
+Accuracy includes scored answers and format failures. Task success also counts errors,
+refusals and incomplete responses. Both rates omit pending manual grades and protocol
+deviations. Each condition shows the requested effort, the number of absent or mismatched
+echoes, and scored task coverage. The study-wide counts include planned and recorded
+runs because a pending run has no returned model. SDK and tier counts describe the
+collection conditions for each group. All computations use local records.
 
 ### Token cost estimates
 

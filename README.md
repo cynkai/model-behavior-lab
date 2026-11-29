@@ -154,6 +154,7 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 |---|---|
 | `mblab init DIR [--task-pack FILE]` | Create `experiment.yaml` from a template, optionally replacing all tasks with a local JSON pack |
 | `mblab tasks export -s STUDY` | Print the validated definition's ordered tasks as a JSON pack; no run data |
+| `mblab tasks plugins` / `mblab tasks build NAME --out FILE` | List installed dataset plugins or run one to create a reusable task pack |
 | `mblab pilot` | Create a separate pilot study (`<study>-pilot`, one repetition) to try the protocol and see which labels the client displays |
 | `mblab labels` | List every displayed model label verbatim, with conditions, places shown, and the option it matches |
 | `mblab plan` | Generate the randomized run order (`plan.json`), with the definition hash and snapshot |
@@ -205,15 +206,33 @@ records, grades, or other run data. Review prompts and reference answers before 
 `--task-pack` works with both bundled templates and replaces the entire task list.
 You can edit an exported pack or author one using the same schema. The pack and resulting
 definition are validated before writing, including reference answers and scoring examples.
-Packs contain data only; executable code, dataset plugins, and remote fetching are not
-supported. Choose a suitable template and review its title, hypotheses, conditions,
-platform, and API settings for the new tasks before generating a plan.
+Choose a suitable template and review its title, hypotheses, conditions, platform, and
+API settings for the new tasks before generating a plan.
 
 Use a fresh directory: task-pack initialization refuses a directory containing a plan,
 records, grades, or held API responses, even with `--force`. Imported tasks are copied
 into `experiment.yaml`; later pack edits do not change the study. `mblab plan` then
 freezes them in the definition hash and snapshot. See
 [pre-registration](docs/methodology.md#local-task-packs) for the validation boundaries.
+
+### Building a task pack from a dataset plugin
+
+Install a dataset provider you trust in the same Python environment as `mblab`. List its
+registered name and package version, then build a pack at a new path. This example uses
+a provider registered as `arithmetic`.
+
+```bash
+mblab tasks plugins
+mblab tasks build arithmetic --out arithmetic-v1.json
+mblab init arithmetic-study --task-pack arithmetic-v1.json
+mblab plan -s arithmetic-study
+```
+
+Listing reads package metadata. Building runs the selected provider's Python code with
+your account's permissions and validates the tasks, reference answers, and scoring examples
+before saving the file. Keep the generated JSON to reuse the exact tasks across machines or
+provider versions. Both study templates work from that file alone. To register your own
+provider, see [Writing a dataset plugin](CONTRIBUTING.md#writing-a-dataset-plugin).
 
 ### Comparing two manual UI studies
 
@@ -721,6 +740,7 @@ The *Result submission* issue templates list what to include.
 - [x] Descriptive multi-study summaries with one rate per contributing study — `mblab replications`
 - [x] Descriptive client-version trends within a manual UI study — `mblab trend`
 - [x] Local JSON task packs for both templates — `mblab tasks export`, `mblab init --task-pack`
+- [x] Executable dataset plugins that turn benchmark tasks into portable study packs — `mblab tasks build`
 - [x] Exploratory accuracy change-point scan within one registered condition — `mblab change-point`
 - [x] Descriptive summaries by API-reported model ID — `mblab api-trend`
 
@@ -729,7 +749,6 @@ without changing UI experiments:
 
 - [ ] Anthropic and Google API runners
 - [ ] Verifying independent collection provenance and publishing reports on GitHub Pages
-- [ ] Executable benchmark-dataset plugins
 
 ## License
 

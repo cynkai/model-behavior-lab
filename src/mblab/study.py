@@ -93,8 +93,8 @@ def format_validation_error(exc: ValidationError) -> str:
     return text
 
 
-def atomic_write_bytes(path: Path, data: bytes) -> None:
-    """Write a file in one step (temporary file + rename), flushed to disk first."""
+def atomic_write_bytes(path: Path, data: bytes, *, overwrite: bool = True) -> None:
+    """Publish a flushed temporary file, optionally requiring a new destination."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     try:
@@ -102,7 +102,12 @@ def atomic_write_bytes(path: Path, data: bytes) -> None:
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, path)
+        if overwrite:
+            os.replace(tmp, path)
+        else:
+            # A link publishes the complete file only if the destination is still free.
+            os.link(tmp, path)
+            os.unlink(tmp)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

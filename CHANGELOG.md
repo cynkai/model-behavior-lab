@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Dataset plugins
+
+- `mblab tasks plugins` lists installed dataset providers and their versions.
+  `mblab tasks build NAME --out FILE` runs one provider and saves validated tasks in
+  a portable JSON pack for use with either study template.
+
 ### Numeric answer fidelity
 
 - Study and benchmark scoring read leading/trailing decimal points and scientific

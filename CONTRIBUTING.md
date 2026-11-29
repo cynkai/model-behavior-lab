@@ -101,6 +101,33 @@ benchmarks/      # observed benchmark runs and their reports (see benchmarks/REA
   add it to `tests/test_charts.py` so its Vega-Lite spec is compiled in both themes, and
   pair it with a table view in the app.
 
+### Writing a dataset plugin
+
+A dataset provider supplies registered study tasks. In your Python package's
+`pyproject.toml`, advertise a zero-argument function under the versioned
+[entry point group](https://packaging.python.org/en/latest/specifications/entry-points/).
+
+```toml
+[project.entry-points."mblab.datasets.v1"]
+arithmetic = "my_dataset:build_pack"
+```
+
+Return the task-pack JSON as a string or UTF-8 bytes. For example, a provider can read a
+pack shipped as package data, or generate the same structure from its benchmark dataset.
+
+```python
+from importlib.resources import files
+
+
+def build_pack() -> bytes:
+    return files("my_dataset").joinpath("arithmetic.json").read_bytes()
+```
+
+Install the package alongside `mblab`, check its registered name with `mblab tasks plugins`,
+then run `mblab tasks build arithmetic --out tasks.json`. Each installed provider needs
+a unique entry point name. The generated pack uses the same format as `mblab tasks export`.
+Include source information in each task's `source` field when available.
+
 ## Sharing experiment results
 
 1. `mblab validate -s <study>` — resolve errors and every `possible_personal_data`

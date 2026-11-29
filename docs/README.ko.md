@@ -136,6 +136,7 @@ mblab report -s my-study
 |---|---|
 | `mblab init DIR [--task-pack FILE]` | 템플릿으로 `experiment.yaml` 생성. 로컬 JSON 문제 묶음으로 전체 과제를 교체할 수 있음 |
 | `mblab tasks export -s STUDY` | 검증한 정의의 과제를 순서대로 JSON 문제 묶음으로 출력. 실행 데이터는 제외 |
+| `mblab tasks plugins` / `mblab tasks build NAME --out FILE` | 설치된 데이터셋 플러그인을 조회하거나 하나를 실행해 새 JSON 문제 묶음 생성 |
 | `mblab plan` | 무작위 실행 순서(`plan.json`) 생성, 정의 해시·스냅샷 저장 |
 | `mblab status` | 조건별 진행 상황, 다음 실행, 검증 요약 |
 | `mblab next [--copy]` | 다음 실행: 클라이언트에서 맞출 설정과 정확한 프롬프트 |
@@ -186,9 +187,14 @@ mblab plan -s custom-study
 
 `--task-pack`은 두 기본 템플릿 모두에서 전체 과제 목록을 교체합니다. 내보낸 파일을 수정하거나
 같은 스키마로 직접 만들 수 있습니다. 파일을 쓰기 전에 문제 묶음과 최종 실험 정의를 검증하며,
-기준 답안과 채점 예시도 확인합니다. 데이터만 지원하고 실행 코드, 데이터셋 플러그인,
-원격 다운로드는 지원하지 않습니다. 적절한 템플릿을 선택하고 계획 생성 전에 제목, 가설,
+기준 답안과 채점 예시도 확인합니다. 적절한 템플릿을 선택하고 계획 생성 전에 제목, 가설,
 조건, 플랫폼, API 설정이 새 과제에 맞는지 검토하세요.
+
+데이터셋에서 문제 묶음을 생성하려면 신뢰하는 플러그인을 `mblab`과 같은 Python 환경에
+설치하세요. `mblab tasks plugins`는 설치된 패키지의 이름과 버전을 보여줍니다.
+예를 들어 등록 이름이 `arithmetic`이면 `mblab tasks build arithmetic --out pack.json`이
+현재 사용자 권한으로 플러그인을 실행하고, 과제와 기준 답안을 검증한 뒤 새 파일에 저장합니다.
+저장한 JSON만 있으면 플러그인이 없는 환경에서도 두 템플릿에 같은 과제를 적용할 수 있습니다.
 
 새 디렉터리를 사용하세요. 계획, 실행 기록, 채점 결과 또는 보류된 API 응답이 있는 디렉터리는
 `--force`를 지정해도 문제 묶음으로 초기화할 수 없습니다. 가져온 과제는 `experiment.yaml`에
@@ -650,6 +656,7 @@ Streamlit 사용 통계 전송은 끈 상태로 시작합니다. 화면 구성:
 - [x] 수동 UI 실험 하나의 클라이언트 버전별 기술통계 추이 — `mblab trend`
 - [x] 등록된 조건 하나의 정답률 변화점 탐색 — `mblab change-point`
 - [x] 두 템플릿에서 쓰는 로컬 JSON 문제 묶음 — `mblab tasks export`, `mblab init --task-pack`
+- [x] 설치한 데이터셋 플러그인을 실행해 벤치마크 과제를 JSON 문제 묶음으로 저장 — `mblab tasks build`
 - [x] API가 반환한 모델 ID별 기술통계 — `mblab api-trend`
 
 아직 구현되지 않았습니다. 데이터 모델이 실행 방식을 구분하고 있어 UI 실험을 바꾸지 않고
@@ -657,7 +664,6 @@ Streamlit 사용 통계 전송은 끈 상태로 시작합니다. 화면 구성:
 
 - [ ] Anthropic, Google API 실행기
 - [ ] 독립적 수집 이력 검증과 GitHub Pages 보고서 공개
-- [ ] 실행 코드를 사용하는 벤치마크 데이터셋 플러그인
 
 ## 라이선스
 

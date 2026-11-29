@@ -102,6 +102,10 @@ mblab report -s demo-study       # demo-study/reports/report.md 생성
 mblab dashboard -s demo-study    # http://localhost:8501
 ```
 
+`mblab demo demo-study --force --seed 42`로 다른 시드의 합성 데모를 생성할 수 있습니다.
+대상에 실제 관측 기록, 채점, 보류된 API 응답 또는 읽을 수 없는 실험 데이터가 있으면
+새 디렉터리를 지정하세요. 같은 디렉터리의 메모 등 다른 파일은 보존합니다.
+
 ### 2. 실제 실험 진행하기
 
 ```bash
@@ -119,6 +123,10 @@ mblab validate -s my-study
 mblab analyze -s my-study
 mblab report -s my-study
 ```
+
+수집 전에는 `mblab pilot -s my-study --force`로 같은 파일럿을 갱신할 수 있습니다.
+관측 기록, 채점 또는 보류된 API 응답이 있는 파일럿에서 다시 예행연습하려면
+`--out 새-디렉터리`를 지정하세요.
 
 스프레드시트가 편하다면 `mblab template -s my-study`로 계획된 실행마다 한 행인 CSV를 만들어
 채운 뒤 `mblab import my-study/exports/entry-template.csv -s my-study`로 가져옵니다.

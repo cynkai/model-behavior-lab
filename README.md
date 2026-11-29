@@ -120,6 +120,10 @@ mblab report -s demo-study       # writes demo-study/reports/report.md
 mblab dashboard -s demo-study    # opens http://localhost:8501
 ```
 
+Use `mblab demo demo-study --force --seed 42` to regenerate a synthetic demo with a
+different seed. Observed records, grades, held API responses, or unreadable study data
+require a new destination. Unrelated files in the directory are preserved.
+
 ### 2. Run the real experiment
 
 ```bash
@@ -137,6 +141,10 @@ mblab validate -s my-study
 mblab analyze -s my-study
 mblab report -s my-study
 ```
+
+`mblab pilot -s my-study --force` refreshes the matching pilot before collection.
+Once the pilot has observations, grades, or held API responses, use
+`--out NEW-DIRECTORY` for another rehearsal.
 
 Prefer a spreadsheet? `mblab template -s my-study` writes a CSV with one row per planned
 run; fill in rows and `mblab import my-study/exports/entry-template.csv -s my-study`.

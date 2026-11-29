@@ -674,9 +674,10 @@ The full write-up is [docs/methodology.md](docs/methodology.md).
 - **Statistics.** 95% Wilson intervals; differences of proportions standardized over
   tasks with a stratified Newcombe interval (so runs missing or not completed unevenly
   across tasks cannot tilt a comparison); percentile bootstrap (seeded) for differences
-  of medians. Groups with
-  fewer than 5 observations are not compared. Intervals assume independent responses and
-  describe this fixed task set only.
+  of medians. For proportions, the counts and minimum of 5 observations per group
+  use only tasks with eligible observations in every condition being compared. An
+  override assessment uses the tasks shared with both references. Intervals assume
+  independent responses and describe this fixed task set only.
 - **Per-message vs. default.** For a condition such as C (Instant + Pro), a metric can
   only indicate which selection applied if the two reference conditions (A and B) differ
   on it. If they do not, the result is *references not distinguishable*. Otherwise it is

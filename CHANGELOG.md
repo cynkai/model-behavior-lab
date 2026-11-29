@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Benchmark answer definitions
+
+- Task-ordering benchmarks now require each of the three scored answers exactly once.
+  Definitions with missing or repeated checks, or labels that match another field's
+  answer line, report an error before any results are generated.
+
 ### Dataset plugins
 
 - `mblab tasks plugins` lists installed dataset providers and their versions.
@@ -23,6 +29,12 @@
   into unbounded error magnitudes.
 - Study reports preserve the evaluated digits of registered numeric targets and
   tolerances. Manual score details also retain the evaluated mean and scale.
+
+### Task coverage in comparisons
+
+- Pairwise proportion comparisons report the number of observations on shared tasks
+  and apply the registered minimum to those counts. Override assessments use tasks
+  observed in the condition and both references for every rate, difference, and position.
 
 ### Accuracy over time
 

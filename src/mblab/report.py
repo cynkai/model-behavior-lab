@@ -401,10 +401,12 @@ def _method(a: Analysis) -> list[str]:
         ),
         f"- {blinding}",
         f"- Intervals: {conf} Wilson (proportions); differences of proportions are "
-        "standardized over the tasks scored in both conditions, each task counting equally, "
-        "with a stratified Newcombe hybrid score interval; percentile bootstrap with "
+        "standardized over the tasks observed in every condition being compared, each task "
+        "counting equally, with a stratified Newcombe hybrid score interval. The counts and "
+        "minimum group size for proportions use these shared tasks. An override assessment "
+        "includes both reference conditions. Differences of medians use a percentile bootstrap with "
         f"{s.bootstrap_resamples} resamples and seed "
-        f"{s.seed} (differences of medians). Groups with fewer than {s.min_n} observations are "
+        f"{s.seed}. Groups with fewer than {s.min_n} observations are "
         "not compared.",
         f"- Per-message vs. default: a condition counts as consistent with a reference only if "
         f"the interval for their difference lies within ±{s.equivalence_fraction:.0%} of the gap "

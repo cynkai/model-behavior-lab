@@ -163,6 +163,16 @@ because a formatting habit is not the same as a wrong answer.
 | `sequence` | Each item of `expected` named exactly once (whole words, any case, any separators such as commas, "and", or "1."), in that order; the same items in another order are wrong, a missing or repeated item is unreadable |
 | `manual` | Points from human graders against a rubric; pass if the mean ≥ `pass_threshold` |
 
+Numeric answers accept signs, decimal points (`.5`, `5.`), scientific notation (`2.3e1`),
+and comma thousands separators. Repeated equal measurements count as one distinct
+number for a scalar rule. Answers retain their exact decimal value, including digits
+beyond floating-point precision; study targets and tolerances use the decimal spelling
+of the finite numbers accepted by the schema. Numeric lists preserve order and repeats.
+Distinct-answer counts retain numeric differences instead of rounding to six significant
+digits. Unsupported decimal exponents are unreadable. Benchmark diagnostics omit the
+error magnitude when computing it would require more than 10,000 digits of precision;
+the exact given count and its correctness remain available.
+
 A rule must not turn a model's wording habit into an accuracy difference: a correct
 answer written another way ("Ben, Cho, Eun, Dev, and Ana", "It prints (37, 13)",
 "2027-02-27 (Saturday, 27 February 2027)") has to score correct. Each task can fix

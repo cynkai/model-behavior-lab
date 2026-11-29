@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Numeric answer fidelity
+
+- Study and benchmark scoring read leading/trailing decimal points and scientific
+  notation as complete numbers. Study comparisons preserve exact answer digits and
+  decimal tolerance boundaries, preventing rounded or underflowed answers from passing.
+- Distinct-answer summaries retain numeric differences beyond six significant digits.
+  Benchmark diagnostics handle extreme scientific exponents without expanding them
+  into unbounded error magnitudes.
+
 ### Export and report integrity
 
 - Study analysis, results exports, entry templates, and Markdown reports protect the

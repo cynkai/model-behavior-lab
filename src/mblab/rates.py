@@ -3,17 +3,17 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from types import MappingProxyType
-from typing import Annotated, Final, Literal, NoReturn
+from typing import Annotated, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from mblab.import_json import parse_import_json
 from mblab.study import StudyError, format_validation_error
 
 _PRICE_PATTERN: Final = re.compile(r"[0-9]{1,12}(?:\.[0-9]{1,12})?")
@@ -68,19 +68,6 @@ class _RateDocument(BaseModel):
     rates: Annotated[list[_RateEntry], Field(min_length=1)]
 
 
-def _unique_object(pairs: list[tuple[str, JsonValue]]) -> Mapping[str, JsonValue]:
-    result: dict[str, JsonValue] = {}
-    for key, value in pairs:
-        if key in result:
-            raise StudyError(f"rate card contains duplicate JSON key {key!r}")
-        result[key] = value
-    return result
-
-
-def _reject_constant(value: str) -> NoReturn:
-    raise StudyError(f"rate card contains invalid JSON constant {value!r}")
-
-
 def load_rate_card(path: Path) -> RateCard:
     """Read a UTF-8 card, rejecting ambiguity before producing exact prices."""
     try:
@@ -88,15 +75,13 @@ def load_rate_card(path: Path) -> RateCard:
     except OSError as exc:
         raise StudyError(f"{path}: cannot read rate card: {exc}") from None
     try:
-        decoded = json.loads(
-            raw.decode("utf-8"), object_pairs_hook=_unique_object, parse_constant=_reject_constant
-        )
+        decoded = parse_import_json(raw.decode("utf-8"))
         document = _RateDocument.model_validate(decoded)
     except UnicodeDecodeError:
         raise StudyError(f"{path}: rate card must be UTF-8") from None
     except ValidationError as exc:
         raise StudyError(f"{path}: invalid rate card: {format_validation_error(exc)}") from None
-    except (ValueError, RecursionError) as exc:
+    except StudyError as exc:
         raise StudyError(f"{path}: invalid rate card JSON: {exc}") from None
     rates: dict[tuple[str, str], TokenRates] = {}
     for entry in document.rates:

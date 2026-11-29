@@ -10,6 +10,8 @@
 - Distinct-answer summaries retain numeric differences beyond six significant digits.
   Benchmark diagnostics handle extreme scientific exponents without expanding them
   into unbounded error magnitudes.
+- Study reports preserve the evaluated digits of registered numeric targets and
+  tolerances. Manual score details also retain the evaluated mean and scale.
 
 ### Accuracy over time
 

@@ -134,7 +134,8 @@ mblab report -s my-study
 
 | 명령 | 하는 일 |
 |---|---|
-| `mblab init DIR` | 템플릿의 `experiment.yaml`로 실험 디렉터리 생성 |
+| `mblab init DIR [--task-pack FILE]` | 템플릿으로 `experiment.yaml` 생성. 로컬 JSON 문제 묶음으로 전체 과제를 교체할 수 있음 |
+| `mblab tasks export -s STUDY` | 검증한 정의의 과제를 순서대로 JSON 문제 묶음으로 출력. 실행 데이터는 제외 |
 | `mblab plan` | 무작위 실행 순서(`plan.json`) 생성, 정의 해시·스냅샷 저장 |
 | `mblab status` | 조건별 진행 상황, 다음 실행, 검증 요약 |
 | `mblab next [--copy]` | 다음 실행: 클라이언트에서 맞출 설정과 정확한 프롬프트 |
@@ -160,6 +161,37 @@ mblab report -s my-study
 CSV의 시각에 UTC 오프셋이 없으면 `--default-tz +09:00` 또는 `--default-tz Asia/Seoul`처럼
 시간대를 지정하세요. 시계 조정으로 같은 시각이 두 번 나타나거나 특정 시각이 생략되는 경우에는
 기록된 시각을 확인하고 해당 행에 UTC 오프셋을 직접 입력하세요.
+
+### 로컬 문제 묶음 재사용하기
+
+기존 실험의 과제를 내보내고, 필요하면 수정한 뒤 새 실험에 적용합니다.
+
+```bash
+mblab tasks export -s my-study > pack.json
+mblab init custom-study --task-pack pack.json
+# 같은 문제 묶음을 공식 API 템플릿에도 적용할 수 있습니다.
+mblab init custom-api-study --template openai-reasoning-effort --task-pack pack.json
+# experiment.yaml의 메타데이터와 조건을 검토하고 확정한 뒤 계획을 만듭니다.
+mblab plan -s custom-study
+```
+
+문제 묶음은 `schema_version: 1`과 비어 있지 않은 `tasks` 배열을 가진 로컬 UTF-8 JSON
+객체입니다. 각 과제는 실험 정의와 같은 필드(ID, 제목, 프롬프트, 채점 규칙, 기준 답안,
+선택적인 답안 예시와 과제 메타데이터)를 사용합니다. 내보내기는 현재 `experiment.yaml`만
+읽고 검증하며 과제 순서를 보존합니다. 응답, 실행 기록, 채점 결과 등 실행 데이터는 포함하지
+않습니다. 공유하기 전 프롬프트와 기준 답안을 확인하세요.
+
+`--task-pack`은 두 기본 템플릿 모두에서 전체 과제 목록을 교체합니다. 내보낸 파일을 수정하거나
+같은 스키마로 직접 만들 수 있습니다. 파일을 쓰기 전에 문제 묶음과 최종 실험 정의를 검증하며,
+기준 답안과 채점 예시도 확인합니다. 데이터만 지원하고 실행 코드, 데이터셋 플러그인,
+원격 다운로드는 지원하지 않습니다. 적절한 템플릿을 선택하고 계획 생성 전에 제목, 가설,
+조건, 플랫폼, API 설정이 새 과제에 맞는지 검토하세요.
+
+새 디렉터리를 사용하세요. 계획, 실행 기록, 채점 결과 또는 보류된 API 응답이 있는 디렉터리는
+`--force`를 지정해도 문제 묶음으로 초기화할 수 없습니다. 가져온 과제는 `experiment.yaml`에
+복사되므로 이후 문제 묶음을 수정해도 실험은 바뀌지 않습니다. `mblab plan`은 그 과제를 정의
+해시와 스냅샷에 고정합니다. 검증 범위는 [사전 등록 방법론](methodology.md#local-task-packs)을
+참고하세요.
 
 ### 수동 UI 실험 두 개 비교하기
 
@@ -547,6 +579,7 @@ Streamlit 사용 통계 전송은 끈 상태로 시작합니다. 화면 구성:
 - [x] 사용자 요금표를 적용한 추론 수준별 비용 비교(API) — `mblab cost`
 - [x] iOS·Android·웹의 수동 UI 실험 간 비교 — `mblab compare`
 - [x] 수동 UI 실험 하나의 클라이언트 버전별 기술통계 추이 — `mblab trend`
+- [x] 두 템플릿에서 쓰는 로컬 JSON 문제 묶음 — `mblab tasks export`, `mblab init --task-pack`
 
 버전 모니터링은 부분 구현되었습니다. 클라이언트 버전별 요약을 사용할 수 있으며,
 API·모델 버전 모니터링과 통계적 변화점 탐지는 향후 과제로 남아 있습니다.
@@ -557,7 +590,7 @@ API·모델 버전 모니터링과 통계적 변화점 탐지는 향후 과제�
 - [ ] Anthropic, Google API 실행기
 - [ ] 여러 사람의 재현 결과 모으기, GitHub Pages로 보고서 공개
 - [ ] API·모델 버전 모니터링과 통계적 변화점 탐지
-- [ ] 문제 묶음과 벤치마크 데이터셋 플러그인
+- [ ] 실행 코드를 사용하는 벤치마크 데이터셋 플러그인
 
 ## 라이선스
 

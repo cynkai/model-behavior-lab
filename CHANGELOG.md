@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Local task packs
+
+- `mblab tasks export -s STUDY > pack.json` exports ordered tasks from the validated
+  current experiment definition, including prompts, scoring rules, reference answers,
+  and any answer examples. It reads no run data and exports no responses or grades.
+- `mblab init NEW --task-pack pack.json` replaces all tasks in the selected template.
+  `--template` selects the experiment metadata. Packs use local UTF-8 JSON with
+  `schema_version: 1` and a nonempty `tasks` array. User-authored packs are supported;
+  executable code, dataset plugins, and remote fetching are not.
+- The pack and resulting definition are validated before writing. Initialization refuses
+  directories containing plans, records, grades, or held API responses, even with
+  `--force`. Planning freezes the imported tasks in the definition hash and snapshot.
+
 ### Client-version trends
 
 - `mblab trend -s STUDY [--json]` summarizes one non-pilot `manual_ui` study by

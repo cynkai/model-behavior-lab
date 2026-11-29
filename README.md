@@ -152,7 +152,8 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 
 | Command | What it does |
 |---|---|
-| `mblab init DIR` | Create a study directory with `experiment.yaml` from a template |
+| `mblab init DIR [--task-pack FILE]` | Create `experiment.yaml` from a template, optionally replacing all tasks with a local JSON pack |
+| `mblab tasks export -s STUDY` | Print the validated definition's ordered tasks as a JSON pack; no run data |
 | `mblab pilot` | Create a separate pilot study (`<study>-pilot`, one repetition) to try the protocol and see which labels the client displays |
 | `mblab labels` | List every displayed model label verbatim, with conditions, places shown, and the option it matches |
 | `mblab plan` | Generate the randomized run order (`plan.json`), with the definition hash and snapshot |
@@ -178,6 +179,38 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 For CSV timestamps without a UTC offset, pass `--default-tz +09:00` or use a named zone
 such as `--default-tz Asia/Seoul`. If a clock change repeats or skips a local time in a
 named zone, check the recorded time and put the explicit UTC offset in that row.
+
+### Reusing local task packs
+
+Export a study's tasks, edit the pack if needed, and start a new study with them:
+
+```bash
+mblab tasks export -s my-study > pack.json
+mblab init custom-study --task-pack pack.json
+# Or use the official-API template with the same pack:
+mblab init custom-api-study --template openai-reasoning-effort --task-pack pack.json
+# Review experiment.yaml and settle the metadata and conditions before planning.
+mblab plan -s custom-study
+```
+
+A pack is a local UTF-8 JSON object with `schema_version: 1` and a nonempty `tasks`
+array. Each entry uses the experiment's task fields: ID, title, prompt, scoring rule,
+reference answer, and optional answer examples and task metadata. Export preserves task
+order and reads only the validated current `experiment.yaml`; it includes no responses,
+records, grades, or other run data. Review prompts and reference answers before sharing.
+
+`--task-pack` works with both bundled templates and replaces the entire task list.
+You can edit an exported pack or author one using the same schema. The pack and resulting
+definition are validated before writing, including reference answers and scoring examples.
+Packs contain data only; executable code, dataset plugins, and remote fetching are not
+supported. Choose a suitable template and review its title, hypotheses, conditions,
+platform, and API settings for the new tasks before generating a plan.
+
+Use a fresh directory: task-pack initialization refuses a directory containing a plan,
+records, grades, or held API responses, even with `--force`. Imported tasks are copied
+into `experiment.yaml`; later pack edits do not change the study. `mblab plan` then
+freezes them in the definition hash and snapshot. See
+[pre-registration](docs/methodology.md#local-task-packs) for the validation boundaries.
 
 ### Comparing two manual UI studies
 
@@ -610,6 +643,7 @@ The *Result submission* issue templates list what to include.
 - [x] Cost per reasoning-effort level (API) with a supplied rate card — `mblab cost`
 - [x] Cross-study manual UI comparison across iOS, Android, and web — `mblab compare`
 - [x] Descriptive client-version trends within a manual UI study — `mblab trend`
+- [x] Local JSON task packs for both templates — `mblab tasks export`, `mblab init --task-pack`
 
 Version monitoring is partially implemented. Client-version summaries are available.
 API/model version monitoring and statistical change-point detection remain future work.
@@ -620,7 +654,7 @@ without changing UI experiments:
 - [ ] Anthropic and Google API runners
 - [ ] Aggregating independent replications; publishing reports on GitHub Pages
 - [ ] API/model version monitoring and statistical change-point detection
-- [ ] Task packs and benchmark-dataset plugins
+- [ ] Executable benchmark-dataset plugins
 
 ## License
 

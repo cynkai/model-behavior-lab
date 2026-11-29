@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import shutil
 
+import pytest
+
 from mblab import records
 from mblab.study import Study
 
@@ -67,3 +69,46 @@ def test_dashboard_switching_studies_does_not_reuse_or_display_old_entry(monkeyp
     assert Study.load(other).records == []
     assert at.text_area[0].value == ""
     assert all("Private draft" not in code.value for code in at.code)
+
+
+@pytest.mark.parametrize("damage", ["truncated", "empty", "snapshot"])
+def test_dashboard_blocks_invalid_registration_and_recovers_after_repair(
+    monkeypatch, study_dir, damage
+):
+    # Given: an otherwise readable plan no longer matches its registration.
+    path = study_dir / "plan.json"
+    original = path.read_bytes()
+    plan = json.loads(original)
+    if damage == "snapshot":
+        plan["definition_snapshot"]["title"] += " changed"
+    else:
+        plan["runs"] = plan["runs"][:-1] if damage == "truncated" else []
+    path.write_text(json.dumps(plan), encoding="utf-8")
+    damaged = path.read_bytes()
+
+    # When: the user opens the recording page.
+    at = _goto(_app(monkeypatch, study_dir), "Run plan & recording")
+
+    # Then: no prompt/form is offered, while read-only pages remain available.
+    assert at.error
+    assert any("mblab validate" in message.value for message in at.info)
+    assert not at.text_area
+    assert not at.code
+    assert not any(button.label == "Save record" for button in at.button)
+    for page in ("Overview", "Individual responses"):
+        _goto(at, page)
+    assert path.read_bytes() == damaged
+    assert not (study_dir / "records.jsonl").exists()
+
+    # When: the valid registration is restored and the page is opened again.
+    path.write_bytes(original)
+    _goto(at, "Run plan & recording")
+    at.text_area[0].input("Work.\nANSWER: 265")
+    _answer_per_run_confounders(at)
+    at.button[0].click().run()
+
+    # Then: the refreshed form can save a record against the repaired plan.
+    assert not at.exception, at.exception
+    assert not at.error
+    (record,) = Study.load(study_dir).records
+    assert record.response_text == "Work.\nANSWER: 265"

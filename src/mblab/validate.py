@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from mblab.plan import diff_snapshots, plan_integrity_errors, planned_prompt
+from mblab.plan import diff_snapshots, plan_integrity_errors, planned_prompt, undefined_plan_runs
 from mblab.privacy import scan_text
 from mblab.records import (
     duplicate_api_response_runs,
@@ -191,10 +191,8 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
     for message in plan_integrity_errors(plan):
         report.add("error", "plan_corrupt", message)
 
-    condition_ids = {c.id for c in definition.conditions}
     task_ids = {t.id for t in definition.tasks}
-    orphans = [r.run_id for r in plan.runs if r.condition_id not in condition_ids]
-    orphans += [r.run_id for r in plan.runs if r.task_id not in task_ids]
+    orphans = undefined_plan_runs(plan, definition)
     if orphans:
         report.add(
             "error",

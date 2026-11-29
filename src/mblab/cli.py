@@ -469,6 +469,12 @@ def status(study: StudyOpt = Path(".")) -> None:
     console.print(table)
     console.print(f"Recorded {len(s.records)} of {len(plan_.runs)} planned runs.")
     _print_held(held)
+    validation = validate_study(s)
+    if any(
+        issue.code in {"plan_corrupt", "plan_definition_mismatch"} for issue in validation.errors
+    ):
+        _print_validation_summary(validation)
+        return
     nxt = _next_run(s, held)
     if nxt is None:
         console.print(_nothing_next(s, plan_))
@@ -479,7 +485,7 @@ def status(study: StudyOpt = Path(".")) -> None:
         )
     else:
         console.print(f"Next run: #{nxt.sequence} {nxt.run_id} — mblab next -s {study} --copy")
-    _print_validation_summary(validate_study(s))
+    _print_validation_summary(validation)
 
 
 def _print_held(held: api_runner.HeldRuns) -> None:
@@ -510,7 +516,7 @@ def next_run(
 ) -> None:
     """Show the next pending run: what to set in the client and the exact prompt."""
     s = Study.load(study)
-    plan_ = s.require_plan()
+    plan_ = s.require_collection_plan()
     held = api_runner.held_runs(s)
     _print_held(held)
     run = _next_run(s, held)
@@ -555,7 +561,7 @@ def record(
             "this is an official_api study; its records are written by `mblab run-api`, "
             "not typed in"
         )
-    plan_ = s.require_plan()
+    plan_ = s.require_collection_plan()
     _warn_unreadable(s)
     if run_id:
         run = plan_.by_run_id().get(run_id)
@@ -852,11 +858,14 @@ def template(
         Path | None,
         typer.Option(help="Output CSV path (default: <study>/exports/entry-template.csv)."),
     ] = None,
+    force: Annotated[
+        bool, typer.Option(help="Replace an existing CSV whose contents differ from the template.")
+    ] = False,
 ) -> None:
     """Write a CSV with one row per planned run, for entering results in a spreadsheet."""
     s = Study.load(study)
     target = out or study / "exports" / "entry-template.csv"
-    count = write_template_csv(s, target)
+    count = write_template_csv(s, target, force=force)
     console.print(
         f"Wrote {target} ({count} rows). Fill in rows, then: mblab import {target} -s {study}"
     )
@@ -882,7 +891,7 @@ def import_(
 ) -> None:
     """Import observations. All rows must be valid, or nothing is imported."""
     s = Study.load(study)
-    s.require_plan()
+    s.require_collection_plan()
     if not file.exists():
         raise StudyError(f"{file} not found")
     result = import_file(s, file, parse_timezone(default_tz))

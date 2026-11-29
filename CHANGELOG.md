@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Offline observation collection
+
+- Manual collection checks the stored run matrix before showing prompts, preparing
+  entry sheets or saving records. Status still shows collection progress and validation.
+- `mblab template` preserves a filled sheet. Choose a new `--out` path for a new
+  sheet, or pass `--force` to replace its contents. New sheets identify their plan
+  and definition so an import can catch observations entered against an earlier revision.
+- CSV imports preserve verbatim prompts for declared deviations, and bulk imports
+  reuse the plan index and process duplicate and newly added run IDs in one pass each.
+
 ### Registered evidence and report verification
 
 - Validation checks that the stored plan covers each registered condition, task and

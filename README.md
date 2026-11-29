@@ -147,7 +147,9 @@ Once the pilot has observations, grades, or held API responses, use
 `--out NEW-DIRECTORY` for another rehearsal.
 
 Prefer a spreadsheet? `mblab template -s my-study` writes a CSV with one row per planned
-run; fill in rows and `mblab import my-study/exports/entry-template.csv -s my-study`.
+run. Fill in rows, then run `mblab import my-study/exports/entry-template.csv -s my-study`.
+Generating the same blank sheet again preserves the file. For another sheet, pass
+`--out round-2.csv`. Use `--force` only to replace the existing contents.
 The dashboard's *Run plan & recording* page has an entry form as well. The step-by-step
 procedure — app settings, timing, what counts as a deviation — is in
 [docs/experiment-protocol.md](docs/experiment-protocol.md).
@@ -404,8 +406,9 @@ Everything is a local file. There is no database and no server-side component.
   plan or the affected ledger line. For study records, grades and held API attempts,
   `mblab validate` identifies the unreadable line and analysis omits its contents.
 - **Check collection coverage.** `mblab validate` checks the full condition × task ×
-  repetition matrix against the definition stored at registration. `mblab run-api`
-  checks it before preview and again before sending. In reports and
+  repetition matrix against the definition stored at registration. The CLI and
+  dashboard check it before guiding collection. Imports check it before saving,
+  and `mblab run-api` checks it before preview and again before sending. In reports and
   `mblab analyze --json FILE`, a planned run is missing when no readable row bears
   its ID. A duplicate or invalid row can be present without contributing an outcome.
 - **Records must fit the plan.** Imports refuse a record whose run is not planned or
@@ -447,6 +450,11 @@ Everything is a local file. There is no database and no server-side component.
   results export) are UTF-8 with a byte-order mark, so spreadsheet apps read them
   correctly. Save them back as "CSV UTF-8". On import, a `prompt_text` that differs from
   the planned prompt is refused unless the row records a `protocol_deviation`.
+  A declared deviation preserves the supplied prompt, including indentation and
+  line breaks. New entry sheets identify the full plan and the current definition in
+  `template_plan_sha256` and `template_definition_sha256`. Keep both columns intact.
+  A filled row from a different revision stops the entire import. Older sheets without
+  these columns still use the existing checks on run fields and prompt text.
   Entry sheets and grading sheets need one unique name per column and the same number
   of cells in every row. Quote text containing commas or line breaks. Long response cells
   are supported, and entry imports preserve embedded CR, LF, and CRLF exactly. An invalid sheet

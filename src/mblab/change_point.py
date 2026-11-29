@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Literal, NamedTuple, TypedDict
 
 from mblab.analysis import build_results
 from mblab.change_scan import scan_accuracy
-from mblab.comparison_protocol import validate_registered_study
+from mblab.comparison_protocol import utc_send_time, validate_registered_study
 from mblab.schema import ExecutionMethod
 from mblab.study import Study, StudyError
 
@@ -105,18 +105,15 @@ def summarize_change_point(
     results = build_results(study)
     selected = results.loc[results["condition_id"] == condition_id]
     counts = Counter(selected["outcome"])
-    try:
-        points = sorted(
-            _Point(
-                datetime.fromisoformat(row.timestamp).astimezone(UTC),
-                row.task_id,
-                row.outcome == "correct",
-            )
-            for row in selected.itertuples(index=False)
-            if row.outcome in {"correct", "incorrect", "format_failure"}
+    points = sorted(
+        _Point(
+            utc_send_time(datetime.fromisoformat(row.timestamp)),
+            row.task_id,
+            row.outcome == "correct",
         )
-    except OverflowError:
-        raise StudyError("A scored timestamp falls outside the supported UTC date range.") from None
+        for row in selected.itertuples(index=False)
+        if row.outcome in {"correct", "incorrect", "format_failure"}
+    )
 
     n = len(points)
     cuts = [k for k in range(min_side, n - min_side + 1) if points[k - 1].sent < points[k].sent]

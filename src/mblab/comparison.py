@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TypedDict
 
 from mblab.analysis import AnalysisSettings, build_results, summarize_conditions
-from mblab.comparison_protocol import check_comparable
+from mblab.comparison_protocol import check_comparable, utc_send_time
 from mblab.study import Study
 from mblab.validate import ValidationReport
 
@@ -92,7 +92,7 @@ def summarize_study(
             "success_denominator": denominator,
             "success_rate": n_correct / denominator if denominator else None,
         }
-    timestamps = [datetime.fromisoformat(value).astimezone(UTC) for value in included["timestamp"]]
+    timestamps = [utc_send_time(datetime.fromisoformat(value)) for value in included["timestamp"]]
     summary: StudySummary = {
         "experiment_id": definition.experiment_id,
         "experiment_version": definition.experiment_version,

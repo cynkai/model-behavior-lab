@@ -107,6 +107,16 @@ def test_omits_pending_manual_grades_from_both_denominators(manual_study: Path) 
     assert result["total_tasks"] == 7
 
 
+def test_comparison_rejects_send_time_after_the_utc_calendar(
+    tmp_path: Path, definition: ExperimentDefinition, plan: RunPlan
+) -> None:
+    record = make_record(definition, plan, "A:T1:r1", timestamp="9999-12-31T23:55:00-01:00")
+    study = Study(tmp_path, definition, plan, [record], [])
+
+    with pytest.raises(StudyError, match="UTC date range"):
+        compare_studies(study, study)
+
+
 def test_metadata_uses_included_sent_times_and_warning_codes(
     tmp_path: Path, definition: ExperimentDefinition, plan: RunPlan
 ) -> None:
@@ -127,7 +137,7 @@ def test_metadata_uses_included_sent_times_and_warning_codes(
             definition,
             plan,
             "A:T1:r3",
-            timestamp=FIXED_NOW - timedelta(days=1),
+            timestamp="0001-01-01T00:05:00+01:00",
             client_version="excluded-version",
             protocol_deviation="wrong selection",
         ),

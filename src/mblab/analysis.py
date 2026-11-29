@@ -27,7 +27,6 @@ from mblab.stats import (
     bootstrap_position,
     bootstrap_position_by_stratum,
     describe,
-    newcombe_interval,
     stratified_newcombe,
     wilson_interval,
 )
@@ -696,21 +695,15 @@ def summarize_api(definition: ExperimentDefinition, results: pd.DataFrame) -> pd
 @dataclass(frozen=True)
 class _MetricData:
     kind: Literal["proportion", "median"]
-    k: int = 0
-    n: int = 0
     values: tuple[float, ...] = ()
     #: For proportions: (task id, successes, n) per task, for task-standardized comparisons.
     strata: tuple[tuple[str, int, int], ...] = ()
 
     @property
     def size(self) -> int:
-        return self.n if self.kind == "proportion" else len(self.values)
-
-    def samples(self) -> list[float]:
-        """The observations: 1/0 outcomes for a proportion, the values for a median."""
         if self.kind == "proportion":
-            return [1.0] * self.k + [0.0] * (self.n - self.k)
-        return list(self.values)
+            return sum(n for _, _, n in self.strata)
+        return len(self.values)
 
     def by_stratum(self) -> dict[str, list[float]]:
         """1/0 outcomes per task (proportions only)."""
@@ -719,7 +712,9 @@ class _MetricData:
     @property
     def value(self) -> float | None:
         if self.kind == "proportion":
-            return self.k / self.n if self.n else None
+            if not self.strata:
+                return None
+            return sum(k / n for _, k, n in self.strata) / len(self.strata)
         return describe(self.values)["median"]
 
 
@@ -729,7 +724,7 @@ def _proportion_data(rows: pd.DataFrame, hits: pd.Series) -> _MetricData:
         (str(task), int(hits.loc[group.index].sum()), len(group))
         for task, group in rows.groupby("task_id", sort=True)
     )
-    return _MetricData("proportion", int(hits.sum()), len(rows), strata=strata)
+    return _MetricData("proportion", strata=strata)
 
 
 def _metric_data(
@@ -763,17 +758,27 @@ def _metric_data(
     raise ValueError(metric)
 
 
+def _comparison_groups(
+    results: pd.DataFrame, conditions: tuple[str, ...], metric: str, latency_method: str | None
+) -> tuple[_MetricData, ...]:
+    """Use the same eligible tasks for all proportion estimates in a comparison."""
+    groups = tuple(_metric_data(results, c, metric, latency_method) for c in conditions)
+    if groups[0].kind == "median":
+        return groups
+    common = set.intersection(*({t for t, _, _ in g.strata} for g in groups))
+    return tuple(
+        _MetricData("proportion", strata=tuple(s for s in group.strata if s[0] in common))
+        for group in groups
+    )
+
+
 def _diff(a: _MetricData, b: _MetricData, settings: AnalysisSettings) -> Interval | None:
     if a.kind == "proportion":
-        if a.strata and b.strata:
-            # Task-standardized: every task scored in both counts equally, so a different
-            # mix of missing or incomplete runs per condition cannot shift the difference.
-            return stratified_newcombe(
-                {t: (k, n) for t, k, n in a.strata},
-                {t: (k, n) for t, k, n in b.strata},
-                settings.confidence,
-            )
-        return newcombe_interval(a.k, a.n, b.k, b.n, settings.confidence)
+        return stratified_newcombe(
+            {t: (k, n) for t, k, n in a.strata},
+            {t: (k, n) for t, k, n in b.strata},
+            settings.confidence,
+        )
     return bootstrap_median_diff(
         a.values,
         b.values,
@@ -819,8 +824,7 @@ def pairwise_comparisons(
     for metric in metrics:
         for i, a in enumerate(conds):
             for b in conds[i + 1 :]:
-                da = _metric_data(results, a, metric, latency_method)
-                db = _metric_data(results, b, metric, latency_method)
+                da, db = _comparison_groups(results, (a, b), metric, latency_method)
                 if min(da.size, db.size) < settings.min_n:
                     iv, status = None, "insufficient_data"
                 else:
@@ -980,9 +984,7 @@ def assess_overrides(
 
         metrics: list[MetricAssessment] = []
         for metric, (name, unit) in METRICS.items():
-            dc = _metric_data(results, cond.id, metric, latency_method)
-            dd = _metric_data(results, dref, metric, latency_method)
-            do = _metric_data(results, oref, metric, latency_method)
+            dc, dd, do = _comparison_groups(results, (cond.id, dref, oref), metric, latency_method)
             fmt = {
                 "cond": cond.id,
                 "dref": dref,
@@ -1044,9 +1046,9 @@ def assess_overrides(
                 )
             elif refs is not None and refs.excludes_zero:
                 position = bootstrap_position(
-                    dc.samples(),
-                    dd.samples(),
-                    do.samples(),
+                    dc.values,
+                    dd.values,
+                    do.values,
                     statistic="median",
                     resamples=settings.bootstrap_resamples,
                     confidence=settings.confidence,

@@ -264,7 +264,12 @@ separately. Missing runs are reported as missing, never imputed.
 - **Differences of medians:** percentile bootstrap, 2,000 resamples, seeded with the plan
   seed; reproducible across Python and NumPy versions.
 - **Minimum size:** groups with fewer than `analysis.min_n` observations (5 by default,
-  never less) are not compared; `--min-n` overrides it and marks the analysis exploratory.
+  never less) receive an insufficient-data result. For proportions, the reported counts
+  include only observations on tasks shared by the conditions in that comparison.
+  An override assessment uses a single set of tasks shared by the condition and both
+  references for its rates, intervals, and position. Per-condition summaries still
+  describe all eligible observations in that condition. `--min-n` overrides the
+  registered minimum and marks the analysis exploratory.
 - **Assumptions, stated in every report:** responses are treated as independent, and
   intervals are conditional on the fixed task set — they say nothing about other tasks.
   Pairwise differences are descriptive, not significance tests; with many comparisons

@@ -221,6 +221,33 @@ def test_prompt_whitespace_changes_keep_the_planned_prompt(study_dir):
     assert record.prompt_text == planned
 
 
+@pytest.mark.parametrize("change", ["indentation", "line_endings", "outer_whitespace"])
+def test_prompt_whitespace_is_preserved_when_deviation_is_declared(study_dir, change):
+    study, path, rows = _template_rows(study_dir)
+    row = next(row for row in rows if row["task_id"] == "T6")
+    planned = study.definition.task("T6").prompt
+    changed = {
+        "indentation": planned.replace("    return n, len(seen)", "        return n, len(seen)"),
+        "line_endings": planned.replace("\n", "\r\n"),
+        "outer_whitespace": "  " + planned + "\t",
+    }[change]
+    row.update(
+        timestamp="2026-11-20T10:00:00+09:00",
+        client_version="1.0",
+        response_text="ANSWER: (37, 13)",
+        prompt_text=changed,
+        protocol_deviation="Sent the prompt with changed whitespace.",
+    )
+    _write_rows(path, [row])
+
+    result = import_file(study, path)
+
+    assert result.errors == []
+    (record,) = result.records
+    assert record.prompt_text == changed
+    assert record.excluded
+
+
 def test_a_changed_prompt_needs_a_recorded_deviation(study_dir):
     garbled = "A train departs at 09:47 â€” and arrives at 14:12."
     study, path = _one_filled_row(study_dir, prompt_text=garbled)

@@ -229,15 +229,16 @@ def row_to_record(row: dict[str, str], study: Study, default_tz: tzinfo | None) 
             data[col] = row[col].strip()
     task_prompt = study.definition.task(run.task_id).prompt
     csv_prompt = row.get("prompt_text")
-    if not _blank(csv_prompt) and _squash(csv_prompt) != _squash(task_prompt):
-        if _blank(row.get("protocol_deviation")):
+    if not _blank(csv_prompt):
+        if not _blank(row.get("protocol_deviation")):
+            data["prompt_text"] = csv_prompt
+        elif _squash(csv_prompt) != _squash(task_prompt):
             raise ValueError(
                 "prompt_text differs from the task prompt. If a spreadsheet changed the text "
                 "(for example its encoding), clear the prompt_text cell; if a different prompt "
                 "was really sent, describe that in protocol_deviation"
             )
-        data["prompt_text"] = csv_prompt  # a recorded deviation: keep what was sent
-    # Otherwise the planned prompt is stored exactly (whitespace changes are ignored).
+    # Without a declared deviation, whitespace changes keep the planned prompt.
     text = row.get("response_text") or ""
     data["response_text"] = text
     data["response_status"] = (row.get("response_status") or "").strip() or (

@@ -366,6 +366,44 @@ These descriptive rates depend on the collection period, task coverage, account,
 usage limits, and other confounders. Use the observed windows and denominators when
 interpreting differences between client versions.
 
+### Accuracy change-point scan
+
+`mblab change-point` tests the time order of scored accuracy within one chosen
+condition of a registered, non-pilot manual UI or official API study. It uses the
+same study-integrity checks as the trend commands. Counts refer to that condition.
+Warning codes and their counts summarize the entire study. The JSON flag
+`synthetic_data` and the terminal banner identify synthetic collections.
+
+The sample includes automatic and completed manual scores. Format failures count
+as incorrect. Missing observations, protocol deviations, pending manual grades,
+errors, refusals, and incomplete responses stay out of the accuracy denominator.
+The scan uses the recorded send time in UTC. It considers each boundary between
+distinct instants that leaves at least `--min-side` scored responses on either side.
+The result explains when the sample is too small, no boundary qualifies, or every
+outcome is identical. In those cases the test field is null.
+
+Let `n` be the number of scored responses, `S` their total correct, and `S_k` the
+number correct in the first `k` responses. For each eligible boundary after observation
+`k`, the statistic is `abs(n * S_k - k * S)`. The scan takes the largest statistic
+and reports the earliest boundary attaining it. The last earlier send time and first
+later send time bracket the split in the observations. Its location has no associated
+confidence interval. The before/after counts describe the split selected from the data.
+
+Under the null hypothesis, the joint outcomes are exchangeable across send times
+within each task. The test keeps the task schedule and each task's number correct fixed.
+Each assignment repeats the entire scan and ties count in the upper tail. Up to 9,999
+distinct assignments, the exact p-value is the fraction whose maximum is at least the
+observed maximum. For a larger space the command uses the registered plan seed and draws
+9,999 independent assignments with replacement. With `b` maxima at least as large as the
+observed one, the Monte Carlo p-value is `(b + 1) / 10000`. [Phipson and Smyth (2010)](https://doi.org/10.2202/1544-6115.1585)
+
+Choose the condition and minimum segment size in advance. The p-value covers the time
+boundaries in that scan. Exploring additional conditions, changing the minimum, or
+retesting after each new observation introduces further selection. Shared conversations,
+sessions, bursts of errors, or changes in grading can invalidate exchangeability.
+A candidate warrants investigation of those factors before drawing conclusions about
+model releases or provider behavior.
+
 ## 9. Per-message selection vs. default: the decision table
 
 For a test condition with default *X* and per-message selection *Y*, the reference

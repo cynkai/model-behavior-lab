@@ -11,6 +11,12 @@
   Benchmark diagnostics handle extreme scientific exponents without expanding them
   into unbounded error magnitudes.
 
+### Accuracy over time
+
+- `mblab change-point` scans saved responses in one registered condition for a change
+  in accuracy. It reports before/after counts and calibrates the scan by permuting
+  outcomes within tasks. Both manual UI and official API studies are supported.
+
 ### Export and report integrity
 
 - Study analysis, results exports, entry templates, and Markdown reports protect the

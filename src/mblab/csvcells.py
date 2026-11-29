@@ -15,10 +15,14 @@ mblab wrote and the user filled in comes back exactly as it was written
 from __future__ import annotations
 
 import csv
+import os
 import re
+import threading
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
 from mblab.study import StudyError
 
@@ -59,10 +63,36 @@ def from_row(row: dict[Any, Any]) -> dict[Any, Any]:
     return {key: from_cell(value) for key, value in row.items()}
 
 
+def sheet_text(value: str) -> str:
+    """Compare grading material across spreadsheet line-ending conversions."""
+    return value.replace("\r\n", "\n").replace("\r", "\n")
+
+
+# The stdlib field limit is shared by all CSV readers in this interpreter.
+_reader_lock = threading.Lock()
+
+
+@contextmanager
+def _open_sheet(path: Path) -> Iterator[TextIO]:
+    with path.open(encoding="utf-8-sig", newline="") as handle, _reader_lock:
+        previous = csv.field_size_limit()
+        # No decoded field can be larger than its UTF-8 file in bytes. Older
+        # Python versions accept a C long for this setting (32 bits on Windows).
+        limit = min(os.fstat(handle.fileno()).st_size, 2**31 - 1)
+        if limit <= previous:
+            yield handle
+            return
+        csv.field_size_limit(limit)
+        try:
+            yield handle
+        finally:
+            csv.field_size_limit(previous)
+
+
 def read_csv_sheet(path: Path, required: tuple[str, ...]) -> tuple[list[str], list[dict[str, str]]]:
     """Read a UTF-8 spreadsheet without dropping duplicate columns or unmapped cells."""
     try:
-        with path.open(encoding="utf-8-sig") as handle:
+        with _open_sheet(path) as handle:
             reader = csv.reader(handle, strict=True)
             columns = [name.strip() for name in next(reader, [])]
             if not columns or "" in columns:

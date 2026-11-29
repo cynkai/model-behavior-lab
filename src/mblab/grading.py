@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from mblab.csvcells import read_csv_sheet, to_cell
+from mblab.csvcells import from_cell, read_csv_sheet, sheet_text, to_cell
 from mblab.formatting import rubric_points
 from mblab.import_json import parse_import_json
 from mblab.plan import seeded_shuffle
@@ -158,8 +158,11 @@ def _material_difference(row: dict[str, str], expected: dict[str, str]) -> str |
             except ValueError:
                 pass
             return column
-        # The sheet was read in universal-newline mode.
-        if actual != value.replace("\r\n", "\n").replace("\r", "\n"):
+        seen = sheet_text(actual)
+        if seen == sheet_text(value):
+            continue
+        # A spreadsheet can convert a protected leading CR to LF before CSV unescaping.
+        if seen != from_cell(sheet_text(to_cell(value))):
             return column
     return None
 

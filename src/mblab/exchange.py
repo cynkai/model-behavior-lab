@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, ValidationError
 
-from mblab.csvcells import read_csv_sheet, to_cell
+from mblab.csvcells import read_csv_sheet, sheet_text, to_cell
 from mblab.import_json import parse_import_json
 from mblab.records import build_record, identity_conflicts, parse_decimal
 from mblab.schema import PlannedRun, RunRecord
@@ -374,11 +374,6 @@ class _GradeReference(BaseModel):
     run_id: str = Field(min_length=1)
 
 
-def _sheet_text(value: str) -> str:
-    """Read line endings the same way as the blind grading sheet importer."""
-    return value.replace("\r\n", "\n").replace("\r", "\n")
-
-
 def _check_graded_material(
     grades_path: Path, originals: dict[str, RunRecord | None], incoming: list[RunRecord]
 ) -> None:
@@ -391,8 +386,8 @@ def _check_graded_material(
         if (
             old is not None
             and old.task_id == record.task_id
-            and _sheet_text(old.prompt_text) == _sheet_text(record.prompt_text)
-            and _sheet_text(old.response_text) == _sheet_text(record.response_text)
+            and sheet_text(old.prompt_text) == sheet_text(record.prompt_text)
+            and sheet_text(old.response_text) == sheet_text(record.response_text)
         ):
             continue
         if record.run_id not in graded_ids:

@@ -20,6 +20,13 @@
   include the seed used to register the plan. A change to a study input
   while a CLI report is being generated or checked requires a retry.
 
+### Importing observations and grades
+
+- Entry sheets and blind grading sheets reject duplicate or missing headers, row width
+  mismatches, and malformed quoting before saving any observations or grades.
+- Record imports and blind grading keys reject repeated JSON keys. JSON Lines imports
+  preserve Unicode line and paragraph separators inside response text.
+
 ### Registered plans during API collection
 
 - API execution checks the confirmed plan and selected runs again under the study lock before

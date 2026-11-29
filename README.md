@@ -382,6 +382,10 @@ Everything is a local file. There is no database and no server-side component.
   results export) are UTF-8 with a byte-order mark, so spreadsheet apps read them
   correctly. Save them back as "CSV UTF-8". On import, a `prompt_text` that differs from
   the planned prompt is refused unless the row records a `protocol_deviation`.
+  Entry sheets and grading sheets need one unique name per column and the same number
+  of cells in every row. Quote text containing commas or line breaks. An invalid sheet
+  leaves existing records and grades intact. A row containing only notes still needs a
+  timestamp. JSON imports and grading keys require each object key to appear once.
 - **No formulas in exported CSV files.** A spreadsheet runs a cell that starts with `=`,
   `+`, `-`, `@`, a tab, or a carriage return as a formula, so a response such as
   `=HYPERLINK(...)` could act when the file is opened. Such text is written with a

@@ -21,8 +21,9 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
-from mblab.csvcells import from_row, to_cell
+from mblab.csvcells import read_csv_sheet, to_cell
 from mblab.formatting import rubric_points
+from mblab.import_json import parse_import_json
 from mblab.plan import seeded_shuffle
 from mblab.records import included_completions, parse_decimal
 from mblab.schema import ManualGrade, ManualScoring, RunRecord, Task
@@ -122,11 +123,13 @@ class GradeImport:
 
 def _load_blind_key(study: Study, key: Path) -> tuple[str | None, dict[str, str]]:
     try:
-        data = json.loads(key.read_text(encoding="utf-8"))
+        data = parse_import_json(key.read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise StudyError(f"key file {key} not found") from None
     except (OSError, ValueError):
         raise StudyError(f"could not read grading key {key} as JSON") from None
+    except StudyError as exc:
+        raise StudyError(f"could not read grading key {key} as JSON: {exc}") from None
     if not isinstance(data, dict):
         raise StudyError(f"invalid grading key {key}")
     entries = data.get("entries")
@@ -173,75 +176,64 @@ def import_blind_sheet(
     eligible = {r.run_id: r for r in included_completions(study)}
     existing = {(g.run_id, g.grader_id) for g in study.grades}
     now = now or datetime.now().astimezone()
-    try:
-        sheet_text = sheet.read_text(encoding="utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise StudyError(
-            f"{sheet} is not UTF-8 text (byte {exc.start}). Save it from your spreadsheet as "
-            '"CSV UTF-8" and import it again'
-        ) from None
-    with io.StringIO(sheet_text, newline="") as handle:
-        reader = csv.DictReader(handle)
-        if ("sheet_id" in (reader.fieldnames or [])) != (sheet_id is not None):
-            raise StudyError("grading sheet and key are from different exports")
-        for number, raw in enumerate(reader, start=2):
-            row = from_row(raw)
-            if sheet_id is not None and row.get("sheet_id") != sheet_id:
-                raise StudyError(f"row {number}: grading sheet and key are from different exports")
-            gid = (row.get("grading_id") or "").strip()
-            points_text = (row.get("points") or "").strip()
-            if not points_text:
-                result.skipped_blank += 1
-                continue
-            run_id = entries.get(gid)
-            if run_id is None:
-                result.errors.append(f"row {number}: unknown grading_id {gid!r}")
-                continue
-            record = eligible.get(run_id)
-            if record is None:
-                result.errors.append(f"row {number}: response is no longer eligible for grading")
-                continue
-            task = study.definition.task(record.task_id)
-            if not isinstance(task.scoring, ManualScoring):
-                result.errors.append(f"row {number}: task {task.id} is not manually graded")
-                continue
-            if sheet_id is not None:
-                changed_field = _material_difference(
-                    row, _grading_material(task, task.scoring, record)
-                )
-                if changed_field is not None:
-                    result.errors.append(
-                        f"row {number}: {changed_field} does not match the current study. "
-                        "Export a fresh sheet to grade a changed response or rubric"
-                    )
-                    continue
-            grader = (row.get("grader_id") or "").strip() or (grader_id or "").strip()
-            if not grader:
-                result.errors.append(f"row {number}: grader_id missing (column or --grader)")
-                continue
-            try:
-                points = parse_decimal(points_text, "points")
-            except ValueError as exc:
-                result.errors.append(f"row {number}: {exc}")
-                continue
-            if not 0 <= points <= task.scoring.max_points:
+    columns, rows = read_csv_sheet(sheet, ("grading_id", "points"))
+    if ("sheet_id" in columns) != (sheet_id is not None):
+        raise StudyError("grading sheet and key are from different exports")
+    for number, row in enumerate(rows, start=2):
+        if sheet_id is not None and row.get("sheet_id") != sheet_id:
+            raise StudyError(f"row {number}: grading sheet and key are from different exports")
+        gid = (row.get("grading_id") or "").strip()
+        points_text = (row.get("points") or "").strip()
+        if not points_text:
+            result.skipped_blank += 1
+            continue
+        run_id = entries.get(gid)
+        if run_id is None:
+            result.errors.append(f"row {number}: unknown grading_id {gid!r}")
+            continue
+        record = eligible.get(run_id)
+        if record is None:
+            result.errors.append(f"row {number}: response is no longer eligible for grading")
+            continue
+        task = study.definition.task(record.task_id)
+        if not isinstance(task.scoring, ManualScoring):
+            result.errors.append(f"row {number}: task {task.id} is not manually graded")
+            continue
+        if sheet_id is not None:
+            changed_field = _material_difference(row, _grading_material(task, task.scoring, record))
+            if changed_field is not None:
                 result.errors.append(
-                    f"row {number}: points {points:g} outside 0..{task.scoring.max_points:g}"
+                    f"row {number}: {changed_field} does not match the current study. "
+                    "Export a fresh sheet to grade a changed response or rubric"
                 )
                 continue
-            if (run_id, grader) in existing:
-                result.errors.append(f"row {number}: {grader} already graded this response")
-                continue
-            existing.add((run_id, grader))
-            result.grades.append(
-                ManualGrade(
-                    run_id=run_id,
-                    points=points,
-                    max_points=task.scoring.max_points,
-                    grader_id=grader,
-                    blind=True,
-                    graded_at=now,
-                    notes=(row.get("notes") or "").strip() or None,
-                )
+        grader = (row.get("grader_id") or "").strip() or (grader_id or "").strip()
+        if not grader:
+            result.errors.append(f"row {number}: grader_id missing (column or --grader)")
+            continue
+        try:
+            points = parse_decimal(points_text, "points")
+        except ValueError as exc:
+            result.errors.append(f"row {number}: {exc}")
+            continue
+        if not 0 <= points <= task.scoring.max_points:
+            result.errors.append(
+                f"row {number}: points {points:g} outside 0..{task.scoring.max_points:g}"
             )
+            continue
+        if (run_id, grader) in existing:
+            result.errors.append(f"row {number}: {grader} already graded this response")
+            continue
+        existing.add((run_id, grader))
+        result.grades.append(
+            ManualGrade(
+                run_id=run_id,
+                points=points,
+                max_points=task.scoring.max_points,
+                grader_id=grader,
+                blind=True,
+                graded_at=now,
+                notes=(row.get("notes") or "").strip() or None,
+            )
+        )
     return result

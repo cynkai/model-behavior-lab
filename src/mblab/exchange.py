@@ -13,8 +13,6 @@ from __future__ import annotations
 
 import contextlib
 import csv
-import io
-import json
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
@@ -24,7 +22,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, ValidationError
 
-from mblab.csvcells import from_row, to_cell
+from mblab.csvcells import read_csv_sheet, to_cell
+from mblab.import_json import parse_import_json
 from mblab.records import build_record, identity_conflicts, parse_decimal
 from mblab.schema import PlannedRun, RunRecord
 from mblab.study import (
@@ -197,7 +196,11 @@ def row_to_record(row: dict[str, str], study: Study, default_tz: tzinfo | None) 
     run_id = (row.get("run_id") or "").strip()
     if not run_id:
         raise ValueError("missing run_id")
-    filled = any(not _blank(row.get(col)) for col in ENTRY_COLUMNS)
+    filled = any(
+        not _blank(value)
+        for col, value in row.items()
+        if col in ENTRY_COLUMNS or col in TRAILING_COLUMNS or col.startswith(CONFOUNDER_PREFIX)
+    )
     if not filled:
         return None
     run = plan.by_run_id().get(run_id)
@@ -269,17 +272,9 @@ def row_to_record(row: dict[str, str], study: Study, default_tz: tzinfo | None) 
     return build_record(run, study.definition, plan, **data)
 
 
-def read_csv_rows(path: Path) -> list[dict[str, str]]:
-    try:
-        text = path.read_text(encoding="utf-8-sig")
-    except UnicodeDecodeError as exc:
-        raise StudyError(
-            f"{path} is not UTF-8 text (byte {exc.start}). Save it from your spreadsheet as "
-            '"CSV UTF-8" and import it again'
-        ) from None
-    # from_row removes the apostrophe that mblab puts before text a spreadsheet would
-    # run as a formula, so the template's prompt_text matches the planned prompt again.
-    return [from_row(row) for row in csv.DictReader(io.StringIO(text))]
+def read_csv_rows(path: Path, *, required: tuple[str, ...] = ()) -> list[dict[str, str]]:
+    _, rows = read_csv_sheet(path, required)
+    return rows
 
 
 def import_file(study: Study, path: Path, default_tz: tzinfo | None = None) -> ImportResult:
@@ -288,7 +283,9 @@ def import_file(study: Study, path: Path, default_tz: tzinfo | None = None) -> I
     suffix = path.suffix.lower()
     if suffix == ".csv":
         _refuse_manual_entry(study)
-        for number, row in enumerate(read_csv_rows(path), start=2):
+        for number, row in enumerate(
+            read_csv_rows(path, required=("run_id", "timestamp")), start=2
+        ):
             try:
                 record = row_to_record(row, study, default_tz)
             except ValidationError as exc:
@@ -311,8 +308,8 @@ def import_file(study: Study, path: Path, default_tz: tzinfo | None = None) -> I
         items: list[tuple[int, Any]] = []
         if suffix == ".json":
             try:
-                data = json.loads(text)
-            except json.JSONDecodeError as exc:
+                data = parse_import_json(text)
+            except StudyError as exc:
                 result.errors.append(f"not valid JSON: {exc}")
                 return result
             if not isinstance(data, list):
@@ -320,11 +317,11 @@ def import_file(study: Study, path: Path, default_tz: tzinfo | None = None) -> I
                 return result
             items = list(enumerate(data, start=1))
         else:
-            for number, line in enumerate(text.splitlines(), start=1):
-                if line.strip():
+            for number, line in enumerate(text.split("\n"), start=1):
+                if line.strip(" \t\r"):
                     try:
-                        items.append((number, json.loads(line)))
-                    except json.JSONDecodeError as exc:
+                        items.append((number, parse_import_json(line)))
+                    except StudyError as exc:
                         result.errors.append(f"line {number}: not valid JSON: {exc}")
         planned = study.require_plan().by_run_id()
         is_api = study.definition.execution_method == "official_api"

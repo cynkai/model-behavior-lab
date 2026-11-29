@@ -14,8 +14,13 @@ mblab wrote and the user filled in comes back exactly as it was written
 
 from __future__ import annotations
 
+import csv
 import re
+from collections import Counter
+from pathlib import Path
 from typing import Any
+
+from mblab.study import StudyError
 
 #: First characters that make a spreadsheet app evaluate a cell (OWASP "CSV Injection").
 FORMULA_STARTS = frozenset("=+-@\t\r")
@@ -52,3 +57,41 @@ def from_cell(value: Any) -> Any:
 def from_row(row: dict[Any, Any]) -> dict[Any, Any]:
     """A ``csv.DictReader`` row with :func:`from_cell` applied to every cell."""
     return {key: from_cell(value) for key, value in row.items()}
+
+
+def read_csv_sheet(path: Path, required: tuple[str, ...]) -> tuple[list[str], list[dict[str, str]]]:
+    """Read a UTF-8 spreadsheet without dropping duplicate columns or unmapped cells."""
+    try:
+        with path.open(encoding="utf-8-sig") as handle:
+            reader = csv.reader(handle, strict=True)
+            columns = [name.strip() for name in next(reader, [])]
+            if not columns or "" in columns:
+                raise StudyError(f"{path}: missing header or empty column name")
+            for name, count in Counter(columns).items():
+                if count > 1:
+                    raise StudyError(f"{path}: duplicate column {name!r}")
+            for name in required:
+                if name not in columns:
+                    raise StudyError(f"{path}: missing required column {name!r}")
+
+            rows = []
+            for cells in reader:
+                if not cells:  # An empty line between spreadsheet rows.
+                    continue
+                if len(cells) != len(columns):
+                    raise StudyError(
+                        f"{path}: CSV record ending on line {reader.line_num}: expected "
+                        f"{len(columns)} cells, received {len(cells)}. "
+                        "Quote cells containing commas or newlines."
+                    )
+                rows.append(from_row(dict(zip(columns, cells, strict=True))))
+    except UnicodeDecodeError:
+        raise StudyError(
+            f'{path} is not UTF-8 text. Save it from your spreadsheet as "CSV UTF-8" '
+            "and import it again"
+        ) from None
+    except csv.Error as exc:
+        raise StudyError(f"{path}: invalid CSV near line {reader.line_num}: {exc}") from None
+    except OSError as exc:
+        raise StudyError(f"could not read CSV {path}: {exc.strerror}") from None
+    return columns, rows

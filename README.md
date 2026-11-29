@@ -433,12 +433,15 @@ Everything is a local file. There is no database and no server-side component.
   To regrade corrected material, archive the original study, remove the affected grades in
   a working copy, correct the record, and export a fresh blind sheet. An API study with grades for
   a planned run whose record is missing must recover or review those grades before sending.
+- **Blind grading rounds.** Export keeps existing grading sheets and keys. Use
+  `mblab grade export -s my-study --out-dir round-2` to start another round.
 - **Spreadsheets.** CSV files written by mblab (entry template, blind grading sheet,
   results export) are UTF-8 with a byte-order mark, so spreadsheet apps read them
   correctly. Save them back as "CSV UTF-8". On import, a `prompt_text` that differs from
   the planned prompt is refused unless the row records a `protocol_deviation`.
   Entry sheets and grading sheets need one unique name per column and the same number
-  of cells in every row. Quote text containing commas or line breaks. An invalid sheet
+  of cells in every row. Quote text containing commas or line breaks. Long response cells
+  are supported, and entry imports preserve embedded CR, LF, and CRLF exactly. An invalid sheet
   leaves existing records and grades intact. A row containing only notes still needs a
   timestamp. JSON imports and grading keys require each object key to appear once.
 - **No formulas in exported CSV files.** A spreadsheet runs a cell that starts with `=`,

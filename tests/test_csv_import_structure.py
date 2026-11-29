@@ -34,7 +34,7 @@ def test_quoted_cells_optional_columns_and_blank_lines(tmp_path):
     sheet.write_bytes(b'\xef\xbb\xbfnote, id \r\n\r\n"line 1, with ""quotes""\r\nline 2",abc\r\n')
     names, rows = read_csv_sheet(sheet, ("id",))
     assert names == ["note", "id"]
-    assert rows == [{"note": 'line 1, with "quotes"\nline 2', "id": "abc"}]
+    assert rows == [{"note": 'line 1, with "quotes"\r\nline 2', "id": "abc"}]
 
 
 @pytest.mark.parametrize(

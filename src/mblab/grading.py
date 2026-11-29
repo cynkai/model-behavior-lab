@@ -15,19 +15,28 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import random
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from mblab.csvcells import read_csv_sheet, to_cell
+from mblab.csvcells import from_cell, read_csv_sheet, sheet_text, to_cell
 from mblab.formatting import rubric_points
 from mblab.import_json import parse_import_json
 from mblab.plan import seeded_shuffle
 from mblab.records import included_completions, parse_decimal
 from mblab.schema import ManualGrade, ManualScoring, RunRecord, Task
-from mblab.study import GRADING_DIR, Study, StudyError, atomic_write_bytes, atomic_write_text
+from mblab.study import (
+    GRADING_DIR,
+    Study,
+    StudyError,
+    atomic_write_bytes,
+    check_output_path,
+    write_lock,
+)
 
 SHEET_COLUMNS = [
     "grading_id",
@@ -96,9 +105,8 @@ def export_blind_sheet(
                 "notes": "",
             }
             writer.writerow({col: to_cell(value) for col, value in row.items()})
-        atomic_write_bytes(sheet, handle.getvalue().encode("utf-8-sig"))
-    atomic_write_text(
-        key,
+        sheet_bytes = handle.getvalue().encode("utf-8-sig")
+    key_bytes = (
         json.dumps(
             {
                 "experiment_id": study.definition.experiment_id,
@@ -109,8 +117,32 @@ def export_blind_sheet(
             },
             indent=2,
         )
-        + "\n",
-    )
+        + "\n"
+    ).encode("utf-8")
+    check_output_path(study.root, sheet)
+    check_output_path(study.root, key)
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        with write_lock(out_dir, "grade export"):
+            for path in (sheet, key):
+                if path.exists() or path.is_symlink():
+                    raise StudyError(
+                        f"{path} already exists; use --out-dir for a new grading round"
+                    )
+            with TemporaryDirectory(prefix=".mblab-grading-", dir=out_dir) as tmp:
+                staged_sheet, staged_key = Path(tmp) / sheet.name, Path(tmp) / key.name
+                atomic_write_bytes(staged_sheet, sheet_bytes)
+                atomic_write_bytes(staged_key, key_bytes)
+                try:
+                    os.link(staged_sheet, sheet)
+                    os.link(staged_key, key)
+                finally:
+                    # A signal may arrive after either link has reached the filesystem.
+                    key_published = key.exists() and key.samefile(staged_key)
+                    if not key_published and sheet.exists() and sheet.samefile(staged_sheet):
+                        sheet.unlink(missing_ok=True)
+    except OSError as exc:
+        raise StudyError(f"Could not export grading files to {out_dir}: {exc}") from None
     return sheet, key, len(candidates)
 
 
@@ -158,8 +190,11 @@ def _material_difference(row: dict[str, str], expected: dict[str, str]) -> str |
             except ValueError:
                 pass
             return column
-        # The sheet was read in universal-newline mode.
-        if actual != value.replace("\r\n", "\n").replace("\r", "\n"):
+        seen = sheet_text(actual)
+        if seen == sheet_text(value):
+            continue
+        # A spreadsheet can convert a protected leading CR to LF before CSV unescaping.
+        if seen != from_cell(sheet_text(to_cell(value))):
             return column
     return None
 

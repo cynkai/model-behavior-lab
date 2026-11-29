@@ -67,6 +67,10 @@
 
 ### Importing observations and grades
 
+- Blind grading export preserves existing sheets and their private keys, including
+  sheets sent to graders or already filled in. Use `--out-dir` for a new round.
+- Entry and blind grading sheets accept responses longer than 131,072 characters.
+  CSV entry imports preserve the original line endings in quoted response cells.
 - Study and benchmark definitions reject duplicate explicit YAML keys with their line
   and column. Stored plans and ledger rows reject repeated JSON keys. Study validation
   identifies unreadable ledger lines, and a correction preserves their original bytes.

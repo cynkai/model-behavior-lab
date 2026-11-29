@@ -136,10 +136,12 @@ mblab dashboard -s my-study
 ```
 
 For manual grading, give the grader only `blind-sheet.csv`. Keep the corresponding
-`blind-key.json` and use it with `mblab grade import`. If you export a second sheet
-while a previous one is being graded, use `mblab grade export --out-dir DIR` to keep
-the pairs in separate directories. On the sheet, fill in only the points, grader ID
-and optional notes. Export again if a response or its rubric changes. Older sheets
+`blind-key.json` and use it with `mblab grade import`. Export stops if either file
+already exists, so a grader can finish an earlier sheet and you can still import it.
+Start another round with `mblab grade export -s my-study --out-dir round-2`.
+Use a destination that supports hard links, then copy the completed sheet to the grader.
+On the sheet, fill in only the points, grader ID and optional notes. Export again if a
+response or its rubric changes. Older sheets
 and keys can still be imported together. Keep track of which exports they came from,
 since older pairs have no shared export ID.
 

@@ -255,6 +255,34 @@ def test_plan_force_is_refused_once_records_exist(planned):
     assert (planned / "plan.json").read_bytes() == before
 
 
+@pytest.mark.parametrize("keep_plan", [True, False])
+@pytest.mark.parametrize(
+    ("name", "evidence"),
+    [
+        ("api-unrecorded.jsonl", b'{"run_id":"B:T1:r1"}\n'),
+        ("api-unrecorded.jsonl", b"interrupted"),
+        ("records.jsonl", b"\xff"),
+        ("grades.jsonl", b"damaged"),
+    ],
+)
+def test_plan_preserves_collection_evidence(planned, keep_plan, name, evidence):
+    plan_path = planned / "plan.json"
+    if not keep_plan:
+        plan_path.unlink()
+    (planned / name).write_bytes(evidence)
+    before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in planned.iterdir()}
+    result = run("plan", "-s", planned, "--force", "--seed", "7")
+    assert result.exit_code == 2 and "original plan.json" in result.output
+    assert {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in planned.iterdir()} == before
+
+
+def test_plan_allows_empty_ledgers(planned):
+    for name in ("api-unrecorded.jsonl", "records.jsonl", "grades.jsonl"):
+        (planned / name).write_bytes(b" \r\n")
+    assert run("plan", "-s", planned, "--force", "--seed", "7").exit_code == 0
+    assert Study.load(planned).require_plan().seed == 7
+
+
 def test_record_never_prefills_per_run_confounders(planned, monkeypatch):
     assert (
         run(

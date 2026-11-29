@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Registered plans during API collection
+
+- API execution checks the confirmed plan and selected runs again under the study lock before
+  starting the batch. Concurrently recorded runs are skipped. Resending a held run applies
+  to the attempt history visible at preview time.
+- Planning protects the original registration as soon as the study contains records, grades,
+  API attempts, or unreadable ledger entries. A lost plan must be restored from backup.
+
 ### Local task packs
 
 - `mblab tasks export -s STUDY > pack.json` exports ordered tasks from the validated

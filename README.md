@@ -342,8 +342,8 @@ Everything is a local file. There is no database and no server-side component.
   so a study that does not use them stays readable by earlier versions. A version that
   meets a newer `schema_version`, or a field or scoring method it does not know, refuses
   that file or line and says to update (or to check the spelling) instead of guessing.
-- **The plan stays once data exists.** After the first record, `mblab plan --force`
-  refuses to replace `plan.json`. Each record keeps the hash of the `experiment.yaml` it
+- **The plan stays once data exists.** Records, grades, and the API attempt log all preserve
+  the registration. If `plan.json` is lost after collection, restore the original from backup. Each record keeps the hash of the `experiment.yaml` it
   was collected under, and reports list what changed since planning.
 - **Spreadsheets.** CSV files written by mblab (entry template, blind grading sheet,
   results export) are UTF-8 with a byte-order mark, so spreadsheet apps read them
@@ -480,7 +480,9 @@ mblab report -s api-study
   skips it so it is not paid for twice. `mblab status`, `mblab next`, and the dashboard
   list held runs and point at the run `run-api` sends next.
   `mblab run-api --resend-unrecorded` sends held runs again (billed again); the report
-  counts the held responses among its limitations. Share `api-unrecorded.jsonl` with the
+  counts the held responses among its limitations. The runner checks the registered plan
+  again before the first request. An additional held attempt since the preview needs
+  a fresh preview and resend. Share `api-unrecorded.jsonl` with the
   study.
 - **UI vs. API.** A study uses one execution method. API results describe API access
   with this account and model id — not the ChatGPT app — and are compared with UI

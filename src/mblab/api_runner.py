@@ -372,6 +372,17 @@ class ApiRunResult:
     stop_reason: str | None = None
 
 
+def _registered_selection(plan: RunPlan, runs: list[PlannedRun]) -> list[PlannedRun]:
+    """Verify the whole selection before the first request and use the locked plan's rows."""
+    selected_ids = {run.run_id for run in runs}
+    registered = sorted(
+        (run for run in plan.runs if run.run_id in selected_ids), key=lambda run: run.sequence
+    )
+    if runs != registered:
+        raise StudyError("The selected runs must match the registered rows in plan order.")
+    return registered
+
+
 def send_runs(
     study: Study,
     runs: list[PlannedRun],
@@ -400,14 +411,20 @@ def send_runs(
         fresh = Study.load(study.root)
         plan = check_api_study(fresh)
         definition = fresh.definition
+        if plan != study.require_plan() or definition != study.definition:
+            raise StudyError(
+                "The study definition or plan changed after preview. Run `mblab run-api` "
+                "again to review the current requests."
+            )
+        selected = _registered_selection(plan, runs)
         recorded = fresh.recorded_run_ids()
-        held: set[str] = (
-            set()
-            if resend_unrecorded
-            else {e["run_id"] for e in read_unrecorded(study.root) if e["run_id"] not in recorded}
-        )
+        held = {
+            run_id
+            for run_id, attempts in fresh.unrecorded_attempts.items()
+            if not resend_unrecorded or attempts != study.unrecorded_attempts.get(run_id)
+        }
         last_start: float | None = None
-        for run in runs:
+        for run in selected:
             if run.run_id in recorded or run.run_id in held:
                 result.skipped.append(run)  # never pay twice for a run that already has a response
                 continue

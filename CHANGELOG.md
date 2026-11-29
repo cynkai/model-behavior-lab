@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Benchmark answer definitions
+
+- Task-ordering benchmarks now require each of the three scored answers exactly once.
+  Definitions with missing or repeated checks, or labels that match another field's
+  answer line, report an error before any results are generated.
+
 ### Dataset plugins
 
 - `mblab tasks plugins` lists installed dataset providers and their versions.

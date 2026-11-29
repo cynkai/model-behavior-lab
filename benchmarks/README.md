@@ -33,7 +33,10 @@ benchmark-001-constraint-reasoning/
 - `task`: the prompt, verbatim, and the answer lines it asks for. Every run stores the
   SHA-256 of the prompt, so the prompt cannot be edited after runs exist. `verifier` names
   the code that computes the ground truth; each answer's `reference_answer` must agree with
-  it, or the benchmark does not load.
+  it, or the benchmark does not load. For `task-ordering-8`, register one field each for
+  `count`, `lexicographic_first`, and `other_valid_order` in the prompt's answer order.
+  Use labels that the reader can distinguish on a response line, including when it
+  ignores letter case and Markdown formatting around a label.
 - `reports`: each report covers the runs of the batches it lists. Its reproduction
   commands select those batches and that report ID. The archived preliminary report sets
   `reproduction_scope: benchmark` to reproduce its original commands for the whole benchmark.

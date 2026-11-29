@@ -65,6 +65,12 @@
   preserve the original scores when the graded record can be identified uniquely. API execution
   stops before sending when a planned run has grades and its response record is missing.
 
+### Multi-study replication summaries
+
+- `mblab replications STUDY STUDY… [--json]` reports each compatible manual UI collection’s
+  counts and task coverage, plus the median and range of each condition’s study-level rates.
+  Repeated roots and identical included observations across studies are rejected.
+
 ### Cross-study manual UI comparison
 
 - `mblab compare LEFT RIGHT [--json]` compares two compatible `manual_ui` studies in different directories for

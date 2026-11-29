@@ -81,15 +81,21 @@ def check_comparable(left: Study, right: Study) -> tuple[ValidationReport, Valid
     """
     left_report = validate_manual_study(left, "Left study")
     right_report = validate_manual_study(right, "Right study")
+    check_matching_protocol(left, right, "Left/Right studies")
+    return left_report, right_report
+
+
+def check_matching_protocol(left: Study, right: Study, label: str) -> None:
+    """Compare protocols after each collection has passed its integrity gate."""
     if left.definition.service != right.definition.service:
-        raise StudyError("Left/Right studies: service must match exactly.")
+        raise StudyError(f"{label}: service must match exactly.")
     if left.is_synthetic() != right.is_synthetic():
-        raise StudyError("Left/Right studies: observed and synthetic data cannot be compared.")
+        raise StudyError(f"{label}: observed and synthetic data cannot be compared.")
 
     left_tasks = {task.id: task for task in left.definition.tasks}
     right_tasks = {task.id: task for task in right.definition.tasks}
     if left_tasks.keys() != right_tasks.keys():
-        raise StudyError("Left/Right studies: task IDs must match.")
+        raise StudyError(f"{label}: task IDs must match.")
     for task_id, task in left_tasks.items():
         other = right_tasks[task_id]
         if (
@@ -97,26 +103,21 @@ def check_comparable(left: Study, right: Study) -> tuple[ValidationReport, Valid
             or task.scoring != other.scoring
             or task.reference_answer != other.reference_answer
         ):
-            raise StudyError(
-                "Left/Right studies: task prompts, scoring, and reference answers must match."
-            )
+            raise StudyError(f"{label}: task prompts, scoring, and reference answers must match.")
 
     left_conditions = {condition.id: condition for condition in left.definition.conditions}
     right_conditions = {condition.id: condition for condition in right.definition.conditions}
     if left_conditions.keys() != right_conditions.keys():
-        raise StudyError("Left/Right studies: condition IDs must match.")
+        raise StudyError(f"{label}: condition IDs must match.")
     for condition_id, condition in left_conditions.items():
         other = right_conditions[condition_id]
         if (
             condition.model_selection != other.model_selection
             or condition.message_override != other.message_override
         ):
-            raise StudyError(
-                "Left/Right studies: condition selections and per-message overrides must match."
-            )
+            raise StudyError(f"{label}: condition selections and per-message overrides must match.")
         for option_id in (condition.model_selection, condition.message_override):
             if option_id is not None and (
                 left.definition.option(option_id).label != right.definition.option(option_id).label
             ):
-                raise StudyError("Left/Right studies: selected option labels must match exactly.")
-    return left_report, right_report
+                raise StudyError(f"{label}: selected option labels must match exactly.")

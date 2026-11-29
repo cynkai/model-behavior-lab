@@ -150,6 +150,7 @@ mblab report -s my-study
 | `mblab grade export` / `mblab grade import SHEET` | 조건 정보를 뺀 블라인드 채점지 생성과 점수 가져오기 |
 | `mblab grade agreement -s STUDY` | 과제별 수동 채점 현황, 점수 일치도, 통과 여부 일치도 |
 | `mblab analyze [--json FILE]` | 응답 채점 후 조건별 요약(불확실성 포함) |
+| `mblab replications STUDY STUDY… [--json]` | 여러 수동 UI 실험의 조건별 분모와 실험별 비율의 중앙값·최솟값·최댓값 조회 |
 | `mblab compare LEFT RIGHT [--json]` | 호환되는 수동 UI 실험 두 개를 읽기 전용으로 비교. `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
 | `mblab api-trend -s STUDY [--json]` | 저장된 API 응답에서 모델 ID별 결과, 과제 커버리지, 관측 기간 조회 |
 | `mblab trend -s STUDY [--json]` | 수동 UI 실험 하나의 관측을 클라이언트 버전과 조건별로 기술통계 요약. 읽기 전용이며 `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
@@ -230,6 +231,21 @@ mblab compare ios-study android-study --json
 명령은 읽기 전용이며 기록과 비율은 실험별로 유지합니다. 수집 기간, 클라이언트 버전,
 계정, 사용량 제한도 비율에 영향을 줄 수 있어 차이를 플랫폼만의 효과로 해석할 수 없습니다.
 자세한 규칙은 [비교 방법론](methodology.md#cross-study-manual-ui-comparison)(영문)에 있습니다.
+
+### 여러 실험의 결과 요약
+
+```bash
+mblab replications ios-study android-study web-study --json
+```
+
+`compare`와 같은 프로토콜 검사를 통과하는 수동 UI 실험 두 개 이상을 지정하세요.
+각 조건에 대해 실험별 정답률과 과제 성공률, 각 비율을 계산할 수 있었던 실험 수,
+중앙값과 범위를 표시합니다. 예를 들어 두 실험에서 1개 중 1개, 9개 중 0개를 맞혔다면
+실험별 정답률의 중앙값은 50%입니다. 분모가 0인 실험은 해당 지표에서 제외합니다.
+
+같은 디렉터리를 두 번 지정하거나 서로 다른 실험에 정확히 동일한 포함 기록이 있으면
+계산을 중단합니다. 실험들이 독립적으로 수집됐는지는 수집 이력으로 확인하세요.
+JSON에는 실험별 경고, 관측 시각, 클라이언트 버전, 과제별 채점 건수도 있습니다.
 
 ### 한 실험의 클라이언트 버전별 추이
 
@@ -602,6 +618,7 @@ Streamlit 사용 통계 전송은 끈 상태로 시작합니다. 화면 구성:
 - [x] 수동 채점의 평가자 간 일치도 — `mblab grade agreement`
 - [x] 사용자 요금표를 적용한 추론 수준별 비용 비교(API) — `mblab cost`
 - [x] iOS·Android·웹의 수동 UI 실험 간 비교 — `mblab compare`
+- [x] 여러 수동 UI 실험의 조건별 비율 분포 — `mblab replications`
 - [x] 수동 UI 실험 하나의 클라이언트 버전별 기술통계 추이 — `mblab trend`
 - [x] 두 템플릿에서 쓰는 로컬 JSON 문제 묶음 — `mblab tasks export`, `mblab init --task-pack`
 - [x] API가 반환한 모델 ID별 기술통계 — `mblab api-trend`
@@ -610,7 +627,7 @@ Streamlit 사용 통계 전송은 끈 상태로 시작합니다. 화면 구성:
 추가할 수 있습니다.
 
 - [ ] Anthropic, Google API 실행기
-- [ ] 여러 사람의 재현 결과 모으기, GitHub Pages로 보고서 공개
+- [ ] 독립적 수집 이력 검증과 GitHub Pages 보고서 공개
 - [ ] 통계적 변화점 탐지
 - [ ] 실행 코드를 사용하는 벤치마크 데이터셋 플러그인
 

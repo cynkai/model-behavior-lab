@@ -168,6 +168,7 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 | `mblab grade export` / `mblab grade import SHEET` | Blind grading sheet without condition information, and importing the points |
 | `mblab grade agreement -s STUDY` | Per-task manual grading coverage, exact point agreement, and pass/fail agreement |
 | `mblab analyze [--json FILE]` | Score responses and summarise per condition, with uncertainty |
+| `mblab replications STUDY STUDY… [--json]` | Show each manual UI study’s condition counts and the median and range of the observed study rates |
 | `mblab compare LEFT RIGHT [--json]` | Read-only comparison of two compatible manual UI studies. `--json` prints structured JSON to stdout |
 | `mblab api-trend -s STUDY [--json]` | Inspect outcomes, task coverage and collection windows by the model ID returned in recorded API responses |
 | `mblab trend -s STUDY [--json]` | Read-only descriptive summaries by observed client version and condition within one manual UI study. `--json` prints structured JSON to stdout |
@@ -253,6 +254,25 @@ collection is incomplete. The command is read-only. Records and rates remain sep
 for each study. Collection period, client version, account, and usage limits can affect
 the rates and prevent attributing a difference to the platform alone. See the
 [comparison methodology](docs/methodology.md#cross-study-manual-ui-comparison).
+
+### Summarizing several collections
+
+```bash
+mblab replications ios-study android-study web-study
+mblab replications ios-study android-study web-study --json
+```
+
+Use two or more separately collected `manual_ui` studies that meet the `compare` protocol
+checks. Each condition shows the individual study counts and the median, minimum, and
+maximum study rate. A study contributes one value when its denominator is positive.
+For example, if two studies score 1/1 and 0/9, their median accuracy is 50%. The
+individual denominators remain visible. A study with zero scored runs contributes no
+accuracy value, even if it has refusals that count toward task success.
+
+A repeated directory or an exact copy of an included record across inputs stops the
+summary. Check the collection history yourself to establish independence. JSON retains
+study-level warnings, dates, client versions, and per-task scored coverage. The command
+reads local files and writes its output to the terminal. [Methodology](docs/methodology.md#multi-study-replication-summaries)
 
 ### Client-version trends within a study
 
@@ -667,6 +687,7 @@ The *Result submission* issue templates list what to include.
 - [x] Inter-rater agreement for manual grading — `mblab grade agreement`
 - [x] Cost per reasoning-effort level (API) with a supplied rate card — `mblab cost`
 - [x] Cross-study manual UI comparison across iOS, Android, and web — `mblab compare`
+- [x] Descriptive multi-study summaries with one rate per contributing study — `mblab replications`
 - [x] Descriptive client-version trends within a manual UI study — `mblab trend`
 - [x] Local JSON task packs for both templates — `mblab tasks export`, `mblab init --task-pack`
 - [x] Descriptive summaries by API-reported model ID — `mblab api-trend`
@@ -675,7 +696,7 @@ Not implemented yet; the data model separates execution methods so these can be 
 without changing UI experiments:
 
 - [ ] Anthropic and Google API runners
-- [ ] Aggregating independent replications; publishing reports on GitHub Pages
+- [ ] Verifying independent collection provenance and publishing reports on GitHub Pages
 - [ ] Statistical change-point detection
 - [ ] Executable benchmark-dataset plugins
 

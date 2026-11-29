@@ -56,7 +56,7 @@ class StudyComparison(TypedDict):
     conditions: list[ConditionComparison]
 
 
-def _summarize(
+def summarize_study(
     study: Study, validation: ValidationReport
 ) -> tuple[StudySummary, dict[str, Counts]]:
     """Reuse analysis denominators without running comparisons or bootstraps."""
@@ -117,8 +117,8 @@ def compare_studies(left: Study, right: Study) -> StudyComparison:
     excluded records and pending manual grades are absent from both denominators.
     """
     left_validation, right_validation = check_comparable(left, right)
-    left_summary, left_counts = _summarize(left, left_validation)
-    right_summary, right_counts = _summarize(right, right_validation)
+    left_summary, left_counts = summarize_study(left, left_validation)
+    right_summary, right_counts = summarize_study(right, right_validation)
     definition = left.definition
     conditions: list[ConditionComparison] = [
         {

@@ -21,6 +21,11 @@
 
 ### Accuracy over time
 
+- Study reports, the dashboard, and analysis JSON order the collection period by
+  the actual send times when recorded UTC offsets differ.
+- Trend and comparison commands report a date error if an observation's offset
+  would place it outside the supported UTC calendar.
+
 - `mblab change-point` scans saved responses in one registered condition for a change
   in accuracy. It reports before/after counts and calibrates the scan by permuting
   outcomes within tasks. Both manual UI and official API studies are supported.

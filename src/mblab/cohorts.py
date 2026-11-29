@@ -5,14 +5,13 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC
 from itertools import combinations
 from typing import TypedDict
 
 from pandas import DataFrame
 
 from mblab.analysis import AnalysisSettings, build_results, summarize_conditions
-from mblab.comparison_protocol import validate_registered_study
+from mblab.comparison_protocol import utc_send_time, validate_registered_study
 from mblab.schema import ExecutionMethod, ExperimentDefinition, RunRecord
 from mblab.study import Study
 
@@ -105,7 +104,7 @@ def collect_cohorts(
 
     windows = {}
     for label, records in groups.items():
-        times = [r.timestamp.astimezone(UTC) for r in records]
+        times = [utc_send_time(r.timestamp) for r in records]
         windows[label] = (min(times), max(times))
     known = sorted(
         (label for label in groups if label is not None),

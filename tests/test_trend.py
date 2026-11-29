@@ -16,6 +16,16 @@ from mblab.validate import validate_study
 from .conftest import FIXED_NOW, make_record
 
 
+def test_trend_rejects_send_time_before_the_utc_calendar(
+    tmp_path: Path, definition: ExperimentDefinition, plan: RunPlan
+) -> None:
+    record = make_record(definition, plan, "A:T1:r1", timestamp="0001-01-01T00:05:00+01:00")
+    study = Study(tmp_path, definition, plan, [record], [])
+
+    with pytest.raises(StudyError, match="UTC date range"):
+        summarize_trend(study)
+
+
 def test_separates_scoring_and_success_when_runs_are_missing_or_failed(
     tmp_path: Path, definition: ExperimentDefinition, plan: RunPlan
 ) -> None:

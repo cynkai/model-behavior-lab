@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import asdict, dataclass, field
+from datetime import datetime
 from typing import Any, Literal
 
 import pandas as pd
@@ -1264,7 +1265,8 @@ def describe_environment(study: Study, results: pd.DataFrame) -> dict[str, Any]:
     if results.empty:
         return env
     env["client_versions"] = dict(Counter(results["client_version"]))
-    stamps = sorted(results["timestamp"])
+    # Keep the recorded offset and use its spelling to break ties at the same instant.
+    stamps = sorted(results["timestamp"], key=lambda stamp: (datetime.fromisoformat(stamp), stamp))
     env["first_run"], env["last_run"] = stamps[0], stamps[-1]
     for conf in definition.confounders:
         col = f"conf_{conf.id}"

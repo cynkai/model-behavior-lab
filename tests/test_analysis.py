@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 import yaml
@@ -10,7 +11,7 @@ import yaml
 from mblab.analysis import VERDICT_TEXT, AnalysisSettings, analyze, classify_label
 from mblab.plan import generate_plan
 from mblab.report import render_report
-from mblab.schema import ExperimentDefinition
+from mblab.schema import ExperimentDefinition, RunPlan
 from mblab.study import Study, dump_json, save_plan, template_text
 
 from .conftest import FIXED_NOW, make_record, write_records
@@ -90,6 +91,7 @@ def test_small_samples_are_not_compared(study_dir, definition, plan):
 
 def test_no_records_produces_no_numbers(study_dir):
     a = analyze(Study.load(study_dir))
+    assert a.environment["first_run"] is None and a.environment["last_run"] is None
     assert not a.has_data and not a.has_scored_data
     assert a.conditions["accuracy"].isna().all()
     assert a.comparisons.empty
@@ -97,6 +99,30 @@ def test_no_records_produces_no_numbers(study_dir):
     assert all(m.verdict == "insufficient_data" for o in a.overrides for m in o.metrics)
     assert not [c for c in a.claims if c.category == "observation"]
     assert any("72 of 72 planned runs have no record" in lim.text for lim in a.limitations)
+
+
+@pytest.mark.parametrize(
+    ("first", "last"),
+    [
+        ("2026-01-01T09:30:00+09:00", "2026-01-01T00:30:00-10:00"),
+        ("2026-01-01T00:30:00+00:00", "2026-01-01T09:30:00+09:00"),  # same instant
+        ("0001-01-01T00:05:00+01:00", "0001-01-01T00:04:00+00:00"),
+    ],
+)
+def test_environment_orders_recorded_offsets_by_instant(
+    study_dir: Path, definition: ExperimentDefinition, plan: RunPlan, first: str, last: str
+) -> None:
+    write_records(
+        study_dir,
+        [
+            make_record(definition, plan, plan.runs[0].run_id, timestamp=last),
+            make_record(definition, plan, plan.runs[1].run_id, timestamp=first),
+        ],
+    )
+
+    env = analyze(Study.load(study_dir)).environment
+
+    assert (env["first_run"], env["last_run"]) == (first, last)
 
 
 def test_outcome_accounting(study_dir, definition, plan):

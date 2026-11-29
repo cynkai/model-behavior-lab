@@ -2,10 +2,23 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from mblab.plan import generate_plan
 from mblab.schema import ExecutionMethod
 from mblab.study import Study, StudyError
 from mblab.validate import ValidationReport, validate_study
+
+
+def utc_send_time(timestamp: datetime) -> datetime:
+    """Convert a recorded, offset-aware send time for summaries that report UTC."""
+    try:
+        return timestamp.astimezone(UTC)
+    except OverflowError:
+        raise StudyError(
+            "A send time falls outside the supported UTC date range (years 1 to 9999). "
+            "Check the recorded date and offset."
+        ) from None
 
 
 def validate_registered_study(

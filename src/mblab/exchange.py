@@ -33,6 +33,7 @@ from mblab.study import (
     Study,
     StudyError,
     append_jsonl,
+    atomic_output_path,
     format_validation_error,
     load_definition,
     load_jsonl_lines,
@@ -90,11 +91,13 @@ def write_template_csv(study: Study, path: Path) -> int:
     _refuse_manual_entry(study)
     plan = study.require_plan()
     columns = template_columns(study)
-    path.parent.mkdir(parents=True, exist_ok=True)
     # UTF-8 with a byte-order mark: spreadsheet apps (Excel in particular) then read
     # non-ASCII text such as "—" correctly instead of garbling it. Cells go through
     # to_cell, so a prompt that starts with "=" is shown as text, not run as a formula.
-    with path.open("w", encoding="utf-8-sig", newline="") as handle:
+    with (
+        atomic_output_path(study.root, path) as staged,
+        staged.open("w", encoding="utf-8-sig", newline="") as handle,
+    ):
         writer = csv.DictWriter(handle, fieldnames=columns)
         writer.writeheader()
         for run in sorted(plan.runs, key=lambda r: r.sequence):

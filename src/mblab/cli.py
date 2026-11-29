@@ -81,8 +81,10 @@ from mblab.study import (
     Study,
     StudyError,
     append_jsonl,
+    atomic_output_path,
     atomic_write_text,
     available_templates,
+    check_output_path,
     dump_json,
     format_validation_error,
     load_definition,
@@ -90,6 +92,7 @@ from mblab.study import (
     save_plan,
     template_text,
     write_lock,
+    write_output_bytes,
 )
 from mblab.task_pack import TaskPack, definition_with_pack, load_task_pack
 from mblab.trend import summarize_trend
@@ -1184,8 +1187,7 @@ def analyze_cmd(
     )
     _print_validation_summary(a.validation)
     if json_out:
-        json_out.parent.mkdir(parents=True, exist_ok=True)
-        json_out.write_text(dump_json(a.to_dict()), encoding="utf-8")
+        write_output_bytes(s.root, json_out, dump_json(a.to_dict()).encode("utf-8"))
         console.print(f"Wrote {json_out}")
     if not a.has_data:
         console.print("No observations recorded yet — there is nothing to analyse.")
@@ -1545,7 +1547,6 @@ def export(
     s = Study.load(study)
     a = analyze(s)
     target = out or study / "exports" / f"results.{fmt}"
-    target.parent.mkdir(parents=True, exist_ok=True)
     frame = a.results.copy()
     frame.insert(0, "synthetic_data", a.synthetic)
     if fmt == "csv":
@@ -1556,10 +1557,11 @@ def export(
             if frame[c].dtype == object or pd.api.types.is_string_dtype(frame[c].dtype)
         ]
         frame[text_columns] = frame[text_columns].map(to_cell)
-        frame.to_csv(target, index=False, encoding="utf-8-sig")  # BOM: spreadsheets read UTF-8
+        with atomic_output_path(s.root, target) as staged:
+            frame.to_csv(staged, index=False, encoding="utf-8-sig")
     else:
         rows = frame.astype(object).where(frame.notna(), None).to_dict("records")
-        target.write_text(dump_json(rows), encoding="utf-8")
+        write_output_bytes(s.root, target, dump_json(rows).encode("utf-8"))
     console.print(f"Wrote {target} ({len(frame)} rows).")
     if a.synthetic:
         console.print(f"[bold red]{DEMO_BANNER}[/]")
@@ -1752,6 +1754,7 @@ def report(
         _check_report(check, text)
         return
     target = out or study / "reports" / "report.md"
+    check_output_path(s.root, target)
     if target.exists() and not force:
         comparison = compare_reports(target.read_text(encoding="utf-8", errors="replace"), text)
         if not comparison.same:

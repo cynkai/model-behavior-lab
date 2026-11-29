@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import csv
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
@@ -190,8 +191,20 @@ class ImportResult:
     errors: list[str] = field(default_factory=list)
 
 
+@dataclass(frozen=True, slots=True)
+class _CSVContext:
+    study: Study
+    default_tz: tzinfo | None
+    planned: dict[str, PlannedRun]
+
+
 def row_to_record(row: dict[str, str], study: Study, default_tz: tzinfo | None) -> RunRecord | None:
     """Convert one CSV row to a validated record. Returns None for an unfilled row."""
+    return _row_to_record(row, _CSVContext(study, default_tz, study.require_plan().by_run_id()))
+
+
+def _row_to_record(row: dict[str, str], context: _CSVContext) -> RunRecord | None:
+    study, default_tz = context.study, context.default_tz
     plan = study.require_plan()
     run_id = (row.get("run_id") or "").strip()
     if not run_id:
@@ -203,7 +216,7 @@ def row_to_record(row: dict[str, str], study: Study, default_tz: tzinfo | None) 
     )
     if not filled:
         return None
-    run = plan.by_run_id().get(run_id)
+    run = context.planned.get(run_id)
     if run is None:
         raise ValueError(f"run_id {run_id!r} is not in the plan")
 
@@ -284,11 +297,14 @@ def import_file(study: Study, path: Path, default_tz: tzinfo | None = None) -> I
     suffix = path.suffix.lower()
     if suffix == ".csv":
         _refuse_manual_entry(study)
+        context: _CSVContext | None = None
         for number, row in enumerate(
             read_csv_rows(path, required=("run_id", "timestamp")), start=2
         ):
             try:
-                record = row_to_record(row, study, default_tz)
+                if context is None:
+                    context = _CSVContext(study, default_tz, study.require_plan().by_run_id())
+                record = _row_to_record(row, context)
             except ValidationError as exc:
                 result.errors.append(f"row {number}: {format_validation_error(exc)}")
                 continue
@@ -414,8 +430,8 @@ def merge_records(
     matching grading material. A conflict prevents the entire batch from being saved.
     The definition and registration must still match the caller's entry snapshot.
     """
-    batch_ids = [r.run_id for r in incoming]
-    dup_in_batch = sorted({rid for rid in batch_ids if batch_ids.count(rid) > 1})
+    batch_counts = Counter(r.run_id for r in incoming)
+    dup_in_batch = sorted(rid for rid, count in batch_counts.items() if count > 1)
     if dup_in_batch:
         raise StudyError(f"the file contains several records for: {', '.join(dup_in_batch)}")
 
@@ -439,9 +455,11 @@ def merge_records(
                 run_id = line.item.run_id
                 originals[run_id] = None if run_id in originals else line.item
         replacements: dict[str, RunRecord] = {}
+        added: list[RunRecord] = []
         for rec in incoming:
             if rec.run_id not in originals:
                 result.added.append(rec.run_id)
+                added.append(rec)
             elif replace:
                 replacements[rec.run_id] = rec
                 result.replaced.append(rec.run_id)
@@ -453,7 +471,6 @@ def merge_records(
         if dry_run:
             return result
 
-        added = [rec for rec in incoming if rec.run_id in set(result.added)]
         if replacements:
             out: list[bytes] = []
             done: set[str] = set()

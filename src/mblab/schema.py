@@ -97,7 +97,8 @@ DEFAULT_NORMALIZE: list[str] = [
 
 
 class StrictModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # Pydantic 2.6 otherwise warns on the registered field name model_selection.
+    model_config = ConfigDict(extra="forbid", protected_namespaces=("model_validate", "model_dump"))
 
 
 class VersionedModel(StrictModel):

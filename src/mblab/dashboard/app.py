@@ -227,6 +227,15 @@ def page_record(study: Study, a: Analysis) -> None:
     if a.plan is None:
         st.warning("No plan yet. Run `mblab plan -s <study>` first.")
         return
+    try:
+        plan = study.require_collection_plan()
+    except StudyError as exc:
+        st.error(md_text(exc))
+        st.info(
+            "Run `mblab validate -s <study>` to review the registration problems. "
+            "Restore a valid plan and study definition, then reload this page before recording."
+        )
+        return
     recorded = {r.run_id: r for r in study.records}
     held = api_runner.held_runs(study)  # the runs `mblab run-api` skips
     table = pd.DataFrame(
@@ -248,7 +257,7 @@ def page_record(study: Study, a: Analysis) -> None:
                     else "pending"
                 ),
             }
-            for run in sorted(a.plan.runs, key=lambda r: r.sequence)
+            for run in sorted(plan.runs, key=lambda r: r.sequence)
         ]
     )
     if held.log_errors:
@@ -280,7 +289,7 @@ def page_record(study: Study, a: Analysis) -> None:
         key="run-select",
         help="Defaults to the next pending run in the randomized order.",
     )
-    run = a.plan.by_run_id()[run_id]
+    run = plan.by_run_id()[run_id]
     task = d.task(run.task_id)
     st.markdown(
         f"**#{run.sequence} · {md_text(run.run_id)}** — task {md_text(task.id)}: "
@@ -305,7 +314,7 @@ def page_record(study: Study, a: Analysis) -> None:
 
     st.subheader("Plan")
     st.caption(
-        f"Seed {a.plan.seed}, strategy `{a.plan.strategy}`, generated {a.plan.generated_at:%Y-%m-%d}."
+        f"Seed {plan.seed}, strategy `{plan.strategy}`, generated {plan.generated_at:%Y-%m-%d}."
     )
     _table(table)
 

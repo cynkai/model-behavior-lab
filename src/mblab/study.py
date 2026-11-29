@@ -42,6 +42,7 @@ from mblab import __version__
 from mblab.definition_yaml import parse_yaml_mapping, read_yaml_text
 from mblab.errors import StudyError
 from mblab.import_json import parse_import_json
+from mblab.plan import plan_integrity_errors, undefined_plan_runs
 from mblab.schema import ExperimentDefinition, ManualGrade, RunPlan, RunRecord
 
 DEFINITION_FILE = "experiment.yaml"
@@ -504,6 +505,21 @@ class Study:
         if self.plan is None:
             raise StudyError(f"{self.plan_path} not found — run `mblab plan` first")
         return self.plan
+
+    def require_collection_plan(self) -> RunPlan:
+        """Return a usable registration before preparing or saving observations."""
+        plan = self.require_plan()
+        problems = plan_integrity_errors(plan)
+        if problems:
+            raise StudyError(
+                "Invalid registration: " + " ".join(problems) + " See `mblab validate`."
+            )
+        if undefined_plan_runs(plan, self.definition):
+            raise StudyError(
+                "Registered conditions or tasks are missing from experiment.yaml. "
+                "See `mblab validate` for the affected runs."
+            )
+        return plan
 
     def recorded_run_ids(self) -> set[str]:
         return {r.run_id for r in self.records}

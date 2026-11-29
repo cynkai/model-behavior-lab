@@ -73,6 +73,17 @@ def plan_integrity_errors(plan: RunPlan) -> list[str]:
     return errors
 
 
+def undefined_plan_runs(plan: RunPlan, definition: ExperimentDefinition) -> list[str]:
+    """Run IDs whose condition or task no longer exists in the working definition."""
+    conditions = {condition.id for condition in definition.conditions}
+    tasks = {task.id for task in definition.tasks}
+    return [
+        run.run_id
+        for run in plan.runs
+        if run.condition_id not in conditions or run.task_id not in tasks
+    ]
+
+
 def make_run_id(condition_id: str, task_id: str, repetition: int) -> str:
     # ':' cannot appear in identifiers, so run ids are unambiguous.
     return f"{condition_id}:{task_id}:r{repetition}"

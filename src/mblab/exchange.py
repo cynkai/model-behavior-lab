@@ -88,7 +88,7 @@ def _refuse_manual_entry(study: Study) -> None:
 
 def write_template_csv(study: Study, path: Path) -> int:
     _refuse_manual_entry(study)
-    plan = study.require_plan()
+    plan = study.require_collection_plan()
     columns = template_columns(study)
     # UTF-8 with a byte-order mark: spreadsheet apps (Excel in particular) then read
     # non-ASCII text such as "—" correctly instead of garbling it. Cells go through
@@ -429,6 +429,7 @@ def merge_records(
                 "The study definition or plan changed while these records were being prepared; "
                 "nothing was saved. Review the current study and retry the entry or import."
             )
+        study.require_collection_plan()
         lines = load_model_lines(path, RunRecord)
         result = MergeResult(unreadable_kept=[line.number for line in lines if line.error])
         originals: dict[str, RunRecord | None] = {}

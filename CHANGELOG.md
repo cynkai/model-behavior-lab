@@ -24,6 +24,13 @@
   `--force`. Planning reads the definition under the study lock and freezes the imported
   tasks in the definition hash and snapshot.
 
+### API-reported model summaries
+
+- `mblab api-trend -s STUDY [--json]` groups outcomes by the model ID returned in each
+  included API response. It reports separate denominators by condition, task coverage,
+  observation windows, SDK versions, service tiers and reasoning-effort echo counts.
+  It uses local records and requires no provider credentials.
+
 ### Client-version trends
 
 - `mblab trend -s STUDY [--json]` summarizes one non-pilot `manual_ui` study by

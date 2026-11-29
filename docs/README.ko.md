@@ -151,6 +151,7 @@ mblab report -s my-study
 | `mblab grade agreement -s STUDY` | 과제별 수동 채점 현황, 점수 일치도, 통과 여부 일치도 |
 | `mblab analyze [--json FILE]` | 응답 채점 후 조건별 요약(불확실성 포함) |
 | `mblab compare LEFT RIGHT [--json]` | 호환되는 수동 UI 실험 두 개를 읽기 전용으로 비교. `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
+| `mblab api-trend -s STUDY [--json]` | 저장된 API 응답에서 모델 ID별 결과, 과제 커버리지, 관측 기간 조회 |
 | `mblab trend -s STUDY [--json]` | 수동 UI 실험 하나의 관측을 클라이언트 버전과 조건별로 기술통계 요약. 읽기 전용이며 `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
 | `mblab export [--format csv\|json]` | 기록된 실행마다 한 행, 점수 포함 |
 | `mblab report` | Markdown 보고서(`reports/report.md`). 내용이 다른 기존 보고서는 `--force` 없이 덮어쓰지 않고, `--check FILE`은 파일을 쓰지 않고 기존 보고서와 새로 만든 보고서를 비교 |
@@ -435,6 +436,20 @@ mblab report -s api-study
 - **UI와 API.** 한 실험은 한 실행 방식만 씁니다. API 결과는 이 계정과 모델 id로 API를 쓴
   결과이지 ChatGPT 앱에 대한 결과가 아니며, UI 실험과 나란히 비교할 뿐 합치지 않습니다.
 
+### API가 반환한 모델 ID별 결과
+
+```bash
+mblab api-trend -s api-study
+mblab api-trend -s api-study --json
+```
+
+등록된 API 실험 하나에서 모델 ID별 관측 기간(UTC), SDK 버전, 서비스 티어를 확인할 수
+있습니다. 각 조건의 정답률과 과제 성공률을 요청한 추론 강도와 함께 표시합니다. 모델 ID가
+비어 있는 응답은 별도로 묶고, 알려진 모델 ID들의 관측 기간이 겹치면 표시합니다. JSON에는
+과제별 채점 건수와 추론 강도 회신이 누락되거나 요청과 달랐던 건수도 담깁니다. 저장된
+기록만 읽으므로 API 호출이나 비용이 발생하지 않습니다. 같은 ID에서도 제공자의 구현이
+바뀔 수 있고 과제나 수집 기간도 결과에 영향을 줄 수 있습니다.
+
 ### 토큰 비용 추정
 
 `mblab cost -s api-study --rates rates.json`은 공식 API 실험과 로컬 요금표를 읽고,
@@ -581,16 +596,14 @@ Streamlit 사용 통계 전송은 끈 상태로 시작합니다. 화면 구성:
 - [x] iOS·Android·웹의 수동 UI 실험 간 비교 — `mblab compare`
 - [x] 수동 UI 실험 하나의 클라이언트 버전별 기술통계 추이 — `mblab trend`
 - [x] 두 템플릿에서 쓰는 로컬 JSON 문제 묶음 — `mblab tasks export`, `mblab init --task-pack`
-
-버전 모니터링은 부분 구현되었습니다. 클라이언트 버전별 요약을 사용할 수 있으며,
-API·모델 버전 모니터링과 통계적 변화점 탐지는 향후 과제로 남아 있습니다.
+- [x] API가 반환한 모델 ID별 기술통계 — `mblab api-trend`
 
 아직 구현되지 않았습니다. 데이터 모델이 실행 방식을 구분하고 있어 UI 실험을 바꾸지 않고
 추가할 수 있습니다.
 
 - [ ] Anthropic, Google API 실행기
 - [ ] 여러 사람의 재현 결과 모으기, GitHub Pages로 보고서 공개
-- [ ] API·모델 버전 모니터링과 통계적 변화점 탐지
+- [ ] 통계적 변화점 탐지
 - [ ] 실행 코드를 사용하는 벤치마크 데이터셋 플러그인
 
 ## 라이선스

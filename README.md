@@ -169,6 +169,7 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 | `mblab grade agreement -s STUDY` | Per-task manual grading coverage, exact point agreement, and pass/fail agreement |
 | `mblab analyze [--json FILE]` | Score responses and summarise per condition, with uncertainty |
 | `mblab compare LEFT RIGHT [--json]` | Read-only comparison of two compatible manual UI studies. `--json` prints structured JSON to stdout |
+| `mblab api-trend -s STUDY [--json]` | Inspect outcomes, task coverage and collection windows by the model ID returned in recorded API responses |
 | `mblab trend -s STUDY [--json]` | Read-only descriptive summaries by observed client version and condition within one manual UI study. `--json` prints structured JSON to stdout |
 | `mblab export [--format csv\|json]` | One row per recorded run, with its score |
 | `mblab report` | Markdown report (`reports/report.md`); never replaces a report with different content unless `--force`, and `--check FILE` compares an existing report with a fresh one instead of writing |
@@ -487,6 +488,20 @@ mblab report -s api-study
   with this account and model id — not the ChatGPT app — and are compared with UI
   studies side by side, never pooled.
 
+### Outcomes by API-reported model ID
+
+```bash
+mblab api-trend -s api-study
+mblab api-trend -s api-study --json
+```
+
+Inspect which model IDs the provider returned for one registered `official_api` study.
+The command works offline. Each group shows its collection window in UTC, SDK versions,
+service tiers, and accuracy and task success by requested reasoning effort. Missing model IDs
+have their own group. JSON includes per-task coverage and counts of missing or mismatched
+reasoning-effort echoes. Overlapping collection windows can help explain why reading these
+groups as successive releases would be misleading. [Methodology](docs/methodology.md#api-reported-model-ids)
+
 ### Token cost estimates
 
 `mblab cost -s api-study --rates rates.json` reads an official-API study and a local
@@ -646,16 +661,14 @@ The *Result submission* issue templates list what to include.
 - [x] Cross-study manual UI comparison across iOS, Android, and web — `mblab compare`
 - [x] Descriptive client-version trends within a manual UI study — `mblab trend`
 - [x] Local JSON task packs for both templates — `mblab tasks export`, `mblab init --task-pack`
-
-Version monitoring is partially implemented. Client-version summaries are available.
-API/model version monitoring and statistical change-point detection remain future work.
+- [x] Descriptive summaries by API-reported model ID — `mblab api-trend`
 
 Not implemented yet; the data model separates execution methods so these can be added
 without changing UI experiments:
 
 - [ ] Anthropic and Google API runners
 - [ ] Aggregating independent replications; publishing reports on GitHub Pages
-- [ ] API/model version monitoring and statistical change-point detection
+- [ ] Statistical change-point detection
 - [ ] Executable benchmark-dataset plugins
 
 ## License

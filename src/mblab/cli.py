@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from collections import Counter
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -660,16 +661,30 @@ def record(
     if not yes and not typer.confirm("Save this record?", default=True):
         console.print("Not saved.")
         raise typer.Exit(1)
-    merged = merge_records(s, [rec], replace=replace, dry_run=False)
-    if merged.conflicts:
-        unsaved = s.root / "exports" / f"unsaved-{rec.run_id.replace(':', '_')}.jsonl"
-        unsaved.parent.mkdir(parents=True, exist_ok=True)
-        unsaved.write_text(rec.model_dump_json() + "\n", encoding="utf-8")
+    try:
+        merged = merge_records(s, [rec], replace=replace, dry_run=False)
+        if merged.conflicts:
+            raise StudyError(
+                f"run {rec.run_id} was recorded by another command while you were typing, so "
+                "nothing was saved."
+            )
+    except StudyError as exc:
+        exports = s.root / "exports"
+        exports.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=exports,
+            prefix="unsaved-",
+            suffix=".jsonl",
+            delete=False,
+        ) as handle:
+            handle.write(rec.model_dump_json() + "\n")
+            unsaved = Path(handle.name)
         raise StudyError(
-            f"run {rec.run_id} was recorded by another command while you were typing, so "
-            f"nothing was saved. Your entry is in {unsaved}; to keep it instead, run "
-            f"`mblab import {unsaved} -s {study} --replace`"
-        )
+            f"{exc} Your entry is in {unsaved}. Review it against the current study before "
+            f"retrying `mblab import {unsaved} -s {study}` (with --replace if needed)."
+        ) from exc
     console.print(f"[green]Saved to {s.records_path}.[/]")
     _warn_unreadable(s)
     nxt = next_pending(plan_, s.recorded_run_ids() | {rec.run_id})

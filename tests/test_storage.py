@@ -202,5 +202,5 @@ def test_cli_record_does_not_overwrite_a_run_saved_meanwhile(
     assert "recorded by another command while you were typing" in result.output
     (kept,) = Study.load(study_dir).records
     assert kept.notes == "other writer"
-    unsaved = study_dir / "exports" / "unsaved-B_T1_r1.jsonl"
+    (unsaved,) = (study_dir / "exports").glob("unsaved-*.jsonl")
     assert json.loads(unsaved.read_text())["response_text"] == "ANSWER: 265"

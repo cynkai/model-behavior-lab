@@ -23,6 +23,7 @@ from __future__ import annotations
 import os
 import sys
 from datetime import datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 
 import pandas as pd
@@ -308,20 +309,36 @@ def page_record(study: Study, a: Analysis) -> None:
 def _record_form(study: Study, a: Analysis, run_id: str, exists: bool) -> None:
     d = a.definition
     run = a.plan.by_run_id()[run_id]
+    context = (str(study.root.resolve()), run_id)
+    version = sha256(repr((context, d.sha256(), a.plan.model_dump_json())).encode()).hexdigest()
+    form_key = f"record-{version}"
+    previous = st.session_state.get("mblab_record_form")
+    if previous and previous[0] == context and previous[1] != form_key:
+        st.warning(
+            "The study definition or plan changed since this form was displayed. "
+            "Nothing was saved. Review the new prompt and fill in the new form."
+        )
+        draft = st.session_state.get(f"{previous[1]}-response", "")
+        if draft:
+            st.caption("Your previous response is below for recovery.")
+            st.code(draft, language=None, wrap_lines=True)
+    st.session_state["mblab_record_form"] = (context, form_key)
     prev = max(study.records, key=lambda r: r.recorded_at or r.timestamp, default=None)
     if exists:
         st.warning('This run already has a record. Tick "Replace" in the form to overwrite it.')
     flash = st.session_state.pop("mblab_flash", None)
     if flash:
         st.success(md_text(flash))
-    with st.form(f"record-{run_id}", clear_on_submit=False):
+    with st.form(form_key, clear_on_submit=False):
         st.markdown("**Record what the client showed**")
         c1, c2 = st.columns(2)
         status = c1.selectbox("Response status", ["completed", "error", "refused", "incomplete"])
         client_version = c2.text_input(
             "Client (app) version", value=prev.client_version if prev else ""
         )
-        response = st.text_area("Response text (paste exactly)", height=200)
+        response = st.text_area(
+            "Response text (paste exactly)", height=200, key=f"{form_key}-response"
+        )
         c3, c4 = st.columns(2)
         label = c3.text_input("Model label displayed (blank if none)")
         location = c4.text_input("Where was the label displayed?")
@@ -411,7 +428,7 @@ def _record_form(study: Study, a: Analysis, run_id: str, exists: bool) -> None:
         st.error(f"Not saved: {md_text(exc)}")
         return
     try:
-        merged = merge_records(Study.load(study.root), [record], replace=replace, dry_run=False)
+        merged = merge_records(study, [record], replace=replace, dry_run=False)
     except StudyError as exc:  # e.g. another command is writing to the study right now
         st.error(f"Not saved: {md_text(exc)}")
         st.code(record.model_dump_json(), language="json", wrap_lines=True)

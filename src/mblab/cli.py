@@ -67,6 +67,7 @@ from mblab.plan import generate_plan
 from mblab.provenance import code_version
 from mblab.rates import load_rate_card
 from mblab.records import build_record, condition_instructions, next_pending, parse_decimal
+from mblab.replications import summarize_replications
 from mblab.report import compare_reports, render_report
 from mblab.schema import PlannedRun, RunPlan, RunRecord
 from mblab.stats import Interval
@@ -1289,6 +1290,84 @@ def compare_cmd(
     console.print(
         "Each rate describes its recorded sample. Coverage, collection conditions and client "
         "versions can differ between studies."
+    )
+
+
+@app.command("replications")
+@_errors
+def replications_cmd(
+    directories: Annotated[
+        list[Path], typer.Argument(help="Two or more manual UI study directories.")
+    ],
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print the study counts and rate summaries as JSON.")
+    ] = False,
+) -> None:
+    """Summarize the distribution of condition rates across compatible studies."""
+    studies = []
+    for index, directory in enumerate(directories, start=1):
+        try:
+            studies.append(Study.load(directory))
+        except (OSError, StudyError, UnicodeError):
+            raise StudyError(
+                f"Study {index} could not be loaded. Run mblab validate on that directory."
+            ) from None
+    result = summarize_replications(studies)
+    if json_output:
+        typer.echo(dump_json(result), nl=False)
+        return
+
+    console.print("Outcomes across manual UI studies", style="bold")
+    if result["synthetic_data"]:
+        console.print(DEMO_BANNER, style="bold red")
+    for summary in result["studies"]:
+        console.print(
+            f"Study {summary['study_index']}: {summary['experiment_id']} "
+            f"v{summary['experiment_version']} on {json.dumps(summary['platform'], ensure_ascii=False)}. "
+            f"{summary['recorded_runs']}/{summary['planned_runs']} runs recorded.",
+            markup=False,
+        )
+        if summary["warnings"]:
+            counts = ", ".join(f"{code} ({n})" for code, n in summary["warnings"].items())
+            console.print(f"  Validation warnings: {counts}.", markup=False)
+
+    detail = Table(
+        "Condition", "Study", "Recorded / plan", "Accuracy", "Task success", "Tasks scored"
+    )
+    distribution = Table("Condition", "Metric", "Studies with rate", "Median", "Min", "Max")
+    for condition in result["conditions"]:
+        label = Text(condition["condition_id"])
+        for item in condition["studies"]:
+            counts = item["counts"]
+            detail.add_row(
+                label,
+                str(item["study_index"]),
+                f"{counts['recorded_runs']}/{counts['planned_runs']}",
+                _comparison_rate(counts["correct_runs"], counts["scored_runs"], counts["accuracy"]),
+                _comparison_rate(
+                    counts["correct_runs"], counts["success_denominator"], counts["success_rate"]
+                ),
+                f"{counts['scored_tasks']}/{result['total_tasks']}",
+            )
+        for metric, stats in (
+            ("Accuracy", condition["accuracy"]),
+            ("Task success", condition["success_rate"]),
+        ):
+            distribution.add_row(
+                label,
+                metric,
+                f"{stats['studies_with_rate']}/{result['total_studies']}",
+                pct(stats["median"]),
+                pct(stats["min"]),
+                pct(stats["max"]),
+            )
+        detail.add_section()
+        distribution.add_section()
+    console.print(detail)
+    console.print(distribution)
+    console.print(
+        "Each study with a defined rate contributes one value per metric. "
+        "Independence of collection is unverified. Task coverage, dates and client versions may differ."
     )
 
 

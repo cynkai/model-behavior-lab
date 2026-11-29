@@ -300,6 +300,26 @@ To collect another platform, create a new directory and copy only `experiment.ya
 Change `platform` before running `mblab plan`, then collect fresh observations there.
 Keep the original study's plan, records, and grades in their original directory.
 
+### Multi-study replication summaries
+
+`mblab replications STUDY STUDY… [--json]` applies the manual comparison protocol to
+each collection. Study numbers follow the argument order so separate directories can
+retain the same experiment ID. Each study has its own counts, exclusion decisions,
+per-task coverage and denominators, using the scoring rules described above.
+
+For each condition, collect the defined accuracy values and task success values
+separately. Give each contributing study one observation. The median of an even
+number of rates is the mean of the two middle rates. The range spans the smallest
+and largest observed rate. A zero denominator contributes no value. With no
+contributing study, all three statistics are null. Report the number of studies with
+and without a rate alongside the statistics.
+
+The command rejects repeat paths and identical complete parsed observation records
+shared by different studies after protocol exclusions. Shared run IDs and identical
+answer text alone are ordinary across repetitions. Edited copies can escape exact
+matching. Independence remains unverified, and the distribution reflects the tasks,
+platforms, accounts, and dates represented in the supplied collections.
+
 ### Client-version trends
 
 `mblab trend -s STUDY [--json]` reads one non-pilot `manual_ui` study and reports

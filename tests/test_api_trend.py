@@ -71,6 +71,7 @@ def test_condition_outcomes_include_failures_and_hold_pending_manual_grades(
 ) -> None:
     task = api_study.definition.task("T6")
     task.scoring = ManualScoring(method="manual", rubric="grade", max_points=2, pass_threshold=2)
+    task.answer_examples = None
     api_study.plan = generate_plan(api_study.definition, now=FIXED_NOW)
     reported = ApiReported(model="returned")
     for run_id in ["L:T1:r1", "L:T1:r2", "L:T1:r3", "L:T2:r1", "L:T2:r2", "L:T6:r1", "M:T3:r1"]:

@@ -79,7 +79,11 @@ def test_comparison_rejects_changed_protocol(pair: tuple[Study, Study], field: s
             "scoring",
             ManualScoring(method="manual", rubric="test", max_points=1, pass_threshold=1),
         ),
-        "reference_answer": (definition.tasks[0], "reference_answer", "other answer"),
+        "reference_answer": (
+            definition.tasks[0],
+            "reference_answer",
+            definition.tasks[0].reference_answer + "\n",
+        ),
         "task_id": (definition.tasks[0], "id", "another-task"),
         "condition_id": (definition.conditions[0], "id", "another-condition"),
         "model_selection": (
@@ -95,6 +99,12 @@ def test_comparison_rejects_changed_protocol(pair: tuple[Study, Study], field: s
         "option_label": (definition.selection_options[0], "label", "different label"),
     }
     target, name, value = changes[field]
+    if field == "scoring":
+        definition.tasks[0].answer_examples = None
+    if field == "model_selection":
+        definition.conditions[1].model_selection = definition.conditions[0].model_selection
+    if field == "message_override":
+        definition.conditions[2].message_override = definition.conditions[0].message_override
     setattr(target, name, value)
     _replan(right)
     # When / Then
@@ -254,6 +264,7 @@ def test_comparison_rejects_invalid_manual_grades(pair: tuple[Study, Study], pro
         study.definition.tasks[0].scoring = ManualScoring(
             method="manual", rubric="test", max_points=2, pass_threshold=2
         )
+        study.definition.tasks[0].answer_examples = None
         _replan(study)
     right.records = [make_record(right.definition, right.require_plan(), "A:T1:r1")]
     grade = ManualGrade(

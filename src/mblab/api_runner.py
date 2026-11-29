@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from mblab import install_hint
+from mblab.plan import plan_integrity_errors
 from mblab.records import build_record
 from mblab.schema import ApiReported, ExperimentDefinition, PlannedRun, RunPlan, RunRecord
 from mblab.study import (
@@ -72,6 +73,9 @@ def check_api_study(study: Study) -> RunPlan:
             "the plan. Revert the change, or regenerate with `mblab plan --force` if nothing has "
             "been sent yet (`mblab validate` lists what changed)."
         )
+    errors = plan_integrity_errors(plan)
+    if errors:
+        raise StudyError("Invalid registration: " + " ".join(errors) + " See `mblab validate`.")
     if study.load_errors:
         where = ", ".join(sorted({f"{e.file} line {e.line}" for e in study.load_errors}))
         raise StudyError(

@@ -478,6 +478,23 @@ def test_key_is_never_written_or_echoed(api_study, fake):
             assert FAKE_KEY not in path.read_text(encoding="utf-8"), path
 
 
+def test_corrupt_registration_blocks_preview_and_send(api_study, fake):
+    study = Study.load(api_study)
+    plan = study.require_plan()
+    truncated = plan.model_copy(update={"runs": plan.runs[:-1]})
+    save_plan(truncated, study.plan_path)
+    invalid_study = Study.load(api_study)
+    preview = runner.invoke(app, ["run-api", "-s", str(api_study), "--dry-run"], env=ENV)
+    assert preview.exit_code == 2 and "registered run matrix" in preview.output
+    with pytest.raises(StudyError, match="registered run matrix"):
+        api_runner.send_runs(
+            invalid_study, truncated.runs[:1], client=fake.client, sdk=fake.module, min_interval=0
+        )
+    assert fake.client.calls == []
+    assert not study.records_path.exists()
+    assert not (api_study / api_runner.UNRECORDED_FILE).exists()
+
+
 def test_refuses_ui_studies_and_changed_definitions(study_dir, api_study):
     with pytest.raises(StudyError, match="only sends official_api studies"):
         api_runner.check_api_study(Study.load(study_dir))

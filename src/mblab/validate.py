@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
-from mblab.plan import diff_snapshots, planned_prompt
+from mblab.plan import diff_snapshots, plan_integrity_errors, planned_prompt
 from mblab.privacy import scan_text
 from mblab.records import identity_conflicts, included_completions
 from mblab.schema import ManualGrade, RunRecord
@@ -168,16 +168,15 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
     if plan is None:
         if study.records:
             report.add("error", "no_plan", "Records exist but plan.json is missing.")
+        elif study.grades or study.unrecorded_attempts:
+            report.add("error", "no_plan", "Grades or API attempts exist but plan.json is missing.")
         else:
             report.add("info", "no_plan", "No plan yet — run `mblab plan`.")
         return report
 
     report.n_planned = len(plan.runs)
-    run_ids = [r.run_id for r in plan.runs]
-    if len(set(run_ids)) != len(run_ids):
-        report.add("error", "plan_corrupt", "plan.json contains duplicate run ids.")
-    if sorted(r.sequence for r in plan.runs) != list(range(1, len(plan.runs) + 1)):
-        report.add("error", "plan_corrupt", "plan.json sequence numbers are not 1..N.")
+    for message in plan_integrity_errors(plan):
+        report.add("error", "plan_corrupt", message)
 
     condition_ids = {c.id for c in definition.conditions}
     task_ids = {t.id for t in definition.tasks}

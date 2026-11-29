@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from mblab.plan import generate_plan
 from mblab.schema import ExecutionMethod
 from mblab.study import Study, StudyError
 from mblab.validate import ValidationReport, validate_study
@@ -38,25 +37,10 @@ def validate_registered_study(
         or plan.definition_snapshot != definition.model_dump(mode="json")
     ):
         raise StudyError(f"{label}: the definition differs from its registered plan.")
-    if (
-        plan.experiment_id != definition.experiment_id
-        or plan.experiment_version != definition.experiment_version
-        or plan.strategy != definition.randomization.strategy
-    ):
-        raise StudyError(f"{label}: plan identity or strategy differs from the definition.")
-
-    expected = generate_plan(definition, seed=plan.seed, now=plan.generated_at)
-    expected_slots = {(run.condition_id, run.task_id, run.repetition): run for run in expected.runs}
-    slots = [(run.condition_id, run.task_id, run.repetition) for run in plan.runs]
-    if len(slots) != len(expected_slots) or set(slots) != set(expected_slots):
-        raise StudyError(f"{label}: plan does not contain the complete registered run matrix.")
-    for slot, run in zip(slots, plan.runs, strict=True):
-        # A hand-planned order and arbitrary unique run IDs do not change a cell's identity.
-        ignored = {"run_id", "sequence"}
-        if run.model_dump(exclude=ignored) != expected_slots[slot].model_dump(exclude=ignored):
-            raise StudyError(f"{label}: a planned run differs from its registered condition.")
-
     report = validate_study(study)
+    for issue in report.errors:
+        if issue.code == "plan_corrupt":
+            raise StudyError(f"{label}: {issue.message}")
     if report.errors:
         codes = ", ".join(sorted({issue.code for issue in report.errors}))
         raise StudyError(f"{label}: validation errors ({codes}); run mblab validate locally.")

@@ -28,6 +28,7 @@ import socket
 import sys
 import tempfile
 import threading
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -371,6 +372,7 @@ class Study:
     records: list[RunRecord]
     grades: list[ManualGrade]
     load_errors: list[LineError] = field(default_factory=list)
+    unrecorded_attempts: dict[str, int] = field(default_factory=dict)
 
     @staticmethod
     def paths(root: Path) -> dict[str, Path]:
@@ -394,9 +396,11 @@ class Study:
         plan = load_plan(paths["plan"])
         records, record_errors = read_jsonl(paths["records"], RunRecord)
         grades, grade_errors = read_jsonl(paths["grades"], ManualGrade)
-        _, unrecorded_errors = read_unrecorded_log(root)
+        attempts, unrecorded_errors = read_unrecorded_log(root)
         errors = record_errors + grade_errors + unrecorded_errors
-        return cls(root, definition, plan, records, grades, errors)
+        return cls(
+            root, definition, plan, records, grades, errors, Counter(a["run_id"] for a in attempts)
+        )
 
     @property
     def records_path(self) -> Path:

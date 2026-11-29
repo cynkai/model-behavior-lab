@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -47,13 +49,25 @@ def test_change_point_json_is_offline_private_and_read_only(ordered_study: Path)
     before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in ordered_study.iterdir()}
 
     # When the actual command emits its machine-readable result.
-    result = CliRunner().invoke(
-        app, ["change-point", "-s", str(ordered_study), "--condition", "A", "--json"]
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "mblab",
+            "change-point",
+            "-s",
+            str(ordered_study),
+            "--condition",
+            "A",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
     )
 
     # Then the output is aggregate JSON, with deterministic scan metadata and no input writes.
-    assert result.exit_code == 0, result.output
-    data = json.loads(result.output)
+    data = json.loads(result.stdout)
     assert data["condition_id"] == "A"
     assert data["min_side"] == 5
     assert data["recorded_runs"] == data["scored_runs"] == 20
@@ -67,7 +81,7 @@ def test_change_point_json_is_offline_private_and_read_only(ordered_study: Path)
     assert data["test"]["after_scored"] == 10
     assert data["test"]["last_before_utc"] == "2026-11-19T01:09:00+00:00"
     assert data["test"]["first_after_utc"] == "2026-11-19T01:10:00+00:00"
-    assert "PRIVATE" not in result.output
+    assert "PRIVATE" not in result.stdout
     assert result.stderr == ""
     assert before == {
         p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in ordered_study.iterdir()

@@ -1532,6 +1532,87 @@ def api_trend_cmd(
     )
 
 
+@app.command("change-point")
+@_errors
+def change_point_cmd(
+    condition: Annotated[str, typer.Option("--condition", help="Condition ID to scan.")],
+    study: StudyOpt = Path("."),
+    min_side: Annotated[
+        int, typer.Option("--min-side", min=1, help="Minimum scored runs on each side.")
+    ] = 5,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print aggregate change-point results as JSON.")
+    ] = False,
+) -> None:
+    """Explore a time boundary in scored outcomes within one condition, offline."""
+    from mblab.change_point import summarize_change_point
+
+    try:
+        loaded = Study.load(study)
+    except (StudyError, OSError, UnicodeError):
+        raise StudyError(
+            "Study could not be loaded. Run mblab validate on that directory."
+        ) from None
+    result = summarize_change_point(loaded, condition, min_side)
+    if json_output:
+        typer.echo(dump_json(result), nl=False)
+        return
+
+    console.print("Exploratory change-point scan", style="bold")
+    if result["synthetic_data"]:
+        console.print(
+            "SYNTHETIC DATA — this scan describes simulated observations.", style="bold red"
+        )
+    console.print(
+        f"{result['experiment_id']}, condition {result['condition_id']}. "
+        f"{result['recorded_runs']}/{result['planned_runs']} runs recorded, "
+        f"{result['excluded_runs']} excluded, {result['pending_manual']} pending manual grades, "
+        f"{result['not_scorable']} not scorable.",
+        markup=False,
+    )
+    console.print(
+        f"Correct/scored: {result['correct_runs']}/{result['scored_runs']}. "
+        f"Candidate splits: {result['candidate_splits']}. Minimum per side: {result['min_side']}.",
+        markup=False,
+    )
+    if result["warnings"]:
+        warnings = ", ".join(f"{code} ({count})" for code, count in result["warnings"].items())
+        console.print(
+            f"Validation warnings {warnings}. See mblab validate for details.", markup=False
+        )
+    test = result["test"]
+    if test is None:
+        explanations = {
+            "insufficient_scored_runs": "Not enough scored runs to meet the minimum on both sides.",
+            "no_time_boundary": "No distinct timestamp boundary meets the minimum on both sides.",
+            "no_variation": "All scored outcomes have the same correctness value.",
+        }
+        console.print(f"No test: {explanations[result['status']]}", markup=False)
+    else:
+        console.print(
+            f"Candidate UTC interval: ({test['last_before_utc']}, {test['first_after_utc']}].",
+            markup=False,
+        )
+        console.print(
+            f"Before correct/scored: {test['before_correct']}/{test['before_scored']}. "
+            f"After correct/scored: {test['after_correct']}/{test['after_scored']}.",
+            markup=False,
+        )
+        method = {"exact": "exact", "monte_carlo": "Monte Carlo"}[test["method"]]
+        console.print(
+            f"Maximum scan statistic: {test['statistic']}. Scan p-value: {test['p_value']:.6g}. "
+            f"Method: {method}. Full scan recalculations: {test['permutations']}. "
+            f"Seed: {result['seed']}.",
+            markup=False,
+        )
+    console.print(
+        "Exploratory analysis assumes outcomes are exchangeable over timestamps within each task. "
+        "The p-value covers eligible time boundaries in this scan, without correction for trying "
+        "multiple conditions or minimum-side choices. "
+        "The selected interval does not establish a causal change, model identity, or provider behavior."
+    )
+
+
 @app.command()
 @_errors
 def export(

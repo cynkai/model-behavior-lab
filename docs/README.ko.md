@@ -154,6 +154,7 @@ mblab report -s my-study
 | `mblab compare LEFT RIGHT [--json]` | 호환되는 수동 UI 실험 두 개를 읽기 전용으로 비교. `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
 | `mblab api-trend -s STUDY [--json]` | 저장된 API 응답에서 모델 ID별 결과, 과제 커버리지, 관측 기간 조회 |
 | `mblab trend -s STUDY [--json]` | 수동 UI 실험 하나의 관측을 클라이언트 버전과 조건별로 기술통계 요약. 읽기 전용이며 `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
+| `mblab change-point -s STUDY --condition ID [--min-side N] [--json]` | 수동 UI 또는 API 실험에서 한 조건의 정답률이 변한 시점을 탐색 |
 | `mblab export [--format csv\|json]` | 기록된 실행마다 한 행, 점수 포함 |
 | `mblab report` | Markdown 보고서(`reports/report.md`). 내용이 다른 기존 보고서는 `--force` 없이 덮어쓰지 않고, `--check FILE`은 파일을 쓰지 않고 기존 보고서와 새로 만든 보고서를 비교 |
 | `mblab dashboard` | 실험 또는 벤치마크 디렉터리의 로컬 웹 대시보드(`dashboard` 추가 설치 필요) |
@@ -271,6 +272,23 @@ JSON에는 과제별 채점 실행 건수도 담습니다. 전체 실험의 계�
 수행하지 않습니다. 수집 기간, 과제 범위, 계정, 사용량 제한이 결과에 영향을 줄 수 있어
 차이를 버전이나 플랫폼의 효과로 해석할 수 없습니다. 파일 쓰기나 서비스 요청은 없습니다.
 자세한 규칙은 [추이 방법론](methodology.md#client-version-trends)(영문)에 있습니다.
+
+### 한 조건에서 정답률이 변한 시점 탐색하기
+
+```bash
+mblab change-point -s my-study --condition A
+mblab change-point -s my-study --condition A --min-side 5 --json
+```
+
+결과를 보기 전에 조건과 분할 전후에 필요한 최소 채점 건수를 정하세요. 기본값은 각 5건입니다.
+명령은 프롬프트 전송 시각을 UTC로 정렬하고 같은 시각의 응답을 한쪽에 함께 둡니다.
+출력에는 변화 후보를 사이에 둔 두 관측 시각, 전후의 정답 수와 채점 건수, 후보 시점 전체를
+고려한 양측 순열검정 p값이 나옵니다. JSON에서는 전후의 과제별 정답 수와 채점 건수도 볼 수 있습니다.
+
+가령 앞선 4건은 모두 쉬운 과제라 정답이고 뒤의 4건은 모두 어려운 과제라 오답이라면, 각 과제
+안에서 결과를 재배치해도 정답률 차이가 그대로여서 p값은 1입니다(`--min-side 4`).
+p값이 작더라도 수집 환경과 반복 측정 간 의존성을 함께 살펴보세요. 여러 조건이나 최소 건수를
+바꿔 가며 탐색한 횟수에는 보정이 적용되지 않습니다. [검정 방법과 가정](methodology.md#accuracy-change-point-scan)
 
 ### 수동 채점의 평가자 간 일치도
 
@@ -630,6 +648,7 @@ Streamlit 사용 통계 전송은 끈 상태로 시작합니다. 화면 구성:
 - [x] iOS·Android·웹의 수동 UI 실험 간 비교 — `mblab compare`
 - [x] 여러 수동 UI 실험의 조건별 비율 분포 — `mblab replications`
 - [x] 수동 UI 실험 하나의 클라이언트 버전별 기술통계 추이 — `mblab trend`
+- [x] 등록된 조건 하나의 정답률 변화점 탐색 — `mblab change-point`
 - [x] 두 템플릿에서 쓰는 로컬 JSON 문제 묶음 — `mblab tasks export`, `mblab init --task-pack`
 - [x] API가 반환한 모델 ID별 기술통계 — `mblab api-trend`
 
@@ -638,7 +657,6 @@ Streamlit 사용 통계 전송은 끈 상태로 시작합니다. 화면 구성:
 
 - [ ] Anthropic, Google API 실행기
 - [ ] 독립적 수집 이력 검증과 GitHub Pages 보고서 공개
-- [ ] 통계적 변화점 탐지
 - [ ] 실행 코드를 사용하는 벤치마크 데이터셋 플러그인
 
 ## 라이선스

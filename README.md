@@ -172,6 +172,7 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 | `mblab compare LEFT RIGHT [--json]` | Read-only comparison of two compatible manual UI studies. `--json` prints structured JSON to stdout |
 | `mblab api-trend -s STUDY [--json]` | Inspect outcomes, task coverage and collection windows by the model ID returned in recorded API responses |
 | `mblab trend -s STUDY [--json]` | Read-only descriptive summaries by observed client version and condition within one manual UI study. `--json` prints structured JSON to stdout |
+| `mblab change-point -s STUDY --condition ID [--min-side N] [--json]` | Scan recorded accuracy for one time boundary in a registered manual UI or API condition |
 | `mblab export [--format csv\|json]` | One row per recorded run, with its score |
 | `mblab report` | Markdown report (`reports/report.md`); never replaces a report with different content unless `--force`, and `--check FILE` compares an existing report with a fresh one instead of writing |
 | `mblab dashboard` | Local web dashboard for a study or a benchmark directory (needs the `dashboard` extra) |
@@ -301,6 +302,27 @@ perform no statistical change-point detection. Collection period, task coverage,
 account, and usage limits can affect results, so differences cannot establish a
 version or platform effect. The command writes no files and makes no service requests.
 See the [trend methodology](docs/methodology.md#client-version-trends).
+
+### Explore a change in accuracy over time
+
+```bash
+mblab change-point -s my-study --condition A
+mblab change-point -s my-study --condition A --min-side 5 --json
+```
+
+Choose a condition and a minimum number of scored responses on each side before
+inspecting the results. The default is five. The command orders observations by the
+time the prompt was sent and keeps simultaneous observations together. It reports
+the candidate boundary, the correct/scored counts on both sides, and a two-sided
+permutation p-value that accounts for searching across the eligible time boundaries.
+JSON includes the same counts for each scored task on each side.
+
+For example, with `--min-side 4`, accuracy can move from 4/4 to 0/4 because the early observations
+all used an easy task and the later ones a hard task. The test preserves each task's
+success count when recalculating the scan. In this example every rearrangement gives
+the same result and the p-value is 1. A small p-value warrants inspecting the collection
+conditions. The analysis is exploratory and uses only the saved local study.
+[Method and assumptions](docs/methodology.md#accuracy-change-point-scan)
 
 ### Manual grading agreement
 
@@ -699,6 +721,7 @@ The *Result submission* issue templates list what to include.
 - [x] Descriptive multi-study summaries with one rate per contributing study — `mblab replications`
 - [x] Descriptive client-version trends within a manual UI study — `mblab trend`
 - [x] Local JSON task packs for both templates — `mblab tasks export`, `mblab init --task-pack`
+- [x] Exploratory accuracy change-point scan within one registered condition — `mblab change-point`
 - [x] Descriptive summaries by API-reported model ID — `mblab api-trend`
 
 Not implemented yet; the data model separates execution methods so these can be added
@@ -706,7 +729,6 @@ without changing UI experiments:
 
 - [ ] Anthropic and Google API runners
 - [ ] Verifying independent collection provenance and publishing reports on GitHub Pages
-- [ ] Statistical change-point detection
 - [ ] Executable benchmark-dataset plugins
 
 ## License

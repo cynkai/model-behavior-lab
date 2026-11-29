@@ -18,6 +18,7 @@ import altair as alt
 import pandas as pd
 
 from mblab.analysis import LABEL_CLASS_TEXT, LABEL_CLASSES, OUTCOMES
+from mblab.formatting import confidence_label
 
 FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif"
 THEMES: dict[str, dict] = {
@@ -123,14 +124,14 @@ def accuracy_chart(
     data["condition"] = data["condition_id"].map(labels)
     data["count"] = data["n_correct"].astype(str) + "/" + data["n_scored"].astype(str)
     order = [labels[c] for c in conditions["condition_id"]]
-    conf = int(confidence * 100)
+    conf = confidence_label(confidence)
     y = alt.Y("condition:N", sort=order, title=None, axis=alt.Axis(grid=False, labelLimit=260))
     tooltip = [
         alt.Tooltip("condition:N", title="Condition"),
         alt.Tooltip("count:N", title="Correct / scored"),
         alt.Tooltip("accuracy:Q", title="Accuracy", format=".0%"),
-        alt.Tooltip("accuracy_low:Q", title=f"{conf}% CI low", format=".0%"),
-        alt.Tooltip("accuracy_high:Q", title=f"{conf}% CI high", format=".0%"),
+        alt.Tooltip("accuracy_low:Q", title=f"{conf} CI low", format=".0%"),
+        alt.Tooltip("accuracy_high:Q", title=f"{conf} CI high", format=".0%"),
     ]
     base = alt.Chart(data).encode(y=y)
     interval = base.mark_rule(strokeWidth=2, strokeCap="round", color=t["series"][0]).encode(
@@ -138,7 +139,7 @@ def accuracy_chart(
             "accuracy_low:Q",
             scale=alt.Scale(domain=[0, 1]),
             axis=alt.Axis(format="%", tickCount=5),
-            title=f"Accuracy with {conf}% Wilson interval",
+            title=f"Accuracy with {conf} Wilson interval",
         ),
         x2="accuracy_high:Q",
         tooltip=tooltip,

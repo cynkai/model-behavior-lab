@@ -80,6 +80,23 @@ def test_demo_report_is_labelled_and_careful(tmp_path):
     assert not BANNED.search(text)
 
 
+@pytest.mark.parametrize(
+    ("confidence", "percent"),
+    [(0.9, "90"), (0.995, "99.5"), (0.9500000000000001, "95.00000000000001")],
+)
+def test_report_labels_match_the_confidence_used_for_intervals(
+    study_dir, definition, plan, confidence, percent
+):
+    write_records(study_dir, [make_record(definition, plan, plan.runs[0].run_id)])
+    target = study_dir / "confidence.md"
+
+    result = _cli("report", "-s", study_dir, "--confidence", str(confidence), "--out", target)
+
+    assert result.exit_code == 0, result.output
+    labels = re.findall(r"([\d.]+)% (?:Wilson|CI)\b", target.read_text())
+    assert len(labels) > 1 and set(labels) == {percent}
+
+
 def test_md_table_escapes_cells():
     table = md_table(["a", "b"], [["x|y", "line\nbreak"], [None, float("nan")]])
     assert "x\\|y" in table and "line break" in table

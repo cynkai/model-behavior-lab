@@ -48,6 +48,16 @@ def test_charts_are_not_built_without_data(study_dir):
     assert all(build("light") is None for build in _builders(a).values())
 
 
+def test_accuracy_axis_and_tooltip_retain_fractional_confidence(demo_analysis):
+    chart = charts.accuracy_chart(demo_analysis.conditions, "light", 0.995)
+    encoding = chart.to_dict()["layer"][0]["encoding"]
+    assert "99.5%" in encoding["x"]["title"]
+    ci_titles = [
+        t["title"] for t in encoding["tooltip"] if t["field"] in {"accuracy_low", "accuracy_high"}
+    ]
+    assert len(ci_titles) == 2 and all("99.5%" in t for t in ci_titles)
+
+
 @pytest.mark.parametrize("mode", ["light", "dark"])
 def test_benchmark_count_chart_compiles(mode):
     from mblab.benchmark import Benchmark, evaluate, runs_frame

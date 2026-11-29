@@ -26,6 +26,7 @@ from mblab.formatting import (
     METRIC_UNITS,
     VERDICT_SHORT,
     agreement_cells,
+    confidence_label,
     interval_text,
     method_text,
     metric_value,
@@ -371,7 +372,7 @@ def _method(a: Analysis) -> list[str]:
         else f"{n_manual} task(s) are graded by hand from a blind sheet without condition "
         "metadata (response style can still hint at the condition)."
     )
-    conf = int(s.confidence * 100)
+    conf = confidence_label(s.confidence)
     return [
         "## 5. Evaluation method",
         "",
@@ -403,7 +404,7 @@ def _method(a: Analysis) -> list[str]:
             ]
         ),
         f"- {blinding}",
-        f"- Intervals: {conf}% Wilson (proportions); differences of proportions are "
+        f"- Intervals: {conf} Wilson (proportions); differences of proportions are "
         "standardized over the tasks scored in both conditions, each task counting equally, "
         "with a stratified Newcombe hybrid score interval; percentile bootstrap with "
         f"{s.bootstrap_resamples} resamples and seed "
@@ -430,7 +431,7 @@ def _results(a: Analysis) -> list[str]:
             else NO_DATA
         )
         return [*out, note, "", *_grading_agreement(a)]
-    conf = int(a.settings.confidence * 100)
+    conf = confidence_label(a.settings.confidence)
     planned = len(a.plan.runs) if a.plan else 0
     inc = a.included
     out += [
@@ -486,7 +487,7 @@ def _results(a: Analysis) -> list[str]:
                 *(["Setting"] if api else ["Default", "Per-message"]),
                 "Correct",
                 "Accuracy",
-                f"{conf}% CI",
+                f"{conf} CI",
                 "Success",
                 "Format fail.",
                 "SD across reps",
@@ -604,7 +605,7 @@ def _api_results(a: Analysis) -> list[str]:
 
 
 def _label_results(a: Analysis) -> list[str]:
-    conf = int(a.settings.confidence * 100)
+    conf = confidence_label(a.settings.confidence)
     out = [
         "### 6.4 Client-displayed model labels",
         "",
@@ -641,9 +642,9 @@ def _label_results(a: Analysis) -> list[str]:
                     o.condition_id,
                     f"Default-only ref. ({o.default_ref})",
                     f"Per-message ref. ({o.override_ref})",
-                    f"vs. default ref. [{conf}% CI]",
-                    f"vs. per-message ref. [{conf}% CI]",
-                    f"Position, 0 = default, 1 = per-message [{conf}% CI]",
+                    f"vs. default ref. [{conf} CI]",
+                    f"vs. per-message ref. [{conf} CI]",
+                    f"Position, 0 = default, 1 = per-message [{conf} CI]",
                     "Assessment",
                 ],
                 [
@@ -705,14 +706,14 @@ def confounder_lines(a: Analysis) -> list[str]:
     return out
 
 
-def _rest_of_results(a: Analysis, conf: int) -> list[str]:
+def _rest_of_results(a: Analysis, conf: str) -> list[str]:
     out: list[str] = []
     if a.comparisons.empty:
         out += ["_Not enough data._", ""]
     else:
         out += [
             md_table(
-                ["Metric", "First", "Second", "n", f"First − second [{conf}% CI]", "Status"],
+                ["Metric", "First", "Second", "n", f"First − second [{conf} CI]", "Status"],
                 [
                     [
                         METRIC_NAMES[r.metric],

@@ -137,21 +137,23 @@ def page_overview(study: Study, a: Analysis) -> None:
         f"· platform: {md_text(d.platform)} · method: {d.execution_method}"
     )
     _banner(a)
-    planned = len(a.plan.runs) if a.plan else 0
-    recorded = len(a.results)
-    excluded = int(a.results["excluded"].sum()) if recorded else 0
+    coverage = a.coverage
     cols = st.columns(5)
-    cols[0].metric("Planned runs", planned)
-    cols[1].metric("Recorded", recorded)
-    cols[2].metric("Excluded", excluded)
-    cols[3].metric("Not yet recorded", max(planned - recorded, 0))
-    cols[4].metric(
-        "Errors / warnings", f"{len(a.validation.errors)} / {len(a.validation.warnings)}"
-    )
+    cols[0].metric("Planned runs", coverage.planned)
+    cols[1].metric("Readable rows", coverage.readable_rows)
+    cols[2].metric("Included", coverage.included)
+    cols[3].metric("Protocol exclusions", coverage.protocol_excluded)
+    cols[4].metric("Missing runs", coverage.missing_runs)
+    if coverage.invalid_rows or coverage.unreadable_rows:
+        st.caption(
+            f"Invalid rows: {coverage.invalid_rows}. Unreadable rows: {coverage.unreadable_rows}. "
+            "See Validation below for details."
+        )
     st.subheader("Research question")
     for q in d.research_questions:
         st.markdown(f"- {md_text(q)}")
-    st.subheader("Hypotheses (pre-registered)")
+    st.subheader("Hypotheses")
+    st.caption(a.registration_note)
     for h in d.hypotheses:
         lines = [f"- **{md_text(h.id)}** — {md_text(h.statement)}"]
         lines += [f"    - Prediction: {md_text(p)}" for p in h.predictions]
@@ -180,7 +182,7 @@ def page_overview(study: Study, a: Analysis) -> None:
             "model_selection": "default",
             "message_override": "per-message",
             "n_planned": "planned",
-            "n_recorded": "recorded",
+            "n_recorded": "included + protocol exclusions",
             "n_excluded": "excluded",
         }
     )
@@ -202,6 +204,7 @@ def page_overview(study: Study, a: Analysis) -> None:
         )
     )
     st.subheader("Validation")
+    st.caption(f"{len(a.validation.errors)} errors, {len(a.validation.warnings)} warnings")
     issues = [i for i in a.validation.issues if i.severity != "info"]
     if not issues:
         st.success("No errors or warnings.")
@@ -453,7 +456,7 @@ def page_conditions(study: Study, a: Analysis) -> None:
     _banner(a)
     st.caption(SCOPE)
     if not a.has_scored_data:
-        st.info("No scored responses yet. Charts appear once observations are recorded.")
+        st.info("No scored responses yet. Charts appear once an included response has a score.")
         return
     mode = _mode()
     conf = confidence_label(a.settings.confidence)
@@ -666,7 +669,7 @@ def page_tasks(study: Study, a: Analysis) -> None:
             "threshold. A dash means there were no pairs."
         )
     if not a.has_data:
-        st.info("No observations recorded yet.")
+        st.info(a.coverage.empty_message)
         return
     mode = _mode()
     task_table = pd.DataFrame(
@@ -721,7 +724,7 @@ def page_responses(study: Study, a: Analysis) -> None:
     st.title("Individual responses")
     _banner(a)
     if a.results.empty:
-        st.info("No observations recorded yet.")
+        st.info(a.coverage.empty_message)
         return
     df = a.results
     c1, c2, c3, c4 = st.columns(4)
@@ -847,7 +850,8 @@ def page_methodology(study: Study, a: Analysis) -> None:
     st.subheader("Limitations")
     for lim in a.limitations:
         st.markdown(f"- {md_text(lim.text)}")
-    st.subheader("Scoring rules (pre-registered)")
+    st.subheader("Scoring rules")
+    st.caption(a.registration_note)
     _table(
         pd.DataFrame(
             [

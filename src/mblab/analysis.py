@@ -64,6 +64,7 @@ OUTCOMES = [
     "not_scorable",
     "pending",
     "excluded",
+    "invalid_record",
     "missing",
 ]
 
@@ -140,6 +141,32 @@ class OverrideAssessment:
     note: str | None = None
 
 
+@dataclass(frozen=True)
+class RecordCoverage:
+    """Readable rows partition into included, protocol-excluded and invalid rows.
+
+    Missing counts planned runs with no readable row bearing their run ID.
+    """
+
+    planned: int
+    readable_rows: int
+    included: int
+    protocol_excluded: int
+    invalid_rows: int
+    unreadable_rows: int
+    missing_runs: int
+
+    @property
+    def has_record_lines(self) -> bool:
+        return bool(self.readable_rows or self.unreadable_rows)
+
+    @property
+    def empty_message(self) -> str:
+        if self.has_record_lines:
+            return "No included observations are available for performance results."
+        return "No observations recorded yet."
+
+
 @dataclass
 class Analysis:
     definition: ExperimentDefinition
@@ -162,7 +189,7 @@ class Analysis:
     limitations: list[Limitation] = field(default_factory=list)
     claims: list[Claim] = field(default_factory=list)
     primary_latency_method: str | None = None
-    #: Run ids of records left out of every number, by reason (see ``analysis_exclusions``).
+    #: Run IDs of records left out of performance results, by reason (see ``analysis_exclusions``).
     left_out: dict[str, list[str]] = field(default_factory=dict)
     #: Records collected under an experiment.yaml whose hash differs from plan.json's.
     n_records_changed_definition: int = 0
@@ -185,6 +212,30 @@ class Analysis:
         return not self.included.empty
 
     @property
+    def registration_note(self) -> str:
+        if self.plan is None:
+            return "Using the current experiment definition. No registered plan is on file."
+        if any(issue.code == "plan_corrupt" for issue in self.validation.errors):
+            return "Using the current experiment definition. The stored registration failed validation."
+        if self.plan.definition_sha256 != self.definition.sha256():
+            return "The current experiment definition differs from the definition saved at registration."
+        return "The current experiment definition matches the definition saved at registration."
+
+    @property
+    def coverage(self) -> RecordCoverage:
+        v = self.validation
+        protocol_excluded = int(self.results["excluded"].sum()) if not self.results.empty else 0
+        return RecordCoverage(
+            planned=v.n_planned,
+            readable_rows=v.n_records,
+            included=len(self.results) - protocol_excluded,
+            protocol_excluded=protocol_excluded,
+            invalid_rows=v.n_records - len(self.results),
+            unreadable_rows=v.n_unreadable_records,
+            missing_runs=v.n_missing,
+        )
+
+    @property
     def has_scored_data(self) -> bool:
         return bool(self.has_data and self.conditions["n_scored"].sum() > 0)
 
@@ -201,6 +252,7 @@ class Analysis:
             "definition_sha256": self.definition.sha256(),
             "synthetic_data": self.synthetic,
             "settings": self.settings.__dict__,
+            "coverage": asdict(self.coverage),
             "environment": self.environment,
             "primary_latency_method": self.primary_latency_method,
             "conditions": frame(self.conditions),
@@ -568,10 +620,14 @@ def summarize_tasks(definition: ExperimentDefinition, results: pd.DataFrame) -> 
 
 
 def repetition_grid(
-    definition: ExperimentDefinition, plan: RunPlan | None, results: pd.DataFrame
+    definition: ExperimentDefinition,
+    plan: RunPlan | None,
+    results: pd.DataFrame,
+    invalid_run_ids: set[str] | frozenset[str] = frozenset(),
 ) -> pd.DataFrame:
     """One cell per planned run (condition x task x repetition), including missing ones."""
     by_run = {} if results.empty else results.set_index("run_id")["outcome"].to_dict()
+    by_run.update(dict.fromkeys(invalid_run_ids, "invalid_record"))
     rows = []
     if plan:
         for run in plan.runs:
@@ -1391,7 +1447,7 @@ def build_limitations(analysis: Analysis) -> list[Limitation]:
 
     res = analysis.results
     if analysis.plan is not None:
-        missing = len(analysis.plan.runs) - len(res)
+        missing = analysis.validation.n_missing
         if missing > 0:
             out.append(
                 Limitation(
@@ -1730,7 +1786,7 @@ def analyze(study: Study, settings: AnalysisSettings | None = None) -> Analysis:
         conditions=conditions,
         latency=summarize_latency(definition, results),
         tasks=summarize_tasks(definition, results),
-        grid=repetition_grid(definition, study.plan, results),
+        grid=repetition_grid(definition, study.plan, results, left_out),
         difficulty=summarize_difficulty(definition, results),
         labels=labels,
         comparisons=pairwise_comparisons(definition, results, settings, primary),

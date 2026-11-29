@@ -25,7 +25,7 @@ from mblab.records import (
 )
 from mblab.schema import ManualGrade, RunRecord
 from mblab.scoring import usable_manual_grades
-from mblab.study import Study
+from mblab.study import RECORDS_FILE, Study
 
 Severity = Literal["error", "warning", "info"]
 _MAX_LISTED = 8
@@ -46,6 +46,7 @@ class ValidationReport:
     n_records: int = 0
     n_missing: int = 0
     n_excluded: int = 0
+    n_unreadable_records: int = 0
 
     def add(self, severity: Severity, code: str, message: str, run_id: str | None = None) -> None:
         self.issues.append(Issue(severity, code, message, run_id))
@@ -165,6 +166,8 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
     now = now or datetime.now().astimezone()
 
     for err in study.load_errors:
+        if err.file == RECORDS_FILE:
+            report.n_unreadable_records += 1
         report.add("error", "unreadable_line", f"{err.file} line {err.line}: {err.message}")
 
     if not definition.documented_facts:

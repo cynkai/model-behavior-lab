@@ -55,6 +55,7 @@ OUTCOME_TEXT = {
     "not_scorable": "error / refusal",
     "pending": "awaiting grade",
     "excluded": "excluded",
+    "invalid_record": "invalid record",
     "missing": "not recorded",
 }
 OUTCOME_SHAPE = {
@@ -64,6 +65,7 @@ OUTCOME_SHAPE = {
     "not_scorable": "square",
     "pending": "diamond",
     "excluded": "triangle-down",
+    "invalid_record": "triangle-left",
     "missing": "circle",
 }
 
@@ -325,6 +327,7 @@ def repetition_chart(grid: pd.DataFrame, mode: str | None) -> alt.Chart | None:
         "not_scorable": STATUS["warning"],
         "pending": t["muted"],
         "excluded": t["muted"],
+        "invalid_record": STATUS["serious"],
         "missing": t["axis"],
     }
     domain = [OUTCOME_TEXT[o] for o in OUTCOMES]

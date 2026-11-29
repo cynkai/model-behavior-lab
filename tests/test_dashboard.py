@@ -47,6 +47,21 @@ def _answer_per_run_confounders(at: AppTest, value: str = "none") -> None:
             box.set_value(value)
 
 
+def test_overview_counts_duplicate_rows_separately_from_missing_runs(
+    monkeypatch, study_dir, definition, plan
+):
+    duplicate = make_record(definition, plan, plan.runs[0].run_id)
+    write_records(study_dir, [duplicate, duplicate])
+    at = _app(monkeypatch, study_dir)
+    metrics = {metric.label: metric.value for metric in at.metric}
+    assert metrics["Readable rows"] == "2"
+    assert metrics["Included"] == "0"
+    assert metrics["Missing runs"] == str(len(plan.runs) - 1)
+    assert any("Invalid rows: 2" in caption.value for caption in at.caption)
+    _goto(at, "Task-level results")
+    assert any("No included observations" in message.value for message in at.info)
+
+
 def test_task_page_shows_manual_coverage_and_agreement(monkeypatch, manual_study):
     study = Study.load(manual_study)
     page = _goto(_app(monkeypatch, manual_study), "Task-level results")

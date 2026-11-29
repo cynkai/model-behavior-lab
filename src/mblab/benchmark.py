@@ -43,7 +43,6 @@ from typing import Any, ClassVar, Literal
 from unicodedata import normalize
 
 import pandas as pd
-import yaml
 from pydantic import (
     AwareDatetime,
     Field,
@@ -55,6 +54,7 @@ from pydantic import (
 
 from mblab import task_ordering
 from mblab.analysis import _find_reference
+from mblab.definition_yaml import parse_yaml_mapping, read_yaml_text
 from mblab.report import md_table
 from mblab.schema import (
     LATENCY_METHODS_BY_EXECUTION,
@@ -374,12 +374,7 @@ def run_problems(definition: BenchmarkDefinition, runs: list[BenchmarkRun]) -> l
 
 
 def parse_benchmark(text: str, source: str = BENCHMARK_FILE) -> BenchmarkDefinition:
-    try:
-        data = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
-        raise StudyError(f"{source}: not valid YAML: {exc}") from exc
-    if not isinstance(data, dict):
-        raise StudyError(f"{source}: expected a mapping at the top level")
+    data = parse_yaml_mapping(text, source)
     try:
         return BenchmarkDefinition.model_validate(data)
     except ValidationError as exc:
@@ -396,9 +391,8 @@ class Benchmark:
     def load(cls, root: Path | str) -> Benchmark:
         root = Path(root)
         path = root / BENCHMARK_FILE
-        if not path.exists():
-            raise StudyError(f"{path} not found — not a benchmark directory")
-        definition = parse_benchmark(path.read_text(encoding="utf-8"), str(path))
+        text = read_yaml_text(path, "— not a benchmark directory")
+        definition = parse_benchmark(text, str(path))
         runs, errors = read_jsonl(root / RUNS_FILE, BenchmarkRun)
         problems = [f"{e.file} line {e.line}: {e.message}" for e in errors]
         problems += run_problems(definition, runs)

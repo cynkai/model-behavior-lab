@@ -390,6 +390,11 @@ Everything is a local file. There is no database and no server-side component.
 - **Damaged lines are never deleted.** A line that cannot be read stays exactly as it
   was, a rewrite keeps the previous file as `records.jsonl.bak`, and `mblab validate`
   reports the line so you can fix it.
+- **Use each field once per mapping.** A repeated key in a study or benchmark YAML
+  definition stops loading and reports its line and column. YAML anchors and explicit
+  overrides of merged defaults still work. A repeated JSON key also invalidates a saved
+  plan or the affected ledger line. For study records, grades and held API attempts,
+  `mblab validate` identifies the unreadable line and analysis omits its contents.
 - **Records must fit the plan.** Imports refuse a record whose run is not planned or
   whose experiment, condition, selections, task, or repetition differ from the plan, so
   pilot records (run ids `pilot:…`) or another study's file cannot slip in. Analysis

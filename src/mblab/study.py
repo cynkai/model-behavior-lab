@@ -36,10 +36,12 @@ from importlib import resources
 from pathlib import Path
 from typing import Any, TypeVar
 
-import yaml
 from pydantic import BaseModel, ValidationError
 
 from mblab import __version__
+from mblab.definition_yaml import parse_yaml_mapping, read_yaml_text
+from mblab.errors import StudyError
+from mblab.import_json import parse_import_json
 from mblab.schema import ExperimentDefinition, ManualGrade, RunPlan, RunRecord
 
 DEFINITION_FILE = "experiment.yaml"
@@ -58,10 +60,6 @@ LOCK_FILE = ".mblab.lock"
 DEFAULT_TEMPLATE = "chatgpt-model-selection-override"
 
 M = TypeVar("M", bound=BaseModel)
-
-
-class StudyError(Exception):
-    """A problem the user can fix (missing file, invalid definition, ...)."""
 
 
 @dataclass(frozen=True)
@@ -293,35 +291,53 @@ def template_text(name: str = DEFAULT_TEMPLATE) -> str:
 # -- definition ----------------------------------------------------------------
 
 
-def parse_definition(text: str, source: str = DEFINITION_FILE) -> ExperimentDefinition:
-    try:
-        data = yaml.safe_load(text)
-    except yaml.YAMLError as exc:
-        raise StudyError(f"{source}: not valid YAML: {exc}") from exc
-    if not isinstance(data, dict):
-        raise StudyError(f"{source}: expected a mapping at the top level")
+def _validate_definition(data: dict[str, Any], source: str) -> ExperimentDefinition:
     try:
         return ExperimentDefinition.model_validate(data)
     except ValidationError as exc:
         raise StudyError(f"{source}: {format_validation_error(exc)}") from exc
 
 
+def parse_definition(text: str, source: str = DEFINITION_FILE) -> ExperimentDefinition:
+    return _validate_definition(parse_yaml_mapping(text, source), source)
+
+
+def load_definition_with_source(path: Path) -> tuple[ExperimentDefinition, dict[str, Any]]:
+    """Keep the original mapping when deriving a pilot from the validated definition."""
+    text = read_yaml_text(path, "— run `mblab init` first or pass --study")
+    data = parse_yaml_mapping(text, str(path))
+    return _validate_definition(data, str(path)), data
+
+
 def load_definition(path: Path) -> ExperimentDefinition:
-    if not path.exists():
-        raise StudyError(f"{path} not found — run `mblab init` first or pass --study")
-    return parse_definition(path.read_text(encoding="utf-8"), str(path))
+    return load_definition_with_source(path)[0]
 
 
 # -- plan --------------------------------------------------------------------------
 
 
+def _parse_model_json(model: type[M], text: str) -> M:
+    # Pydantic's JSON validation checks escapes such as unpaired UTF-16 surrogates,
+    # but accepts duplicate members. Keep both checks for stored model documents.
+    parse_import_json(text)
+    return model.model_validate_json(text)
+
+
 def load_plan(path: Path) -> RunPlan | None:
-    if not path.exists():
-        return None
     try:
-        return RunPlan.model_validate_json(path.read_text(encoding="utf-8"))
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    except UnicodeDecodeError:
+        raise StudyError(f"{path}: plan must be UTF-8") from None
+    except OSError as exc:
+        raise StudyError(f"{path}: cannot read plan: {exc.strerror}") from None
+    try:
+        return _parse_model_json(RunPlan, text)
     except ValidationError as exc:
         raise StudyError(f"{path}: {format_validation_error(exc)}") from exc
+    except StudyError as exc:
+        raise StudyError(f"{path}: not valid JSON: {exc}") from None
 
 
 def save_plan(plan: RunPlan, path: Path) -> None:
@@ -349,7 +365,6 @@ def load_jsonl_lines(path: Path, parse: Callable[[str], Any]) -> list[JsonLine]:
         return []
     lines: list[JsonLine] = []
     for number, raw in enumerate(path.read_bytes().split(b"\n"), start=1):
-        raw = raw.rstrip(b"\r")
         if not raw.strip():
             continue
         try:
@@ -361,15 +376,20 @@ def load_jsonl_lines(path: Path, parse: Callable[[str], Any]) -> list[JsonLine]:
             lines.append(JsonLine(number, raw, parse(text), None))
         except ValidationError as exc:
             lines.append(JsonLine(number, raw, None, format_validation_error(exc)))
-        except ValueError as exc:
+        except (ValueError, StudyError) as exc:
             lines.append(JsonLine(number, raw, None, str(exc)))
     return lines
+
+
+def load_model_lines(path: Path, model: type[M]) -> list[JsonLine]:
+    """Keep raw lines alongside models validated using the plan's JSON rules."""
+    return load_jsonl_lines(path, lambda text: _parse_model_json(model, text))
 
 
 def read_jsonl(path: Path, model: type[M]) -> tuple[list[M], list[LineError]]:
     """Read a JSON-lines file. Bad lines are reported, not raised, so every
     problem can be listed at once by ``mblab validate``."""
-    lines = load_jsonl_lines(path, model.model_validate_json)
+    lines = load_model_lines(path, model)
     items = [line.item for line in lines if line.error is None]
     errors = [LineError(path.name, line.number, line.error) for line in lines if line.error]
     return items, errors
@@ -413,7 +433,7 @@ def append_json_object(path: Path, data: dict[str, Any]) -> None:
 
 
 def _parse_unrecorded(text: str) -> dict[str, Any]:
-    data = json.loads(text)
+    data = parse_import_json(text)
     if not isinstance(data, dict) or not isinstance(data.get("run_id"), str):
         raise ValueError("expected an object with a run_id")
     return data

@@ -27,7 +27,7 @@ from mblab.study import (
     PLAN_FILE,
     Study,
     StudyError,
-    load_definition,
+    load_definition_with_source,
     parse_definition,
     save_plan,
 )
@@ -48,14 +48,13 @@ def create_pilot_study(
     main: Path, out: Path | None = None, repetitions: int = 1, force: bool = False
 ) -> tuple[Study, Path]:
     """Copy the main study's definition into a new pilot study directory and plan it."""
-    definition = load_definition(main / DEFINITION_FILE)
+    definition, data = load_definition_with_source(main / DEFINITION_FILE)
     if definition.pilot or definition.demo:
         raise StudyError(f"{main} is a pilot or demo study; make a pilot from the main study")
     target = out or main.with_name(main.name + PILOT_SUFFIX)
     if target.exists() and any(target.iterdir()) and not force:
         raise StudyError(f"{target} is not empty; choose a new directory or pass --force")
 
-    data = yaml.safe_load((main / DEFINITION_FILE).read_text(encoding="utf-8"))
     # Shorten the id, never the suffix: a 64-character id would otherwise lose
     # "-pilot" and the pilot would carry the main study's id.
     pilot_id = definition.experiment_id[: 64 - len(PILOT_SUFFIX)] + PILOT_SUFFIX

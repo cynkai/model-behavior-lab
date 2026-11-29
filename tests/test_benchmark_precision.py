@@ -25,6 +25,12 @@ def benchmark() -> Benchmark:
         ("0,023", 23, True),
         ("1,234", 1234, False),
         ("−3", -3, False),
+        (".23", Decimal(".23"), False),
+        ("-.23", Decimal("-.23"), False),
+        ("+23.", 23, True),
+        ("2.3e1 orders (23.)", 23, True),
+        ("23e23", 2300000000000000000000000, False),
+        ("1e-400", Decimal("1e-400"), False),
         ("23.5 orders", Decimal("23.5"), False),
         ("23.000000000000000000000000000001", Decimal("23.000000000000000000000000000001"), False),
         ("22.999999999999999999999999999999", Decimal("22.999999999999999999999999999999"), False),
@@ -49,6 +55,7 @@ def test_count_preserves_exact_numeric_value(
         "23 or 24",
         "23 or 23.00000000000000000001",
         "9007199254740992 or 9007199254740993",
+        "1e99999999999999999999",
     ],
 )
 def test_distinct_precise_numbers_are_ambiguous(benchmark: Benchmark, text: str) -> None:
@@ -99,6 +106,15 @@ def test_error_magnitude_preserves_many_trailing_zeros(benchmark: Benchmark) -> 
     run = benchmark.runs[0].model_copy(update={"answers": {"count": text}})
     ev = evaluate(Benchmark(benchmark.root, benchmark.definition, [run]))
     assert f"({'9' * 998}77 more)" in ev.runs[0].error_detail(ev.truth)
+
+
+@pytest.mark.parametrize("text", ["1e1000000000", "1e-1000000000"])
+def test_report_handles_extreme_scientific_counts(benchmark: Benchmark, text: str) -> None:
+    run = benchmark.runs[0].model_copy(update={"answers": {"count": text}})
+    ev = evaluate(Benchmark(benchmark.root, benchmark.definition, [run]))
+    report = render_report(ev, benchmark.report_spec("preliminary"))
+    assert f"count {Decimal(text)} instead of 23" in report
+    assert not ev.runs[0].full_success
 
 
 @pytest.mark.parametrize("mode", ["light", "dark"])

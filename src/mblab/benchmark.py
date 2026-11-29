@@ -592,18 +592,20 @@ class RunResult:
         count = self.answer("count")
         if count is not None and not count.correct and isinstance(count.value, int | Decimal):
             number = Decimal(count.value)
-            with localcontext() as context:
-                context.prec = (
-                    max(len(number.as_tuple().digits), len(str(truth.count)))
-                    + abs(number.as_tuple().exponent)
-                    + 1
-                )
-                diff = number - truth.count
-                distance = f"{abs(diff):g}"
-            parts.append(
-                f"count {count.value} instead of {truth.count} "
-                f"({distance} {'more' if diff > 0 else 'fewer'})"
+            precision = (
+                max(len(number.as_tuple().digits), len(str(truth.count)))
+                + abs(number.as_tuple().exponent)
+                + 1
             )
+            detail = f"count {count.value} instead of {truth.count}"
+            # Scientific answers can imply billions of digits: keep diagnostics bounded.
+            if precision <= 10_000:
+                with localcontext() as context:
+                    context.prec = precision
+                    diff = number - truth.count
+                    distance = f"{abs(diff):g}"
+                detail += f" ({distance} {'more' if diff > 0 else 'fewer'})"
+            parts.append(detail)
         elif count is not None and not count.correct:
             parts.append(f"count: {count.detail}")
         for result in self.answers:

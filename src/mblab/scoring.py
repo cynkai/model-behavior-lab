@@ -22,7 +22,7 @@ import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation, localcontext
 from statistics import mean
 from typing import Literal
 
@@ -43,7 +43,7 @@ ScoreSource = Literal["automatic", "manual", "none"]
 
 _EDGE_MARKDOWN = "*_~`"
 _EDGE_PUNCTUATION = " \t\"'“”‘’.,;:!?"
-_NUMBER_RE = re.compile(r"[-−]?\d+(?:\.\d+)?")
+_NUMBER_RE = re.compile(r"[+−-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+−-]?\d+)?")
 _THOUSANDS_RE = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 _ISO_DATE_RE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
 AUTOMATIC_RULES = (ExactMatchScoring, RegexScoring, NumericScoring, DateScoring, SequenceScoring)
@@ -122,20 +122,25 @@ def normalize_text(text: str, steps: Sequence[str]) -> str:
 
 def parse_single_number(text: str) -> tuple[float | None, str]:
     """Parse exactly one distinct number from ``text`` (thousands separators allowed)."""
+    value, detail = parse_single_decimal(text)
+    return (float(value) if value is not None else None), detail
+
+
+def _parse_decimals(text: str) -> list[Decimal] | None:
+    """Keep complete numeric tokens exact; an unsupported exponent invalidates the answer."""
     cleaned = _THOUSANDS_RE.sub("", text)
-    values = {float(m.replace("−", "-")) for m in _NUMBER_RE.findall(cleaned)}
-    if not values:
-        return None, "no number in the answer"
-    if len(values) > 1:
-        shown = ", ".join(f"{v:g}" for v in sorted(values))
-        return None, f"more than one number in the answer ({shown})"
-    return values.pop(), "one number"
+    try:
+        return [Decimal(m.replace("−", "-")) for m in _NUMBER_RE.findall(cleaned)]
+    except InvalidOperation:
+        return None
 
 
 def parse_single_decimal(text: str) -> tuple[Decimal | None, str]:
     """Read the numeric rule's human formats without rounding exact benchmark counts."""
-    cleaned = _THOUSANDS_RE.sub("", text)
-    values = {Decimal(m.replace("−", "-")) for m in _NUMBER_RE.findall(cleaned)}
+    parsed = _parse_decimals(text)
+    if parsed is None:
+        return None, "number outside the supported decimal range"
+    values = set(parsed)
     if not values:
         return None, "no number in the answer"
     if len(values) > 1:
@@ -146,8 +151,33 @@ def parse_single_decimal(text: str) -> tuple[Decimal | None, str]:
 
 def parse_numbers(text: str) -> list[float]:
     """Every number in ``text``, in order (thousands separators allowed)."""
-    cleaned = _THOUSANDS_RE.sub("", text)
-    return [float(m.replace("−", "-")) for m in _NUMBER_RE.findall(cleaned)]
+    return [float(value) for value in (_parse_decimals(text) or [])]
+
+
+def _numeric_matches(value: Decimal, expected: float, tolerance: float) -> bool:
+    """Compare to exact decimal bounds without rounding or expanding the answer."""
+    target, margin = Decimal(str(expected)), Decimal(str(tolerance))
+    with localcontext() as context:
+        context.prec = (
+            max(target.adjusted(), margin.adjusted())
+            - min(target.as_tuple().exponent, margin.as_tuple().exponent)
+            + 2
+        )
+        return target - margin <= value <= target + margin
+
+
+def _canonical_number(value: Decimal) -> str:
+    """Retain ordinary report spelling only when it preserves the exact value."""
+    if not value:
+        return "0"
+    ordinary = f"{float(value):g}"
+    if Decimal(ordinary) == value:
+        return ordinary
+    sign, digits, exponent = value.as_tuple()
+    end = len(digits)
+    while digits[end - 1] == 0:
+        end -= 1
+    return str(Decimal((sign, digits[:end], exponent + len(digits) - end))).lower()
 
 
 def find_sequence(text: str, items: Sequence[str]) -> tuple[list[str] | None, str]:
@@ -214,25 +244,31 @@ def score_automatic(task: Task, response_text: str) -> ScoreResult:
         ok = [i.casefold() for i in order] == [i.casefold() for i in rule.expected]
         return _scored(ok, answer, f"read {got}; expected {', '.join(rule.expected)}", got)
 
+    tolerance = _canonical_number(Decimal(str(rule.abs_tolerance)))
     if isinstance(rule.expected, list):
-        values = parse_numbers(answer)
+        values = _parse_decimals(answer)
+        if values is None:
+            return _unreadable(answer, "number outside the supported decimal range")
         if len(values) != len(rule.expected):
             return _unreadable(
                 answer, f"expected {len(rule.expected)} numbers, found {len(values)}"
             )
         ok = all(
-            abs(v - e) <= rule.abs_tolerance for v, e in zip(values, rule.expected, strict=True)
+            _numeric_matches(v, e, rule.abs_tolerance)
+            for v, e in zip(values, rule.expected, strict=True)
         )
-        got = ", ".join(f"{v:g}" for v in values)
-        expected = ", ".join(f"{e:g}" for e in rule.expected)
-        return _scored(ok, answer, f"read {got}; expected {expected} ± {rule.abs_tolerance:g}", got)
+        got = ", ".join(_canonical_number(v) for v in values)
+        expected = ", ".join(_canonical_number(Decimal(str(e))) for e in rule.expected)
+        return _scored(ok, answer, f"read {got}; expected {expected} ± {tolerance}", got)
 
-    value, parse_detail = parse_single_number(answer)
+    value, parse_detail = parse_single_decimal(answer)
     if value is None:
         return _unreadable(answer, parse_detail)
-    ok = abs(value - rule.expected) <= rule.abs_tolerance
-    why = f"parsed {value:g}; expected {rule.expected:g} ± {rule.abs_tolerance:g}"
-    return _scored(ok, answer, why, f"{value:g}")
+    ok = _numeric_matches(value, rule.expected, rule.abs_tolerance)
+    got = _canonical_number(value)
+    expected = _canonical_number(Decimal(str(rule.expected)))
+    why = f"parsed {got}; expected {expected} ± {tolerance}"
+    return _scored(ok, answer, why, got)
 
 
 def usable_manual_grades(

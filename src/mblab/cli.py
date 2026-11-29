@@ -27,6 +27,7 @@ from rich.text import Text
 from mblab import api_runner, install_hint
 from mblab.agreement import summarize_agreement
 from mblab.analysis import LABEL_CLASSES, Analysis, AnalysisSettings, analyze
+from mblab.api_trend import summarize_api_trend
 from mblab.benchmark import (
     BENCHMARK_FILE,
     Benchmark,
@@ -1352,6 +1353,92 @@ def trend_cmd(
     console.print(
         "Rates describe separate samples of recorded runs. Task coverage, date and client "
         "configuration can affect the comparison."
+    )
+
+
+@app.command("api-trend")
+@_errors
+def api_trend_cmd(
+    study: StudyOpt = Path("."),
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print the API model summaries as JSON.")
+    ] = False,
+) -> None:
+    """Summarize outcomes by the model ID returned in recorded API responses."""
+    result = summarize_api_trend(_load_labeled_study(study, "Study"))
+    if json_output:
+        typer.echo(dump_json(result), nl=False)
+        return
+
+    console.print("Outcomes by API-reported model ID", style="bold")
+    if result["synthetic_data"]:
+        console.print(DEMO_BANNER, style="bold red")
+    cap = result["max_output_tokens"]
+    console.print(
+        f"{result['experiment_id']} v{result['experiment_version']}. "
+        f"Requested model {json.dumps(result['requested_model'], ensure_ascii=False)}, "
+        f"output token cap {cap if cap is not None else 'unset'}. "
+        f"{result['recorded_runs']}/{result['planned_runs']} runs recorded, "
+        f"{result['excluded_runs']} excluded.",
+        markup=False,
+    )
+    if result["warnings"]:
+        warnings = ", ".join(f"{code} ({n})" for code, n in result["warnings"].items())
+        console.print(
+            f"Validation warnings {warnings}. See mblab validate for details.", markup=False
+        )
+    if not result["models"]:
+        console.print("No included API observations to summarize.")
+        return
+
+    for cohort in result["models"]:
+        label = _version_label(cohort["returned_model"])
+        console.print(
+            f"Returned model {label}: {cohort['included_runs']} included. "
+            f"Sent {cohort['first_recorded_at']} to {cohort['last_recorded_at']} (UTC).",
+            markup=False,
+        )
+        for title, breakdown in (
+            ("SDK versions", cohort["sdk_versions"]),
+            ("Service tiers", cohort["service_tiers"]),
+        ):
+            counts = [
+                f"{json.dumps(value, ensure_ascii=False)} ({n})"
+                for value, n in breakdown["counts"].items()
+            ]
+            if breakdown["missing_runs"]:
+                counts.append(f"unreported ({breakdown['missing_runs']})")
+            console.print(f"  {title}: {', '.join(counts)}.", markup=False)
+
+        table = Table(
+            "Condition",
+            "Requested effort",
+            "Accuracy",
+            "Task success",
+            "Tasks scored",
+            "Echo missing / mismatch",
+        )
+        for row in cohort["conditions"]:
+            if row["included_runs"]:
+                table.add_row(
+                    Text(row["condition_id"]),
+                    Text(row["requested_effort"]),
+                    _comparison_rate(row["correct_runs"], row["scored_runs"], row["accuracy"]),
+                    _comparison_rate(
+                        row["correct_runs"], row["success_denominator"], row["success_rate"]
+                    ),
+                    f"{row['scored_tasks']}/{result['total_tasks']}",
+                    f"{row['missing_echoed_effort']} / {row['mismatched_echoed_effort']}",
+                )
+        console.print(table)
+    for first, second in result["overlapping_models"]:
+        console.print(
+            f"Observation windows overlap for {_version_label(first)} and {_version_label(second)}.",
+            markup=False,
+        )
+    console.print(
+        "Model IDs come from API responses. Collection dates, task coverage, requested effort, "
+        "SDK version and service tier can differ across samples."
     )
 
 

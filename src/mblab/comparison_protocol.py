@@ -1,17 +1,20 @@
-"""Compatibility and integrity gates for descriptive manual-study comparisons."""
+"""Integrity gates for registered studies and compatibility of manual comparisons."""
 
 from __future__ import annotations
 
 from mblab.plan import generate_plan
+from mblab.schema import ExecutionMethod
 from mblab.study import Study, StudyError
 from mblab.validate import ValidationReport, validate_study
 
 
-def validate_manual_study(study: Study, label: str) -> ValidationReport:
+def validate_registered_study(
+    study: Study, label: str, expected_method: ExecutionMethod
+) -> ValidationReport:
     """Validate one study without exposing its contents in error messages."""
     definition = study.definition
-    if definition.execution_method != "manual_ui":
-        raise StudyError(f"{label}: this command requires manual_ui execution.")
+    if definition.execution_method != expected_method:
+        raise StudyError(f"{label}: this command requires {expected_method} execution.")
     if definition.pilot:
         raise StudyError(f"{label}: pilot studies are unsupported.")
     plan = study.plan
@@ -44,6 +47,7 @@ def validate_manual_study(study: Study, label: str) -> ValidationReport:
     if report.errors:
         codes = ", ".join(sorted({issue.code for issue in report.errors}))
         raise StudyError(f"{label}: validation errors ({codes}); run mblab validate locally.")
+    seen_response_ids: set[str] = set()
     for record in study.records:
         if record.excluded:
             continue
@@ -52,9 +56,19 @@ def validate_manual_study(study: Study, label: str) -> ValidationReport:
             and record.definition_sha256 != plan.definition_sha256
         ) or record.experiment_version != plan.experiment_version:
             raise StudyError(f"{label}: an included record differs from the registered definition.")
+        if expected_method == "official_api" and record.api_reported is not None:
+            response_id = (record.api_reported.response_id or "").strip()
+            if response_id:
+                if response_id in seen_response_ids:
+                    raise StudyError(f"{label}: duplicate response ID among included API records.")
+                seen_response_ids.add(response_id)
         if record.prompt_text != definition.task(record.task_id).prompt:
             raise StudyError(f"{label}: an included record differs from the registered prompt.")
     return report
+
+
+def validate_manual_study(study: Study, label: str) -> ValidationReport:
+    return validate_registered_study(study, label, "manual_ui")
 
 
 def check_comparable(left: Study, right: Study) -> tuple[ValidationReport, ValidationReport]:

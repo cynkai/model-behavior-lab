@@ -13,7 +13,8 @@
   executable code, dataset plugins, and remote fetching are not.
 - The pack and resulting definition are validated before writing. Initialization refuses
   directories containing plans, records, grades, or held API responses, even with
-  `--force`. Planning freezes the imported tasks in the definition hash and snapshot.
+  `--force`. Planning reads the definition under the study lock and freezes the imported
+  tasks in the definition hash and snapshot.
 
 ### Client-version trends
 

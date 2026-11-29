@@ -268,6 +268,10 @@ def init(
         target = directory / DEFINITION_FILE
         with write_lock(directory, "init"):
             if task_pack is not None:
+                if task_pack.resolve() == target.resolve():
+                    raise StudyError(
+                        "The task pack and output experiment.yaml must be separate files."
+                    )
                 study_data = (PLAN_FILE, RECORDS_FILE, GRADES_FILE, UNRECORDED_FILE)
                 if any(
                     (directory / name).exists() or (directory / name).is_symlink()
@@ -373,11 +377,12 @@ def plan(
     show: Annotated[int, typer.Option(help="How many runs of the order to print.")] = 12,
 ) -> None:
     """Generate the randomized run order (plan.json) from experiment.yaml."""
-    definition = load_definition(study / DEFINITION_FILE)
+    definition_path = study / DEFINITION_FILE
+    if not study.is_dir():
+        raise StudyError(f"{definition_path} not found — run `mblab init` first or pass --study")
     plan_path = study / PLAN_FILE
-    new_plan = generate_plan(definition, seed=seed)
     with write_lock(study, "plan"):
-        # Read inside the lock, so a record saved a moment ago counts.
+        definition = load_definition(definition_path)
         existing = load_plan(plan_path)
         if existing is not None and not force:
             raise StudyError(
@@ -394,6 +399,7 @@ def plan(
                 "To change the design, start a new study directory (and a new "
                 "experiment_version)."
             )
+        new_plan = generate_plan(definition, seed=seed)
         save_plan(new_plan, plan_path)
     console.print(
         f"Wrote {plan_path}: {len(new_plan.runs)} runs = {len(definition.conditions)} conditions "

@@ -320,7 +320,12 @@ def pilot(
     repetitions: Annotated[
         int, typer.Option(min=1, max=100, help="Repetitions in the pilot (one block = 1).")
     ] = 1,
-    force: Annotated[bool, typer.Option(help="Write into a non-empty directory.")] = False,
+    force: Annotated[
+        bool,
+        typer.Option(
+            help="Use a directory with unrelated files or refresh a matching unrecorded pilot."
+        ),
+    ] = False,
 ) -> None:
     """Create a separate pilot study from a study's definition, to try the protocol first."""
     s, target = create_pilot_study(study, out, repetitions, force)
@@ -1995,7 +2000,12 @@ def dashboard(
 def demo(
     directory: Annotated[Path, typer.Argument(help="New directory for the synthetic study.")],
     seed: Annotated[int, typer.Option(help="Random seed for the synthetic values.")] = 7,
-    force: Annotated[bool, typer.Option(help="Write into a non-empty directory.")] = False,
+    force: Annotated[
+        bool,
+        typer.Option(
+            help="Use a directory with unrelated files or refresh a matching synthetic demo."
+        ),
+    ] = False,
 ) -> None:
     """Create a SYNTHETIC demo study (random values, clearly labelled) to try the tools."""
     s = create_demo_study(directory, seed=seed, force=force)

@@ -21,15 +21,15 @@ from pathlib import Path
 
 import yaml
 
+from mblab.generated_study import publish_generated_study
 from mblab.plan import generate_plan
 from mblab.study import (
     DEFINITION_FILE,
-    PLAN_FILE,
     Study,
     StudyError,
+    check_output_path,
     load_definition_with_source,
     parse_definition,
-    save_plan,
 )
 
 PILOT_BANNER = (
@@ -51,9 +51,11 @@ def create_pilot_study(
     definition, data = load_definition_with_source(main / DEFINITION_FILE)
     if definition.pilot or definition.demo:
         raise StudyError(f"{main} is a pilot or demo study; make a pilot from the main study")
-    target = out or main.with_name(main.name + PILOT_SUFFIX)
-    if target.exists() and any(target.iterdir()) and not force:
-        raise StudyError(f"{target} is not empty; choose a new directory or pass --force")
+    source = main if main.name not in {"", ".."} else main.resolve()
+    target = out or source.with_name(source.name + PILOT_SUFFIX)
+    if target.exists() and target.samefile(main):
+        raise StudyError(f"{target} is the source study; choose a separate pilot directory")
+    check_output_path(main, target)
 
     # Shorten the id, never the suffix: a 64-character id would otherwise lose
     # "-pilot" and the pilot would carry the main study's id.
@@ -73,10 +75,8 @@ def create_pilot_study(
         data, sort_keys=False, allow_unicode=True
     )
     pilot_definition = parse_definition(text, str(target / DEFINITION_FILE))
-    target.mkdir(parents=True, exist_ok=True)
-    (target / DEFINITION_FILE).write_text(text, encoding="utf-8")
-    save_plan(generate_plan(pilot_definition), target / PLAN_FILE)
-    return Study.load(target), target
+    study = publish_generated_study(target, text, generate_plan(pilot_definition), force=force)
+    return study, target
 
 
 @dataclass

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Pilot and demo destinations
+
+- `mblab pilot` and `mblab demo` protect existing studies, observations, grades and
+  held API responses when given `--force`. A matching unrecorded pilot or synthetic demo
+  can be regenerated under the study lock while preserving unrelated files.
+
 ### Benchmark answer definitions
 
 - Task-ordering benchmarks now require each of the three scored answers exactly once.

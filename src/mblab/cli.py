@@ -858,11 +858,14 @@ def template(
         Path | None,
         typer.Option(help="Output CSV path (default: <study>/exports/entry-template.csv)."),
     ] = None,
+    force: Annotated[
+        bool, typer.Option(help="Replace an existing CSV whose contents differ from the template.")
+    ] = False,
 ) -> None:
     """Write a CSV with one row per planned run, for entering results in a spreadsheet."""
     s = Study.load(study)
     target = out or study / "exports" / "entry-template.csv"
-    count = write_template_csv(s, target)
+    count = write_template_csv(s, target, force=force)
     console.print(
         f"Wrote {target} ({count} rows). Fill in rows, then: mblab import {target} -s {study}"
     )

@@ -25,7 +25,7 @@ from .conftest import FIXED_NOW, make_record, write_records
 def _template_rows(study_dir):
     study = Study.load(study_dir)
     path = study_dir / "exports" / "t.csv"
-    write_template_csv(study, path)
+    write_template_csv(study, path, force=True)
     with path.open(encoding="utf-8-sig", newline="") as handle:
         return study, path, list(csv.DictReader(handle))
 

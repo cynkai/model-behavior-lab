@@ -21,6 +21,7 @@ they were and reported by ``mblab validate``.
 from __future__ import annotations
 
 import contextlib
+import filecmp
 import json
 import os
 import shutil
@@ -152,13 +153,16 @@ def check_output_path(root: Path, path: Path) -> Path:
 
 
 @contextlib.contextmanager
-def atomic_output_path(root: Path, path: Path) -> Iterator[Path]:
-    """Stage an artifact with its original basename, then replace its destination."""
+def atomic_output_path(root: Path, path: Path, *, overwrite: bool = True) -> Iterator[Path]:
+    """Publish a staged artifact, optionally preserving any different existing bytes."""
     destination = check_output_path(root, path)
     try:
         mode = destination.stat().st_mode & 0o777
     except FileNotFoundError:
         mode = None
+    else:
+        if not destination.is_file():
+            raise StudyError(f"{path} is not a regular file; choose another --out path")
     destination.parent.mkdir(parents=True, exist_ok=True)
     # Keep the basename for compression inference and archive member names.
     with tempfile.TemporaryDirectory(prefix=".mblab-output-", dir=destination.parent) as tmp:
@@ -168,7 +172,21 @@ def atomic_output_path(root: Path, path: Path) -> Iterator[Path]:
             if mode is not None:
                 staged.chmod(mode)
             os.fsync(handle.fileno())
-        os.replace(staged, destination)
+        if overwrite:
+            os.replace(staged, destination)
+        else:
+            try:
+                os.link(staged, destination)
+            except FileExistsError:
+                if not destination.is_file():
+                    raise StudyError(
+                        f"{path} is not a regular file; choose another --out path"
+                    ) from None
+                if not filecmp.cmp(staged, destination, shallow=False):
+                    raise StudyError(
+                        f"{path} already exists with different contents; "
+                        "choose another --out path or use --force to replace it"
+                    ) from None
 
 
 def write_output_bytes(root: Path, path: Path, data: bytes) -> None:

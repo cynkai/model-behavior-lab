@@ -87,7 +87,7 @@ def _refuse_manual_entry(study: Study) -> None:
         )
 
 
-def write_template_csv(study: Study, path: Path) -> int:
+def write_template_csv(study: Study, path: Path, *, force: bool = False) -> int:
     _refuse_manual_entry(study)
     plan = study.require_collection_plan()
     columns = template_columns(study)
@@ -95,7 +95,7 @@ def write_template_csv(study: Study, path: Path) -> int:
     # non-ASCII text such as "—" correctly instead of garbling it. Cells go through
     # to_cell, so a prompt that starts with "=" is shown as text, not run as a formula.
     with (
-        atomic_output_path(study.root, path) as staged,
+        atomic_output_path(study.root, path, overwrite=force) as staged,
         staged.open("w", encoding="utf-8-sig", newline="") as handle,
     ):
         writer = csv.DictWriter(handle, fieldnames=columns)

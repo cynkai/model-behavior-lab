@@ -35,7 +35,7 @@ COMMANDS = (
     ("analyze", "--json"),
     ("export", "--format", "csv", "--out"),
     ("export", "--format", "json", "--out"),
-    ("template", "--out"),
+    ("template", "--force", "--out"),
     ("report", "--force", "--out"),
 )
 

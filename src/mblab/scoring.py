@@ -84,8 +84,12 @@ def extract_answer(response_text: str, mode: str, label: str = "ANSWER") -> tupl
         lines = [ln for ln in response_text.splitlines() if ln.strip()]
         if not lines:
             return None, "empty response"
-        return strip_markdown_edges(lines[-1]), "last non-empty line"
+        value = strip_markdown_edges(lines[-1])
+        if not value:
+            return None, "last line contains only Markdown decoration"
+        return value, "last non-empty line"
 
+    response_text = response_text.replace("\r\n", "\n").replace("\r", "\n")
     matches = list(_answer_line_re(label).finditer(response_text))
     if not matches:
         return None, f"no '{label}:' line found"

@@ -165,11 +165,19 @@ because a formatting habit is not the same as a wrong answer.
 | `sequence` | Each item of `expected` named exactly once (whole words, any case, any separators such as commas, "and", or "1."), in that order; the same items in another order are wrong, a missing or repeated item is unreadable |
 | `manual` | Points from human graders against a rubric; pass if the mean ≥ `pass_threshold` |
 
+For a sequence, matches proceed from left to right. At a shared starting word, the
+longest registered name takes the whole span. With `["New York", "York"]`, the answer
+`New York` lacks a separate mention of York. `New York, York` satisfies the rule.
+
 Numeric answers accept signs, decimal points (`.5`, `5.`), scientific notation (`2.3e1`),
 and comma thousands separators. Repeated equal measurements count as one distinct
 number for a scalar rule. Answers retain their exact decimal value, including digits
 beyond floating-point precision; study targets and tolerances use the decimal spelling
 of the finite numbers accepted by the schema. Numeric lists preserve order and repeats.
+If grouping thousands gives the registered number of entries, that reading applies.
+Otherwise a compact tuple or list such as `(37,130)` or `[37,130]` uses each comma as
+a separator when all the answer's numbers are inside it. Write `(1,000, 2,000)` to
+make two grouped entries explicit.
 Distinct-answer counts retain numeric differences instead of rounding to six significant
 digits. Unsupported decimal exponents are unreadable. Benchmark diagnostics omit the
 error magnitude when computing it would require more than 10,000 digits of precision;
@@ -182,7 +190,8 @@ answer written another way ("Ben, Cho, Eun, Dev, and Ana", "It prints (37, 13)",
 `unreadable` — and the definition is rejected unless the rule scores every one of them
 that way (the bundled tasks list examples for all three). Distinct answers per task
 are counted from what the rule read (so "265" and "265 minutes" are one answer), and
-format failures are not counted as answers.
+format failures are not counted as answers. For regex tasks, distinct-answer counts
+use the exact extracted text because patterns can distinguish case and whitespace.
 
 **Non-completed responses** (error, refusal, incomplete) are not scorable: they are left
 out of accuracy and count as failures in task success rate.
@@ -205,7 +214,12 @@ absent from this summary.
 Eligible runs are completed responses included in the analysis. Unplaced records,
 duplicate run records, protocol deviations, errors, refusals, and incomplete responses
 are excluded. A usable grade must parse successfully, belong to the response, and have
-the task's `max_points`. Grader IDs are case-sensitive and ignore surrounding whitespace.
+the task's `max_points`. A grade imported from a verified blind sheet also carries a
+fingerprint of the task ID and title, rubric, scale, pass threshold, prompt shown and
+response. Line-ending changes preserve the fingerprint. A mismatch excludes that grade
+from scoring and pair counts, and `mblab validate` identifies the affected run.
+Older grades without a fingerprint still use the run, scale and duplicate checks.
+Grader IDs are case-sensitive and ignore surrounding whitespace.
 All entries for a repeated run and grader are discarded, even
 when their points agree or one uses the wrong scale. Both blind and unblinded grades
 are eligible. The scoring mean uses this same grade filter.

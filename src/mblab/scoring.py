@@ -139,6 +139,22 @@ def _parse_decimals(text: str) -> list[Decimal] | None:
         return None
 
 
+def _parse_list_decimals(text: str, count: int) -> list[Decimal] | None:
+    """Keep a matching grouped list, or read an explicitly delimited compact tuple."""
+    values = _parse_decimals(text)
+    if values is None or len(values) == count:
+        return values
+    number = _NUMBER_RE.pattern
+    compact = rf"\s*({number}(?:,{number})+)\s*"
+    enclosure = re.search(rf"\({compact}\)|\[{compact}\]", text)
+    if enclosure is None:
+        return values
+    if _NUMBER_RE.search(text, 0, enclosure.start()) or _NUMBER_RE.search(text, enclosure.end()):
+        return values
+    contents = enclosure.group(1) or enclosure.group(2)
+    return _parse_decimals(contents.replace(",", " "))
+
+
 def parse_single_decimal(text: str) -> tuple[Decimal | None, str]:
     """Read the numeric rule's human formats without rounding exact benchmark counts."""
     parsed = _parse_decimals(text)
@@ -260,7 +276,7 @@ def score_automatic(task: Task, response_text: str) -> ScoreResult:
 
     tolerance = format_score_number(rule.abs_tolerance)
     if isinstance(rule.expected, list):
-        values = _parse_decimals(answer)
+        values = _parse_list_decimals(answer, len(rule.expected))
         if values is None:
             return _unreadable(answer, "number outside the supported decimal range")
         if len(values) != len(rule.expected):

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -93,10 +95,25 @@ def test_validate_selected_tasks_without_writing_study(
 
 
 def test_unknown_selection_prints_no_partial_pack(study_dir: Path) -> None:
-    result = CliRunner().invoke(
-        app, ["tasks", "export", "-s", str(study_dir), "--task", "T1", "--task", "typo"]
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "mblab",
+            "tasks",
+            "export",
+            "-s",
+            str(study_dir),
+            "--task",
+            "T1",
+            "--task",
+            "typo",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
     )
-    assert result.exit_code == 2, result.output
+    assert result.returncode == 2, result.stderr
     assert result.stdout == ""
     assert "Unknown task ID(s): 'typo'" in result.stderr
 

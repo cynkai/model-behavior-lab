@@ -237,7 +237,8 @@ def score_automatic(task: Task, response_text: str) -> ScoreResult:
         flags = re.IGNORECASE if rule.ignore_case else 0
         ok = re.search(rule.pattern, answer, flags) is not None
         why = "matches the pattern" if ok else "does not match the pattern"
-        return _scored(ok, answer, why, " ".join(answer.split()).casefold())
+        # Arbitrary patterns can distinguish case and whitespace, even with inline flags.
+        return _scored(ok, answer, why, answer)
 
     if isinstance(rule, DateScoring):
         dates = sorted(set(_ISO_DATE_RE.findall(answer)))

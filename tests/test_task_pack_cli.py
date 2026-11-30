@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 from contextlib import contextmanager
 from pathlib import Path
 
+import pytest
 import yaml
 from typer.testing import CliRunner
 
@@ -53,6 +56,66 @@ def test_task_pack_rejects_invalid_answers_before_creating_study(
     result = runner.invoke(app, ["init", str(target), "--task-pack", str(pack)])
     assert result.exit_code == 2, result.output
     assert not target.exists()
+
+    preflight = runner.invoke(app, ["tasks", "validate", str(pack)])
+    assert preflight.exit_code == 2, preflight.output
+    assert "incompatible with the study definition" in preflight.output
+    assert "Incorrect answer" not in preflight.output
+    assert not target.exists()
+
+
+@pytest.mark.parametrize(
+    "template", ["chatgpt-model-selection-override", "openai-reasoning-effort"]
+)
+def test_validate_selected_tasks_without_writing_study(
+    study_dir: Path, tmp_path: Path, template: str
+) -> None:
+    runner = CliRunner()
+    selected = runner.invoke(
+        app,
+        ["tasks", "export", "-s", str(study_dir), "--task", "T3", "--task", "T1", "--task", "T3"],
+    )
+    assert selected.exit_code == 0, selected.output
+    assert [task["id"] for task in json.loads(selected.stdout)["tasks"]] == ["T1", "T3"]
+    pack = tmp_path / "pack.json"
+    pack.write_text(selected.stdout, encoding="utf-8")
+    before = set(tmp_path.iterdir())
+    checked = runner.invoke(app, ["tasks", "validate", str(pack), "--template", template])
+    assert checked.exit_code == 0, checked.output
+    assert checked.stdout == f"Valid task pack: 2 task(s) for {template}.\n"
+    assert pack.read_text(encoding="utf-8") == selected.stdout
+    assert set(tmp_path.iterdir()) == before
+
+    target = tmp_path / "new"
+    created = runner.invoke(
+        app, ["init", str(target), "--template", template, "--task-pack", str(pack)]
+    )
+    assert created.exit_code == 0, created.output
+    assert [task.id for task in Study.load(target).definition.tasks] == ["T1", "T3"]
+
+
+def test_unknown_selection_prints_no_partial_pack(study_dir: Path) -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "mblab",
+            "tasks",
+            "export",
+            "-s",
+            str(study_dir),
+            "--task",
+            "T1",
+            "--task",
+            "typo",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2, result.stderr
+    assert result.stdout == ""
+    assert "Unknown task ID(s): 'typo'" in result.stderr
 
 
 def test_task_pack_cannot_override_a_planned_study(study_dir: Path, tmp_path: Path) -> None:

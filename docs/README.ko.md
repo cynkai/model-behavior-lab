@@ -183,6 +183,7 @@ CSV의 시각에 UTC 오프셋이 없으면 `--default-tz +09:00` 또는 `--defa
 
 ```bash
 mblab tasks export -s my-study > pack.json
+mblab tasks validate pack.json
 mblab init custom-study --task-pack pack.json
 # 같은 문제 묶음을 공식 API 템플릿에도 적용할 수 있습니다.
 mblab init custom-api-study --template openai-reasoning-effort --task-pack pack.json
@@ -195,6 +196,11 @@ mblab plan -s custom-study
 선택적인 답안 예시와 과제 메타데이터)를 사용합니다. 내보내기는 현재 `experiment.yaml`만
 읽고 검증하며 과제 순서를 보존합니다. 응답, 실행 기록, 채점 결과 등 실행 데이터는 포함하지
 않습니다. 공유하기 전 프롬프트와 기준 답안을 확인하세요.
+
+`mblab tasks export -s my-study --task T1 --task T3`으로 선택한 과제만 공유할 수
+있습니다. 실험 정의의 과제 순서가 유지되며, 알 수 없는 ID가 있으면 문제 묶음을 출력하지
+않습니다. 실험을 만들기 전에 `tasks validate`와 `init`에 같은 `--template`을 지정해
+사용할 템플릿으로 기준 답안과 채점 예시를 검증하세요.
 
 `--task-pack`은 두 기본 템플릿 모두에서 전체 과제 목록을 교체합니다. 내보낸 파일을 수정하거나
 같은 스키마로 직접 만들 수 있습니다. 파일을 쓰기 전에 문제 묶음과 최종 실험 정의를 검증하며,

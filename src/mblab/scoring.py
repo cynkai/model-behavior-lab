@@ -187,18 +187,22 @@ def format_score_number(value: float) -> str:
 
 def find_sequence(text: str, items: Sequence[str]) -> tuple[list[str] | None, str]:
     """The items in the order ``text`` names them, or ``None`` if one is missing or repeated."""
-    positions: dict[str, int] = {}
-    problems = []
-    for item in items:
-        pattern = r"(?<!\w)" + r"\s+".join(map(re.escape, item.split())) + r"(?!\w)"
-        found = [m.start() for m in re.finditer(pattern, text, re.IGNORECASE)]
-        if len(found) != 1:
-            problems.append(f"{item} named {len(found)} times")
-        else:
-            positions[item] = found[0]
+    # At each position, consume the longest whole item so "New York" cannot
+    # also supply a separate mention of "York".
+    longest_first = sorted(items, key=len, reverse=True)
+    alternatives = [
+        r"(" + r"\s+".join(map(re.escape, item.split())) + r")" for item in longest_first
+    ]
+    pattern = r"(?<!\w)(?:" + "|".join(alternatives) + r")(?!\w)"
+    found: list[str] = []
+    for match in re.finditer(pattern, text, re.IGNORECASE):
+        assert match.lastindex is not None
+        found.append(longest_first[match.lastindex - 1])
+    counts = Counter(found)
+    problems = [f"{item} named {counts[item]} times" for item in items if counts[item] != 1]
     if problems:
         return None, "; ".join(problems)
-    return sorted(items, key=positions.__getitem__), "each item named once"
+    return found, "each item named once"
 
 
 def _scored(ok: bool, answer: str, why: str, canonical: str) -> ScoreResult:

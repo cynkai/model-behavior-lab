@@ -126,6 +126,9 @@ StudyOpt = Annotated[
     Path,
     typer.Option("--study", "-s", help="Study directory.", envvar="MBLAB_STUDY", show_default=True),
 ]
+TemplateOpt = Annotated[
+    str, typer.Option(help=f"Experiment template ({', '.join(available_templates())}).")
+]
 
 
 def _errors(func: F) -> F:
@@ -256,9 +259,7 @@ def _optional_float(text: str, what: str) -> float | None:
 @_errors
 def init(
     directory: Annotated[Path, typer.Argument(help="Directory to create the study in.")],
-    template: Annotated[
-        str, typer.Option(help=f"Experiment template ({', '.join(available_templates())}).")
-    ] = DEFAULT_TEMPLATE,
+    template: TemplateOpt = DEFAULT_TEMPLATE,
     force: Annotated[bool, typer.Option(help="Overwrite an existing experiment.yaml.")] = False,
     task_pack: Annotated[
         Path | None,
@@ -1709,13 +1710,37 @@ def tasks_build(
 
 @tasks_app.command("export")
 @_errors
-def tasks_export(study: StudyOpt = Path(".")) -> None:
+def tasks_export(
+    study: StudyOpt = Path("."),
+    task_ids: Annotated[
+        list[str] | None, typer.Option("--task", help="Task ID to include. Repeat to select more.")
+    ] = None,
+) -> None:
     """Print the study's task definitions as a portable JSON task pack."""
     try:
         definition = load_definition(study / DEFINITION_FILE)
     except (OSError, UnicodeError) as exc:
         raise StudyError(f"Could not read the study definition: {exc}") from None
-    typer.echo(TaskPack(tasks=definition.tasks).model_dump_json(indent=2))
+    tasks = definition.tasks
+    if task_ids:
+        selected = set(task_ids)
+        unknown = selected - {task.id for task in tasks}
+        if unknown:
+            raise StudyError("Unknown task ID(s): " + ", ".join(repr(i) for i in sorted(unknown)))
+        tasks = [task for task in tasks if task.id in selected]
+    typer.echo(TaskPack(tasks=tasks).model_dump_json(indent=2))
+
+
+@tasks_app.command("validate")
+@_errors
+def tasks_validate(
+    pack: Annotated[Path, typer.Argument(help="Local JSON task pack to check.")],
+    template: TemplateOpt = DEFAULT_TEMPLATE,
+) -> None:
+    """Check a task pack against a template without creating a study."""
+    definition = parse_definition(template_text(template), template)
+    validated = definition_with_pack(definition, load_task_pack(pack))
+    typer.echo(f"Valid task pack: {len(validated.tasks)} task(s) for {template}.")
 
 
 grade_app = typer.Typer(

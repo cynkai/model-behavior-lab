@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Task pack preparation
+
+- `mblab tasks export --task ID` can select specific tasks in definition order.
+- `mblab tasks validate` checks a pack with the selected experiment template's normal
+  initialization rules without creating a study.
+
 ### Answer scoring and blind grades
 
 - Sequence rules count each name as a separate mention, including when registered

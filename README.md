@@ -163,7 +163,8 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 | Command | What it does |
 |---|---|
 | `mblab init DIR [--task-pack FILE]` | Create `experiment.yaml` from a template, optionally replacing all tasks with a local JSON pack |
-| `mblab tasks export -s STUDY` | Print the validated definition's ordered tasks as a JSON pack; no run data |
+| `mblab tasks export -s STUDY [--task ID]` | Print the validated definition's ordered tasks as a JSON pack, optionally selecting specific IDs |
+| `mblab tasks validate FILE [--template NAME]` | Check a local task pack and its scoring examples against a template without creating a study |
 | `mblab tasks plugins` / `mblab tasks build NAME --out FILE` | List installed dataset plugins or run one to create a reusable task pack |
 | `mblab pilot` | Create a separate pilot study (`<study>-pilot`, one repetition) to try the protocol and see which labels the client displays |
 | `mblab labels` | List every displayed model label verbatim, with conditions, places shown, and the option it matches |
@@ -201,6 +202,7 @@ Export a study's tasks, edit the pack if needed, and start a new study with them
 
 ```bash
 mblab tasks export -s my-study > pack.json
+mblab tasks validate pack.json
 mblab init custom-study --task-pack pack.json
 # Or use the official-API template with the same pack:
 mblab init custom-api-study --template openai-reasoning-effort --task-pack pack.json
@@ -213,6 +215,11 @@ array. Each entry uses the experiment's task fields: ID, title, prompt, scoring 
 reference answer, and optional answer examples and task metadata. Export preserves task
 order and reads only the validated current `experiment.yaml`; it includes no responses,
 records, grades, or other run data. Review prompts and reference answers before sharing.
+
+To share only selected tasks, use `mblab tasks export -s my-study --task T1 --task T3`.
+Selection keeps the definition's task order and rejects unknown IDs before printing a
+pack. Use the same `--template` with `tasks validate` and `init` to check the intended
+template before creating the study.
 
 `--task-pack` works with both bundled templates and replaces the entire task list.
 You can edit an exported pack or author one using the same schema. The pack and resulting

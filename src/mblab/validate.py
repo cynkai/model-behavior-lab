@@ -24,7 +24,7 @@ from mblab.records import (
     unplaced_records,
 )
 from mblab.schema import ManualGrade, RunRecord
-from mblab.scoring import usable_manual_grades
+from mblab.scoring import grading_material_sha256, usable_manual_grades
 from mblab.study import RECORDS_FILE, Study
 
 Severity = Literal["error", "warning", "info"]
@@ -527,6 +527,7 @@ def _check_grades(study: Study, report: ValidationReport) -> None:
     records_by_id: dict[str, RunRecord] = {r.run_id: r for r in study.records}
     tasks = {t.id: t for t in study.definition.tasks}
     seen_pairs: Counter[tuple[str, str]] = Counter()
+    material_hashes: dict[str, str] = {}
     grades_by_run: dict[str, list[ManualGrade]] = defaultdict(list)
     for grade in study.grades:
         grades_by_run[grade.run_id].append(grade)
@@ -553,6 +554,18 @@ def _check_grades(study: Study, report: ValidationReport) -> None:
                 f"{task.id} uses {task.scoring.max_points:g}. The grade is ignored.",
                 grade.run_id,
             )
+        elif grade.material_sha256 is not None:
+            if grade.run_id not in material_hashes:
+                material_hashes[grade.run_id] = grading_material_sha256(task, task.scoring, rec)
+            if grade.material_sha256 != material_hashes[grade.run_id]:
+                report.add(
+                    "error",
+                    "grade_material_mismatch",
+                    f"Run {grade.run_id}: the task or response differs from the material used by "
+                    f"grader {grade.grader_id}. The grade is ignored. Restore the original material, "
+                    "or archive this study and regrade the corrected material in a working copy.",
+                    grade.run_id,
+                )
     for (run_id, grader), count in seen_pairs.items():
         if count > 1:
             report.add(
@@ -567,7 +580,12 @@ def _check_grades(study: Study, report: ValidationReport) -> None:
         r.run_id
         for r in included_completions(study)
         if tasks[r.task_id].scoring.method == "manual"
-        and not usable_manual_grades(r.run_id, tasks[r.task_id].scoring, grades_by_run[r.run_id])
+        and not usable_manual_grades(
+            r.run_id,
+            tasks[r.task_id].scoring,
+            grades_by_run[r.run_id],
+            material_sha256=material_hashes.get(r.run_id),
+        )
     ]
     if pending:
         report.add(

@@ -18,6 +18,8 @@ Outcomes are kept apart on purpose:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections import Counter
 from collections.abc import Sequence
@@ -26,6 +28,8 @@ from decimal import Decimal, InvalidOperation, localcontext
 from statistics import mean
 from typing import Literal
 
+from mblab.csvcells import sheet_text
+from mblab.formatting import rubric_points
 from mblab.schema import (
     DateScoring,
     ExactMatchScoring,
@@ -301,10 +305,36 @@ def score_automatic(task: Task, response_text: str) -> ScoreResult:
     return _scored(ok, answer, why, got)
 
 
+def grading_material(task: Task, rule: ManualScoring, record: RunRecord) -> dict[str, str]:
+    """The complete material shown on a blind sheet and checked on import."""
+    return {
+        "task_id": task.id,
+        "task_title": task.title,
+        "rubric": rule.rubric,
+        "max_points": rubric_points(rule.max_points),
+        "pass_threshold": rubric_points(rule.pass_threshold),
+        "prompt_text": record.prompt_text,
+        "response_text": record.response_text or "",
+    }
+
+
+def grading_material_sha256(task: Task, rule: ManualScoring, record: RunRecord) -> str:
+    """Bind points to the verified sheet contents, allowing spreadsheet line endings."""
+    material = {
+        key: sheet_text(value) for key, value in grading_material(task, rule, record).items()
+    }
+    payload = json.dumps(material, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def usable_manual_grades(
-    run_id: str, rule: ManualScoring, grades: Sequence[ManualGrade]
+    run_id: str,
+    rule: ManualScoring,
+    grades: Sequence[ManualGrade],
+    *,
+    material_sha256: str | None = None,
 ) -> list[ManualGrade]:
-    """Keep matching-scale grades for this run, excluding every duplicate grader entry."""
+    """Keep unique, matching-scale grades whose verified material still matches."""
     copies = Counter((grade.run_id, grade.grader_id) for grade in grades)
     return [
         grade
@@ -312,7 +342,19 @@ def usable_manual_grades(
         if grade.run_id == run_id
         and copies[(grade.run_id, grade.grader_id)] == 1
         and grade.max_points == rule.max_points
+        and (grade.material_sha256 is None or grade.material_sha256 == material_sha256)
     ]
+
+
+def current_manual_grades(
+    task: Task, rule: ManualScoring, record: RunRecord, grades: Sequence[ManualGrade]
+) -> list[ManualGrade]:
+    """Verify material only when a saved grade for this response carries a digest."""
+    has_stamp = any(
+        grade.run_id == record.run_id and grade.material_sha256 is not None for grade in grades
+    )
+    digest = grading_material_sha256(task, rule, record) if has_stamp else None
+    return usable_manual_grades(record.run_id, rule, grades, material_sha256=digest)
 
 
 def score_record(task: Task, record: RunRecord, grades: Sequence[ManualGrade] = ()) -> ScoreResult:
@@ -324,7 +366,7 @@ def score_record(task: Task, record: RunRecord, grades: Sequence[ManualGrade] = 
         return score_automatic(task, record.response_text)
 
     rule = task.scoring
-    usable = usable_manual_grades(record.run_id, rule, grades)
+    usable = current_manual_grades(task, rule, record, grades)
     if not usable:
         return ScoreResult("pending_manual", None, None, None, "awaiting manual grade", "none")
     mean_points = mean(g.points for g in usable)

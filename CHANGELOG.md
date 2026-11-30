@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Answer scoring and blind grades
+
+- Sequence rules count each name as a separate mention, including when registered
+  names share words. Numeric list rules accept compact tuples such as `(37,130)`
+  while preserving grouped numbers that fit the registered list length.
+- Regex answer frequencies preserve case and whitespace. Labelled answers work with
+  CR, LF and CRLF line endings. A Markdown-only final line counts as a format failure
+  under the last-line rule.
+- New grades imported from a verified blind sheet retain a fingerprint of the graded
+  material. After a rubric or response changes, validation identifies affected grades
+  and scoring and agreement exclude them. Historical grades remain readable.
+
 ### Offline observation collection
 
 - Manual collection checks the stored run matrix before showing prompts, preparing

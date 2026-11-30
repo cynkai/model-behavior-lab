@@ -24,11 +24,11 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from mblab.csvcells import from_cell, read_csv_sheet, sheet_text, to_cell
-from mblab.formatting import rubric_points
 from mblab.import_json import parse_import_json
 from mblab.plan import seeded_shuffle
 from mblab.records import included_completions, parse_decimal
-from mblab.schema import ManualGrade, ManualScoring, RunRecord, Task
+from mblab.schema import ManualGrade, ManualScoring
+from mblab.scoring import grading_material, grading_material_sha256
 from mblab.study import (
     GRADING_DIR,
     Study,
@@ -52,18 +52,6 @@ SHEET_COLUMNS = [
     "grader_id",
     "notes",
 ]
-
-
-def _grading_material(task: Task, rule: ManualScoring, record: RunRecord) -> dict[str, str]:
-    return {
-        "task_id": task.id,
-        "task_title": task.title,
-        "rubric": rule.rubric,
-        "max_points": rubric_points(rule.max_points),
-        "pass_threshold": rubric_points(rule.pass_threshold),
-        "prompt_text": record.prompt_text,
-        "response_text": record.response_text or "",
-    }
 
 
 def export_blind_sheet(
@@ -99,7 +87,7 @@ def export_blind_sheet(
             row = {
                 "grading_id": gid,
                 "sheet_id": sheet_id,
-                **_grading_material(task, rule, rec),
+                **grading_material(task, rule, rec),
                 "points": "",
                 "grader_id": "",
                 "notes": "",
@@ -235,7 +223,7 @@ def import_blind_sheet(
             result.errors.append(f"row {number}: task {task.id} is not manually graded")
             continue
         if sheet_id is not None:
-            changed_field = _material_difference(row, _grading_material(task, task.scoring, record))
+            changed_field = _material_difference(row, grading_material(task, task.scoring, record))
             if changed_field is not None:
                 result.errors.append(
                     f"row {number}: {changed_field} does not match the current study. "
@@ -269,6 +257,11 @@ def import_blind_sheet(
                 blind=True,
                 graded_at=now,
                 notes=(row.get("notes") or "").strip() or None,
+                material_sha256=(
+                    grading_material_sha256(task, task.scoring, record)
+                    if sheet_id is not None
+                    else None
+                ),
             )
         )
     return result

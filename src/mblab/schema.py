@@ -882,6 +882,11 @@ class ManualGrade(VersionedModel):
     blind: bool
     graded_at: AwareDatetime
     notes: str | None = None
+    material_sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None = None
+
+    @model_serializer(mode="wrap")
+    def _serialize(self, handler: Any) -> dict[str, Any]:
+        return _drop_unset(handler(self), "material_sha256")
 
     @model_validator(mode="after")
     def _points_in_range(self) -> ManualGrade:

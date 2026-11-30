@@ -18,6 +18,8 @@ Outcomes are kept apart on purpose:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from collections import Counter
 from collections.abc import Sequence
@@ -26,6 +28,8 @@ from decimal import Decimal, InvalidOperation, localcontext
 from statistics import mean
 from typing import Literal
 
+from mblab.csvcells import sheet_text
+from mblab.formatting import rubric_points
 from mblab.schema import (
     DateScoring,
     ExactMatchScoring,
@@ -84,8 +88,12 @@ def extract_answer(response_text: str, mode: str, label: str = "ANSWER") -> tupl
         lines = [ln for ln in response_text.splitlines() if ln.strip()]
         if not lines:
             return None, "empty response"
-        return strip_markdown_edges(lines[-1]), "last non-empty line"
+        value = strip_markdown_edges(lines[-1])
+        if not value:
+            return None, "last line contains only Markdown decoration"
+        return value, "last non-empty line"
 
+    response_text = response_text.replace("\r\n", "\n").replace("\r", "\n")
     matches = list(_answer_line_re(label).finditer(response_text))
     if not matches:
         return None, f"no '{label}:' line found"
@@ -133,6 +141,22 @@ def _parse_decimals(text: str) -> list[Decimal] | None:
         return [Decimal(m.replace("−", "-")) for m in _NUMBER_RE.findall(cleaned)]
     except InvalidOperation:
         return None
+
+
+def _parse_list_decimals(text: str, count: int) -> list[Decimal] | None:
+    """Keep a matching grouped list, or read an explicitly delimited compact tuple."""
+    values = _parse_decimals(text)
+    if values is None or len(values) == count:
+        return values
+    number = _NUMBER_RE.pattern
+    compact = rf"\s*({number}(?:,{number})+)\s*"
+    enclosure = re.search(rf"\({compact}\)|\[{compact}\]", text)
+    if enclosure is None:
+        return values
+    if _NUMBER_RE.search(text, 0, enclosure.start()) or _NUMBER_RE.search(text, enclosure.end()):
+        return values
+    contents = enclosure.group(1) or enclosure.group(2)
+    return _parse_decimals(contents.replace(",", " "))
 
 
 def parse_single_decimal(text: str) -> tuple[Decimal | None, str]:
@@ -187,18 +211,22 @@ def format_score_number(value: float) -> str:
 
 def find_sequence(text: str, items: Sequence[str]) -> tuple[list[str] | None, str]:
     """The items in the order ``text`` names them, or ``None`` if one is missing or repeated."""
-    positions: dict[str, int] = {}
-    problems = []
-    for item in items:
-        pattern = r"(?<!\w)" + r"\s+".join(map(re.escape, item.split())) + r"(?!\w)"
-        found = [m.start() for m in re.finditer(pattern, text, re.IGNORECASE)]
-        if len(found) != 1:
-            problems.append(f"{item} named {len(found)} times")
-        else:
-            positions[item] = found[0]
+    # At each position, consume the longest whole item so "New York" cannot
+    # also supply a separate mention of "York".
+    longest_first = sorted(items, key=len, reverse=True)
+    alternatives = [
+        r"(" + r"\s+".join(map(re.escape, item.split())) + r")" for item in longest_first
+    ]
+    pattern = r"(?<!\w)(?:" + "|".join(alternatives) + r")(?!\w)"
+    found: list[str] = []
+    for match in re.finditer(pattern, text, re.IGNORECASE):
+        assert match.lastindex is not None
+        found.append(longest_first[match.lastindex - 1])
+    counts = Counter(found)
+    problems = [f"{item} named {counts[item]} times" for item in items if counts[item] != 1]
     if problems:
         return None, "; ".join(problems)
-    return sorted(items, key=positions.__getitem__), "each item named once"
+    return found, "each item named once"
 
 
 def _scored(ok: bool, answer: str, why: str, canonical: str) -> ScoreResult:
@@ -229,7 +257,8 @@ def score_automatic(task: Task, response_text: str) -> ScoreResult:
         flags = re.IGNORECASE if rule.ignore_case else 0
         ok = re.search(rule.pattern, answer, flags) is not None
         why = "matches the pattern" if ok else "does not match the pattern"
-        return _scored(ok, answer, why, " ".join(answer.split()).casefold())
+        # Arbitrary patterns can distinguish case and whitespace, even with inline flags.
+        return _scored(ok, answer, why, answer)
 
     if isinstance(rule, DateScoring):
         dates = sorted(set(_ISO_DATE_RE.findall(answer)))
@@ -251,7 +280,7 @@ def score_automatic(task: Task, response_text: str) -> ScoreResult:
 
     tolerance = format_score_number(rule.abs_tolerance)
     if isinstance(rule.expected, list):
-        values = _parse_decimals(answer)
+        values = _parse_list_decimals(answer, len(rule.expected))
         if values is None:
             return _unreadable(answer, "number outside the supported decimal range")
         if len(values) != len(rule.expected):
@@ -276,10 +305,36 @@ def score_automatic(task: Task, response_text: str) -> ScoreResult:
     return _scored(ok, answer, why, got)
 
 
+def grading_material(task: Task, rule: ManualScoring, record: RunRecord) -> dict[str, str]:
+    """The complete material shown on a blind sheet and checked on import."""
+    return {
+        "task_id": task.id,
+        "task_title": task.title,
+        "rubric": rule.rubric,
+        "max_points": rubric_points(rule.max_points),
+        "pass_threshold": rubric_points(rule.pass_threshold),
+        "prompt_text": record.prompt_text,
+        "response_text": record.response_text or "",
+    }
+
+
+def grading_material_sha256(task: Task, rule: ManualScoring, record: RunRecord) -> str:
+    """Bind points to the verified sheet contents, allowing spreadsheet line endings."""
+    material = {
+        key: sheet_text(value) for key, value in grading_material(task, rule, record).items()
+    }
+    payload = json.dumps(material, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def usable_manual_grades(
-    run_id: str, rule: ManualScoring, grades: Sequence[ManualGrade]
+    run_id: str,
+    rule: ManualScoring,
+    grades: Sequence[ManualGrade],
+    *,
+    material_sha256: str | None = None,
 ) -> list[ManualGrade]:
-    """Keep matching-scale grades for this run, excluding every duplicate grader entry."""
+    """Keep unique, matching-scale grades whose verified material still matches."""
     copies = Counter((grade.run_id, grade.grader_id) for grade in grades)
     return [
         grade
@@ -287,7 +342,19 @@ def usable_manual_grades(
         if grade.run_id == run_id
         and copies[(grade.run_id, grade.grader_id)] == 1
         and grade.max_points == rule.max_points
+        and (grade.material_sha256 is None or grade.material_sha256 == material_sha256)
     ]
+
+
+def current_manual_grades(
+    task: Task, rule: ManualScoring, record: RunRecord, grades: Sequence[ManualGrade]
+) -> list[ManualGrade]:
+    """Verify material only when a saved grade for this response carries a digest."""
+    has_stamp = any(
+        grade.run_id == record.run_id and grade.material_sha256 is not None for grade in grades
+    )
+    digest = grading_material_sha256(task, rule, record) if has_stamp else None
+    return usable_manual_grades(record.run_id, rule, grades, material_sha256=digest)
 
 
 def score_record(task: Task, record: RunRecord, grades: Sequence[ManualGrade] = ()) -> ScoreResult:
@@ -299,7 +366,7 @@ def score_record(task: Task, record: RunRecord, grades: Sequence[ManualGrade] = 
         return score_automatic(task, record.response_text)
 
     rule = task.scoring
-    usable = usable_manual_grades(record.run_id, rule, grades)
+    usable = current_manual_grades(task, rule, record, grades)
     if not usable:
         return ScoreResult("pending_manual", None, None, None, "awaiting manual grade", "none")
     mean_points = mean(g.points for g in usable)

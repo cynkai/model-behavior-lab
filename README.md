@@ -441,6 +441,11 @@ Everything is a local file. There is no database and no server-side component.
   was collected under, and reports list what changed since planning.
 - **Corrections after grading.** Once a grade is stored, a replacement must preserve
   the task, prompt and response the grader saw. You can still correct observation metadata.
+  New points imported from a verified blind sheet carry a fingerprint of the material
+  shown to the grader. If the rubric, threshold or other graded material changes,
+  `mblab validate` identifies the affected run, and analysis and grader agreement omit
+  those points. Restoring the original material makes the points usable again.
+  Historical grades without a fingerprint retain their original checks.
   To regrade corrected material, archive the original study, remove the affected grades in
   a working copy, correct the record, and export a fresh blind sheet. An API study with grades for
   a planned run whose record is missing must recover or review those grades before sending.

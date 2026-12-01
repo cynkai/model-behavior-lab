@@ -547,6 +547,18 @@ def test_report_check_passes_on_the_committed_report():
     assert "matches the report made now" in result.output
 
 
+def test_transferred_benchmark_reproduces_the_same_report(tmp_path: Path) -> None:
+    received = tmp_path / "renamed copy"
+    shutil.copytree(BENCH, received)
+    report = received / "reports" / "preliminary.md"
+    original = report.read_bytes(), report.stat().st_mtime_ns
+    runner = CliRunner()
+    for options in (["--check"], []):
+        result = runner.invoke(app, ["benchmark", "report", str(received), *options])
+        assert result.exit_code == 0, result.output
+        assert (report.read_bytes(), report.stat().st_mtime_ns) == original
+
+
 def test_report_check_fails_on_an_edited_report(tmp_path):
     root = _copy(tmp_path)
     report = root / "reports" / "preliminary.md"

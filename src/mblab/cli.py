@@ -30,11 +30,11 @@ from mblab.agreement import summarize_agreement
 from mblab.analysis import LABEL_CLASSES, Analysis, AnalysisSettings, analyze
 from mblab.api_trend import summarize_api_trend
 from mblab.benchmark import (
-    BENCHMARK_FILE,
+    BENCHMARK_INPUT_FILES,
     Benchmark,
     evaluate,
     is_benchmark_dir,
-    make_reports,
+    prepare_reports,
     report_path,
     runs_frame,
     saved_report_text,
@@ -64,7 +64,12 @@ from mblab.formatting import (
     tokens,
 )
 from mblab.grading import export_blind_sheet, import_blind_sheet
-from mblab.manifest import check_manifest, create_manifest
+from mblab.manifest import (
+    check_benchmark_manifest,
+    check_manifest,
+    create_benchmark_manifest,
+    create_manifest,
+)
 from mblab.pilot import PILOT_BANNER, create_pilot_study, displayed_labels
 from mblab.plan import generate_plan
 from mblab.provenance import code_version
@@ -1824,39 +1829,51 @@ def grade_agreement(study: StudyOpt = Path(".")) -> None:
 # -- commands: report and dashboard ----------------------------------------------------
 
 
-@app.command()
-@_errors
-def manifest(
-    study: StudyOpt = Path("."),
-    out: Annotated[Path | None, typer.Option(help="Save the manifest to a new file.")] = None,
-    check: Annotated[
-        Path | None, typer.Option(help="Compare inputs with a saved manifest. Exit 1 on mismatch.")
-    ] = None,
-) -> None:
-    """Print the SHA-256 hashes of study input files, save them, or check a copy."""
+ManifestOut = Annotated[Path | None, typer.Option(help="Save the manifest to a new file.")]
+ManifestCheck = Annotated[
+    Path | None, typer.Option(help="Compare inputs with a saved manifest. Exit 1 on mismatch.")
+]
+
+
+def _input_manifest(root: Path, out: Path | None, check: Path | None, *, benchmark: bool) -> None:
+    kind = "benchmark" if benchmark else "study"
     if check is not None:
         if out is not None:
             raise StudyError("Choose either --check or --out.")
-        differences = check_manifest(study, check)
+        verify = check_benchmark_manifest if benchmark else check_manifest
+        differences = verify(root, check)
         if differences:
             for name, difference in differences.items():
                 typer.echo(f"{name}: {difference}")
             raise typer.Exit(1)
-        typer.echo("All study inputs match the manifest.")
+        typer.echo(f"All {kind} inputs match the manifest.")
         return
 
-    document = create_manifest(study).model_dump_json(indent=2)
+    document = create_benchmark_manifest(root) if benchmark else create_manifest(root)
+    text = document.model_dump_json(indent=2)
     if out is None:
-        typer.echo(document)
+        typer.echo(text)
         return
     try:
-        check_output_path(study, out)
-        atomic_write_bytes(out, (document + "\n").encode("utf-8"), overwrite=False)
+        if benchmark:
+            check_output_path(root, out, reserved=BENCHMARK_INPUT_FILES, kind=kind)
+        else:
+            check_output_path(root, out)
+        atomic_write_bytes(out, (text + "\n").encode("utf-8"), overwrite=False)
     except FileExistsError:
         raise StudyError(f"{out} already exists; choose a new manifest path.") from None
     except (OSError, RuntimeError) as exc:
         raise StudyError(f"Could not write the manifest to {out}: {exc}") from None
     typer.echo(f"Wrote manifest to {out}.")
+
+
+@app.command()
+@_errors
+def manifest(
+    study: StudyOpt = Path("."), out: ManifestOut = None, check: ManifestCheck = None
+) -> None:
+    """Print the SHA-256 hashes of study input files, save them, or check a copy."""
+    _input_manifest(study, out, check, benchmark=False)
 
 
 #: Diff lines shown by ``mblab report --check`` before the rest is summarised.
@@ -2065,6 +2082,15 @@ BenchmarkDir = Annotated[
 ]
 
 
+@benchmark_app.command("manifest")
+@_errors
+def benchmark_manifest(
+    directory: BenchmarkDir, out: ManifestOut = None, check: ManifestCheck = None
+) -> None:
+    """Fingerprint benchmark.yaml and runs.jsonl, save the hashes, or check a copy."""
+    _input_manifest(directory, out, check, benchmark=True)
+
+
 @benchmark_app.command("show")
 @_errors
 def benchmark_show(
@@ -2148,35 +2174,40 @@ def benchmark_report(
     """Write the reports benchmark.yaml lists; each covers the runs of its batches."""
     if check and force:
         raise StudyError("--check writes nothing, so it cannot be combined with --force")
-    b = Benchmark.load(directory)
-    if not b.definition.reports and report_id is None:
-        raise StudyError(f"{BENCHMARK_FILE} lists no reports")
     if not check:
-        for path in write_reports(b, report_id, force=force):
+        for path in write_reports(directory, report_id, force=force):
             console.print(f"Report ready: {escape(str(path))}")
         return
     differing = 0
-    for spec, text in make_reports(b, report_id):
-        path = report_path(b, spec)
-        if not path.is_file():
-            console.print(f"[red]{escape(str(path))} not found[/]")
+    messages: list[tuple[str, bool]] = []
+    with prepare_reports(directory, report_id) as (b, reports):
+        for spec, text in reports:
+            path = report_path(b, spec)
+            if not path.is_file():
+                messages.append((f"[red]{escape(str(path))} not found[/]", True))
+                differing += 1
+                continue
+            existing = saved_report_text(path)
+            if existing is None:
+                messages.append((f"[red]{escape(str(path))} is not valid UTF-8[/]", True))
+                differing += 1
+                continue
+            comparison = compare_reports(existing, text, ignore_volatile=False)
+            if comparison.same:
+                messages.append(
+                    (f"[green]{escape(str(path))} matches the report made now.[/]", True)
+                )
+                continue
             differing += 1
-            continue
-        existing = saved_report_text(path)
-        if existing is None:
-            console.print(f"[red]{escape(str(path))} is not valid UTF-8[/]")
-            differing += 1
-            continue
-        comparison = compare_reports(existing, text, ignore_volatile=False)
-        if comparison.same:
-            console.print(f"[green]{escape(str(path))} matches the report made now.[/]")
-            continue
-        differing += 1
-        console.print(
-            f"[red]{escape(str(path))} differs from the report made now[/] in "
-            f"{comparison.changed_lines} line(s):"
-        )
-        for line in comparison.diff[:CHECK_DIFF_LINES]:
-            console.print(line, markup=False)
+            messages.append(
+                (
+                    f"[red]{escape(str(path))} differs from the report made now[/] in "
+                    f"{comparison.changed_lines} line(s):",
+                    True,
+                )
+            )
+            messages.extend((line, False) for line in comparison.diff[:CHECK_DIFF_LINES])
+    for message, markup in messages:
+        console.print(message, markup=markup)
     if differing:
         raise typer.Exit(1)

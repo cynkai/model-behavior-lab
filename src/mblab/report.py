@@ -102,15 +102,17 @@ def _sha256_file(path: Path) -> str | None:
 def _input_stamp(path: Path) -> tuple[int, int, int, int, int] | None:
     try:
         stat = path.stat()
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return None
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
 @contextmanager
-def stable_report_inputs(root: Path) -> Iterator[None]:
+def stable_report_inputs(
+    root: Path, input_files: Sequence[str] = STUDY_INPUT_FILES, source: str = "Study"
+) -> Iterator[None]:
     """Reject concurrent source edits across load, analysis, and report hashing without writes."""
-    paths = [root / name for name in STUDY_INPUT_FILES]
+    paths = [root / name for name in input_files]
     before = [_input_stamp(path) for path in paths]
     try:
         yield
@@ -122,7 +124,7 @@ def stable_report_inputs(root: Path) -> Iterator[None]:
         ]
         if changed:
             raise StudyError(
-                f"Study inputs changed while preparing the report: {', '.join(changed)}. "
+                f"{source} inputs changed while preparing the report: {', '.join(changed)}. "
                 "Retry after collection or editing has stopped; no report was written or checked."
             )
 

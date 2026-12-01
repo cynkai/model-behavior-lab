@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Verifying benchmark inputs
+
+- `mblab benchmark manifest DIR` fingerprints the exact bytes of `benchmark.yaml`
+  and `runs.jsonl`. Save a reference with `--out FILE` and check a transferred copy
+  with `--check FILE`.
+- Benchmark report generation and verification stop if either input changes during
+  loading, rendering or comparison with the saved Markdown. Reproduction commands
+  use the registered benchmark ID so a renamed copy reproduces the same report.
+
 ### API evidence and study comparisons
 
 - API coverage counts runs with any reported field, including zero token counts.

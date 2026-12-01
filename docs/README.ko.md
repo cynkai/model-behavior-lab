@@ -172,6 +172,7 @@ mblab report -s my-study
 | `mblab dashboard` | 실험 또는 벤치마크 디렉터리의 로컬 웹 대시보드(`dashboard` 추가 설치 필요) |
 | `mblab demo DIR` | 합성 데모 실험 생성 |
 | `mblab benchmark show DIR [--batch NAME]` / `mblab benchmark report DIR [--report ID] [--check 또는 --force]` | 선택한 회차의 실행을 채점합니다. 보고서 ID를 지정하면 해당 보고서만 처리하고, 생략하면 전체를 처리합니다. `--check`로 차이를 검토하고 `--force`로 기존 내용을 교체할 수 있습니다. |
+| `mblab benchmark manifest DIR [--out FILE \| --check FILE]` | 벤치마크 정의와 실행 기록의 SHA-256 해시를 출력하거나 저장하고, 사본을 원본과 대조합니다. |
 
 CSV의 시각에 UTC 오프셋이 없으면 `--default-tz +09:00` 또는 `--default-tz Asia/Seoul`처럼
 시간대를 지정하세요. 시계 조정으로 같은 시각이 두 번 나타나거나 특정 시각이 생략되는 경우에는
@@ -698,6 +699,12 @@ Streamlit 사용 통계 전송은 끈 상태로 시작합니다. 화면 구성:
 있습니다. 선택 파일의 누락과 빈 파일도 구별합니다. 종료 코드는 일치하면 0, 차이가 있으면
 1, 명세가 잘못되었거나 파일을 읽을 수 없으면 2입니다. 수집자의 신원과 관측 경위는 별도의
 근거로 확인해야 합니다.
+
+벤치마크를 전달할 때는 `mblab benchmark manifest DIR --out inputs.json`으로
+`benchmark.yaml`과 `runs.jsonl`의 해시를 저장하세요. 받은 쪽은
+`mblab benchmark manifest RECEIVED_DIR --check inputs.json`으로 두 파일의 바이트가
+일치하는지 확인할 수 있습니다. 생성된 Markdown 보고서도 확인하려면
+`mblab benchmark report RECEIVED_DIR --check`를 실행하세요.
 
 ## 로드맵
 

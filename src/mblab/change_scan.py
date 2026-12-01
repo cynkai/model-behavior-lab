@@ -45,8 +45,8 @@ def scan_accuracy(
 
     Inputs are prevalidated: equally sized nonempty outcomes/tasks and nonempty,
     strictly increasing cuts in 1..n-1. The caller supplies the stable time order.
-    Ties select the earliest cut. Each permutation rescans every eligible cut;
-    the inclusive tail compares the two-sided maximum integer statistic.
+    Ties select the earliest cut. Each permutation tests the inclusive tail of the
+    two-sided maximum integer statistic, stopping once any cut reaches it.
 
     Exact enumeration streams at most 9999 assignments. Larger spaces use 9999
     independent uniform draws with replacement and the plus-one correction.
@@ -76,6 +76,15 @@ def scan_accuracy(
         return split, best
 
     split, statistic = maximum(observed)
+
+    def reaches_observed(bin_hits: Sequence[int]) -> bool:
+        prefix = 0
+        for k, count in zip(cuts, bin_hits, strict=False):
+            prefix += count
+            if abs(n * prefix - k * total) >= statistic:
+                return True
+        return False
+
     baseline = [0] * (len(cuts) + 1)
     variable = []
     space = 1
@@ -96,7 +105,7 @@ def scan_accuracy(
         def enumerate_tail(depth: int) -> int:
             # Every variable group has at least two assignments, so depth <= 13.
             if depth == len(variable):
-                return int(maximum(baseline)[1] >= statistic)
+                return int(reaches_observed(baseline))
             group = variable[depth]
             extreme = 0
             for selected in combinations(group.bins, group.minority):
@@ -117,7 +126,7 @@ def scan_accuracy(
         for group in variable:
             for bin_index in rng.sample(group.bins, group.minority):
                 draw[bin_index] += group.sign
-        extreme += maximum(draw)[1] >= statistic
+        extreme += reaches_observed(draw)
     return ScanResult(
         split, statistic, (extreme + 1) / (_PERMUTATIONS + 1), "monte_carlo", _PERMUTATIONS
     )

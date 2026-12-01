@@ -121,3 +121,22 @@ def test_monte_carlo_agrees_with_conditional_exhaustive_tail() -> None:
     assert result.method == "monte_carlo"
     assert (result.split, result.statistic) == (expected.split, expected.statistic)
     assert result.p_value == pytest.approx(expected.p_value, abs=0.02)
+
+
+@pytest.mark.parametrize("seed, p_value", [(0, 0.375), (19, 0.3807), (31, 0.3795)])
+def test_sampled_tail_retains_seeded_results(seed: int, p_value: float) -> None:
+    outcomes = [True] * 3 + [False] * 6 + [True] * 5 + [False] * 4
+    tasks = ["a"] * 9 + ["b"] * 9
+    result = scan_accuracy(outcomes, tasks, list(range(1, 18)), seed)
+    assert result == ScanResult(14, 32, p_value, "monte_carlo", 9999)
+
+
+@pytest.mark.parametrize("seed, p_value", [(0, 0.0001), (19, 0.0001), (31, 0.0002)])
+def test_sampled_tail_preserves_rare_full_scan_matches(seed: int, p_value: float) -> None:
+    result = scan_accuracy([True] * 10 + [False] * 10, ["a"] * 20, list(range(1, 20)), seed)
+    assert result == ScanResult(10, 100, p_value, "monte_carlo", 9999)
+
+
+def test_zero_statistic_preserves_sample_count_and_earliest_tied_cut() -> None:
+    result = scan_accuracy([True, False] * 20, ["a"] * 40, list(range(4, 40, 4)), seed=19)
+    assert result == ScanResult(4, 0, 1.0, "monte_carlo", 9999)

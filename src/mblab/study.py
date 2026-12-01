@@ -500,7 +500,11 @@ class Study:
     @classmethod
     def load(cls, root: Path | str) -> Study:
         root = Path(root)
-        if not root.is_dir():
+        try:
+            directory_exists = root.is_dir()
+        except OSError as exc:
+            raise StudyError(f"Cannot access study directory {root}: {exc.strerror}") from None
+        if not directory_exists:
             raise StudyError(f"study directory {root} does not exist")
         paths = cls.paths(root)
         definition = load_definition(paths["definition"])

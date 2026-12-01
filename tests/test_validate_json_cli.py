@@ -190,3 +190,21 @@ def test_validate_json_missing_definition_is_load_error(tmp_path: Path) -> None:
         "coverage": None,
         "issues": None,
     }
+
+
+def test_validate_json_unreachable_directory_is_load_error(
+    study_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    is_dir = Path.is_dir
+
+    def deny_study_path(path: Path) -> bool:
+        if path == study_dir:
+            raise PermissionError(13, "Permission denied", str(path))
+        return is_dir(path)
+
+    monkeypatch.setattr(Path, "is_dir", deny_study_path)
+    result = CliRunner().invoke(app, ["validate", "--json", "-s", str(study_dir)])
+    assert result.exit_code == 2, result.output
+    assert result.stderr_bytes in (None, b"")
+    assert json.loads(result.output)["status"] == "load_error"
+    assert str(study_dir) not in result.output

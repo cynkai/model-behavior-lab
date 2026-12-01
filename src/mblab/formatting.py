@@ -65,9 +65,14 @@ def pct(value: float | None) -> str:
     return "—" if _missing(value) else f"{100 * value:.0f}%"
 
 
+def exact_percentage(value: float) -> str:
+    """Display a registered fraction as a percentage without rounding its decimal digits."""
+    return f"{Decimal(str(value)):%}"
+
+
 def confidence_label(confidence: float) -> str:
     """Display the confidence setting as a percentage, retaining its decimal precision."""
-    return f"{Decimal(str(confidence)):%}"
+    return exact_percentage(confidence)
 
 
 def rubric_points(value: float) -> str:
@@ -108,13 +113,17 @@ def seconds(value: float | None) -> str:
 def _num(value: float, unit: str) -> str:
     """Signed number with a typographic minus: +12, −3.5, 0."""
     if unit == "proportion":
-        text = f"{100 * value:+.0f}"
+        value *= 100
+        text = f"{value:+.0f}"
     elif unit == "tokens":
         text = f"{value:+,.0f}"
     else:
         text = f"{value:+.1f}"
-    text = text.replace("-", "−")
-    return text.lstrip("+−") if text.strip("+−0.") == "" else text
+    if value == 0:
+        return text.lstrip("+-")
+    if not text.strip("+-0."):
+        text = f"{value:+.2g}"
+    return text.replace("-", "−")
 
 
 def signed(value: float, unit: str) -> str:

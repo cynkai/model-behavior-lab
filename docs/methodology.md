@@ -131,7 +131,9 @@ everywhere.
 
 Randomization only protects against time trends if the runs are done in that order.
 `mblab validate` measures it over every pair of recorded runs: the share done in the
-planned order (pairs with the same timestamp are not counted). Anything below 100% is
+planned order. Send times are compared as instants. Simultaneous runs are omitted,
+and a local clock reading repeated after a daylight-saving change is disambiguated
+by its UTC offset. Anything below 100% is
 reported, below 90% as a warning, and the report states the share next to "randomized
 order" and lists it among the limitations.
 
@@ -276,7 +278,8 @@ separately. Missing runs are reported as missing, never imputed.
   success rate (errors and refusals count as failures) are both compared, and the
   limitations list each condition's not-completed runs when they differ.
 - **Differences of medians:** percentile bootstrap, 2,000 resamples, seeded with the plan
-  seed; reproducible across Python and NumPy versions.
+  seed. Draws are processed in batches in their seeded order. Only the per-resample
+  statistics are retained for the interval calculation.
 - **Minimum size:** groups with fewer than `analysis.min_n` observations (5 by default,
   never less) receive an insufficient-data result. For proportions, the reported counts
   include only observations on tasks shared by the conditions in that comparison.
@@ -412,7 +415,8 @@ confidence interval. The before/after counts describe the split selected from th
 
 Under the null hypothesis, the joint outcomes are exchangeable across send times
 within each task. The test keeps the task schedule and each task's number correct fixed.
-Each assignment repeats the entire scan and ties count in the upper tail. Up to 9,999
+An assignment counts in the upper tail as soon as any eligible boundary reaches or
+exceeds the observed maximum. Each assignment contributes at most once. Up to 9,999
 distinct assignments, the exact p-value is the fraction whose maximum is at least the
 observed maximum. For a larger space the command uses the registered plan seed and draws
 9,999 independent assignments with replacement. With `b` maxima at least as large as the

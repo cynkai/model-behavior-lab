@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Analysis of larger studies
+
+- Bootstrap intervals use batches to limit peak memory while preserving the seeded
+  draws. Pairwise comparisons reuse condition summaries and select shared tasks for
+  each pair. Change-point permutations stop checking a draw once it qualifies for
+  the inclusive tail.
+- Collection order and the 24-hour future-time check use elapsed time across
+  clock changes. Two observations an hour apart during a repeated local hour remain
+  comparable before and after saving the study.
+- Comparison tables retain the sign of small differences and interval bounds.
+  Reports, verdict explanations and the dashboard show the registered equivalence
+  margin at its configured precision.
+
 ### Task pack preparation
 
 - `mblab tasks export --task ID` can select specific tasks in definition order.

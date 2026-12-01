@@ -19,8 +19,12 @@ import random
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from statistics import NormalDist
+from typing import Final
 
 import numpy as np
+from numpy.typing import NDArray
+
+_BOOTSTRAP_ELEMENTS: Final = 262_144
 
 
 @dataclass(frozen=True)
@@ -107,6 +111,23 @@ def stratified_newcombe(
     return Interval(diff, max(-1.0, low), min(1.0, high))
 
 
+def _bootstrap_samples(
+    values: NDArray[np.float64], rng: random.Random, resamples: int, *, median: bool
+) -> NDArray[np.float64]:
+    """Reduce batches of draws while retaining the original row-major RNG order."""
+    batch_rows = max(1, _BOOTSTRAP_ELEMENTS // values.size)
+    reduced = np.empty(resamples)
+    reducer = np.median if median else np.mean
+    for start in range(0, resamples, batch_rows):
+        rows = min(batch_rows, resamples - start)
+        count = rows * values.size
+        indices = np.fromiter(
+            (int(rng.random() * values.size) for _ in range(count)), dtype=np.intp, count=count
+        ).reshape(rows, values.size)
+        reduced[start : start + rows] = reducer(values[indices], axis=1)
+    return reduced
+
+
 def bootstrap_median_diff(
     a: Sequence[float],
     b: Sequence[float],
@@ -121,13 +142,9 @@ def bootstrap_median_diff(
     if xa.size == 0 or xb.size == 0:
         return None
     rng = random.Random(seed)
-    idx_a = np.array(
-        [[int(rng.random() * xa.size) for _ in range(xa.size)] for _ in range(resamples)]
-    )
-    idx_b = np.array(
-        [[int(rng.random() * xb.size) for _ in range(xb.size)] for _ in range(resamples)]
-    )
-    diffs = np.median(xa[idx_a], axis=1) - np.median(xb[idx_b], axis=1)
+    sampled_a = _bootstrap_samples(xa, rng, resamples, median=True)
+    sampled_b = _bootstrap_samples(xb, rng, resamples, median=True)
+    diffs = sampled_a - sampled_b
     alpha = 1 - confidence
     low, high = np.quantile(diffs, [alpha / 2, 1 - alpha / 2])
     return Interval(float(np.median(xa) - np.median(xb)), float(low), float(high))
@@ -161,10 +178,7 @@ def bootstrap_position(
     rng = random.Random(seed)
     resampled = []
     for x in xs:
-        idx = np.array(
-            [[int(rng.random() * x.size) for _ in range(x.size)] for _ in range(resamples)]
-        )
-        resampled.append(stat(x[idx], axis=1))
+        resampled.append(_bootstrap_samples(x, rng, resamples, median=statistic != "mean"))
     rc, rd, ro = resampled
     gaps = ro - rd
     usable = gaps != 0
@@ -209,10 +223,7 @@ def bootstrap_position_by_stratum(
         total = np.zeros(resamples)
         for k in common:
             x = np.asarray(list(group[k]), dtype=float)
-            idx = np.array(
-                [[int(rng.random() * x.size) for _ in range(x.size)] for _ in range(resamples)]
-            )
-            total += x[idx].mean(axis=1)
+            total += _bootstrap_samples(x, rng, resamples, median=False)
         resampled.append(total / len(common))
     rc, rd, ro = resampled
     gaps = ro - rd

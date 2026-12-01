@@ -27,6 +27,7 @@ from mblab.formatting import (
     VERDICT_SHORT,
     agreement_cells,
     confidence_label,
+    exact_percentage,
     interval_text,
     method_text,
     metric_value,
@@ -411,7 +412,7 @@ def _method(a: Analysis) -> list[str]:
         f"{s.seed}. Groups with fewer than {s.min_n} observations are "
         "not compared.",
         f"- Per-message vs. default: a condition counts as consistent with a reference only if "
-        f"the interval for their difference lies within ±{s.equivalence_fraction:.0%} of the gap "
+        f"the interval for their difference lies within ±{exact_percentage(s.equivalence_fraction)} of the gap "
         "between the two reference conditions (the equivalence margin). An interval "
         "that merely includes 0 is inconclusive. The position column places the condition on a "
         "scale where the default-only reference is 0 and the per-message reference is 1.",

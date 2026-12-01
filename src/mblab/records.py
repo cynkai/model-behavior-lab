@@ -6,6 +6,7 @@ import re
 from collections import Counter
 from collections.abc import Iterator
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
 
 from mblab.schema import ExperimentDefinition, PlannedRun, RunPlan, RunRecord
@@ -23,8 +24,8 @@ _UNIT_SECONDS = {"h": 3600, "시": 3600, "m": 60, "분": 60, "s": 1, "초": 1}
 _GROUPED_THOUSANDS = re.compile(r"\d{1,3}(?:,\d{3})+")
 
 
-def parse_decimal(text: str, what: str) -> float:
-    """A number typed by hand: "12.5" or "12,5" (decimal comma).
+def _decimal_text(text: str, what: str) -> str:
+    """Normalize a number typed by hand, retaining the decimal-comma ambiguity check.
 
     A value such as "1,050" is refused: read as a decimal comma it is 1.05, read as a
     thousands separator 1050, and guessing would silently be off by a factor of 1000.
@@ -35,10 +36,29 @@ def parse_decimal(text: str, what: str) -> float:
             f"{what} {text!r} is ambiguous (1050 or 1.05?); write it without a thousands "
             "separator, e.g. 1050 or 1.05"
         )
+    return value.replace(",", ".")
+
+
+def parse_decimal(text: str, what: str) -> float:
+    """Read a float with decimal-comma support and no ambiguous thousands separators."""
+    value = _decimal_text(text, what)
     try:
-        return float(value.replace(",", "."))
+        return float(value)
     except ValueError:
         raise ValueError(f"{what} {text!r} is not a number") from None
+
+
+def parse_exact_decimal(text: str, what: str) -> Decimal:
+    """Read a finite decimal without rounding, using the existing float input syntax."""
+    value = _decimal_text(text, what)
+    try:
+        float(value)  # Decimal alone accepts malformed underscores such as "1__0".
+        exact = Decimal(value)
+    except (ValueError, InvalidOperation):
+        raise ValueError(f"{what} {text!r} is not a number") from None
+    if not exact.is_finite():
+        raise ValueError(f"{what} {text!r} must be finite")
+    return exact
 
 
 def parse_thinking_seconds(text: str | None) -> float | None:

@@ -19,6 +19,7 @@ import os
 import random
 from dataclasses import dataclass, field
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -26,7 +27,7 @@ from uuid import uuid4
 from mblab.csvcells import from_cell, read_csv_sheet, sheet_text, to_cell
 from mblab.import_json import parse_import_json
 from mblab.plan import seeded_shuffle
-from mblab.records import included_completions, parse_decimal
+from mblab.records import included_completions, parse_exact_decimal
 from mblab.schema import ManualGrade, ManualScoring
 from mblab.scoring import grading_material, grading_material_sha256
 from mblab.study import (
@@ -173,7 +174,7 @@ def _material_difference(row: dict[str, str], expected: dict[str, str]) -> str |
             return column
         if column in {"max_points", "pass_threshold"}:
             try:
-                if parse_decimal(actual, column) == float(value):
+                if parse_exact_decimal(actual, column) == Decimal(value):
                     continue
             except ValueError:
                 pass
@@ -235,14 +236,17 @@ def import_blind_sheet(
             result.errors.append(f"row {number}: grader_id missing (column or --grader)")
             continue
         try:
-            points = parse_decimal(points_text, "points")
+            exact_points = parse_exact_decimal(points_text, "points")
+            if not 0 <= exact_points <= Decimal(str(task.scoring.max_points)):
+                raise ValueError(f"points {points_text!r} outside 0..{task.scoring.max_points}")
+            points = float(exact_points)
+            if Decimal(str(points)) != exact_points:
+                raise ValueError(
+                    f"points {points_text!r} cannot be stored without rounding. "
+                    "Enter a decimal value the grade ledger can represent."
+                )
         except ValueError as exc:
             result.errors.append(f"row {number}: {exc}")
-            continue
-        if not 0 <= points <= task.scoring.max_points:
-            result.errors.append(
-                f"row {number}: points {points:g} outside 0..{task.scoring.max_points:g}"
-            )
             continue
         if (run_id, grader) in existing:
             result.errors.append(f"row {number}: {grader} already graded this response")

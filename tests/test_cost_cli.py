@@ -3,8 +3,10 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
+from typing import Literal, assert_never
 
 import pytest
+import yaml
 from typer.testing import CliRunner
 
 from mblab.cli import app
@@ -110,3 +112,61 @@ def test_cost_errors_are_actionable(priced_study: tuple[Path, Path], study_dir: 
     rates.write_text("{", encoding="utf-8")
     invalid_rates = runner.invoke(app, ["cost", "--rates", str(rates), "-s", str(study)])
     assert invalid_rates.exit_code == 2 and "error" in invalid_rates.output.lower()
+
+
+@pytest.mark.parametrize("corruption", ["missing_run", "snapshot_hash", "duplicate_slot"])
+def test_cost_rejects_corrupt_registration(
+    priced_study: tuple[Path, Path],
+    corruption: Literal["missing_run", "snapshot_hash", "duplicate_slot"],
+) -> None:
+    # Given: a parseable plan no longer describes its original registration.
+    study, rates = priced_study
+    path = study / "plan.json"
+    plan = json.loads(path.read_text(encoding="utf-8"))
+    match corruption:
+        case "missing_run":
+            plan["runs"].pop(0)
+            for sequence, run in enumerate(plan["runs"], start=1):
+                run["sequence"] = sequence
+        case "snapshot_hash":
+            plan["definition_snapshot"]["title"] = "Edited registration"
+        case "duplicate_slot":
+            first = plan["runs"][0]
+            second = plan["runs"][1]
+            plan["runs"][0] = {**second, "run_id": first["run_id"], "sequence": first["sequence"]}
+        case unreachable:
+            assert_never(unreachable)
+    path.write_text(json.dumps(plan), encoding="utf-8")
+    before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in [*study.iterdir(), rates]}
+
+    # When: cost attempts to place recorded usage using that plan.
+    result = CliRunner().invoke(app, ["cost", "-s", str(study), "--rates", str(rates), "--json"])
+
+    # Then: the CLI refuses an estimate and leaves the inputs untouched.
+    assert result.exit_code == 2, result.output
+    assert "restore the original plan" in result.output
+    assert {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in before} == before
+
+
+def test_cost_preserves_usage_after_working_definition_edits(
+    priced_study: tuple[Path, Path],
+) -> None:
+    # Given: task wording changes without altering registered historical usage.
+    study, rates = priced_study
+    path = study / "experiment.yaml"
+    definition = yaml.safe_load(path.read_text(encoding="utf-8"))
+    definition["title"] = "Working revision"
+    definition["tasks"][0]["prompt"] = "Revised task wording"
+    path.write_text(yaml.safe_dump(definition), encoding="utf-8")
+
+    # When: cost uses the intact registration with the revised working definition.
+    result = CliRunner().invoke(app, ["cost", "-s", str(study), "--rates", str(rates), "--json"])
+
+    # Then: the original recorded usage remains priced.
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output)["total"] == {
+        "recorded_runs": 2,
+        "priced_runs": 1,
+        "estimated_usd": "0.0023",
+        "unpriced_reasons": {"unknown_rate": 1},
+    }

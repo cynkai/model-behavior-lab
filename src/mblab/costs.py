@@ -10,6 +10,7 @@ from typing import TypedDict
 
 from pydantic import ValidationError
 
+from mblab.plan import plan_integrity_errors
 from mblab.rates import RateCard
 from mblab.records import api_response_id, unplaced_records
 from mblab.schema import ExperimentDefinition, RunRecord
@@ -139,6 +140,10 @@ def estimate_costs(study: Study, card: RateCard) -> CostEstimate:
         raise StudyError(
             "study identity or conditions differ from the plan; restore the planned definition "
             "before estimating historical costs"
+        )
+    if plan_integrity_errors(plan):
+        raise StudyError(
+            "invalid registered plan; restore the original plan before estimating historical costs"
         )
     left_out = {run_id for ids in unplaced_records(study).values() for run_id in ids}
     placed = [record for record in study.records if record.run_id not in left_out]

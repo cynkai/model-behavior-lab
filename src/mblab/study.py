@@ -126,16 +126,18 @@ def _same_file(left: Path, right: Path) -> bool:
         return False
 
 
-def check_output_path(root: Path, path: Path) -> Path:
-    """Resolve an artifact destination, refusing this study's reserved input files."""
+def check_output_path(
+    root: Path,
+    path: Path,
+    *,
+    reserved: tuple[str, ...] = (*STUDY_INPUT_FILES, f"{RECORDS_FILE}.bak"),
+    kind: str = "study",
+) -> Path:
+    """Protect the lock and reserved files. The first reserved name is the definition."""
     target = path.resolve()
-    definition_alias = root / DEFINITION_FILE.upper()
-    case_insensitive = _same_file(definition_alias, root / DEFINITION_FILE)
-    for name in (
-        *STUDY_INPUT_FILES,
-        LOCK_FILE,
-        f"{RECORDS_FILE}.bak",
-    ):
+    definition = root / reserved[0]
+    case_insensitive = _same_file(definition.with_name(definition.name.upper()), definition)
+    for name in (*reserved, LOCK_FILE):
         source = root / name
         resolved_source = source.resolve()
         for candidate in (target, *target.parents):
@@ -148,7 +150,7 @@ def check_output_path(root: Path, path: Path) -> Path:
                     and _same_file(candidate.parent, root)
                 )
             ):
-                raise StudyError(f"{path} is a study input ({name}); choose another output path")
+                raise StudyError(f"{path} is a {kind} input ({name}). Choose another output path.")
     return target
 
 

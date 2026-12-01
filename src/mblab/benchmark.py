@@ -82,6 +82,7 @@ from mblab.study import (
 
 BENCHMARK_FILE = "benchmark.yaml"
 RUNS_FILE = "runs.jsonl"
+BENCHMARK_INPUT_FILES = (BENCHMARK_FILE, RUNS_FILE)
 #: Where the repository keeps its benchmarks (used in the commands a report prints).
 BENCHMARKS_DIR = "benchmarks"
 

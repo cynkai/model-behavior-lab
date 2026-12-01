@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from mblab.cli import app
@@ -80,9 +81,20 @@ def test_compare_load_error_names_the_side(study_dir: Path, tmp_path: Path) -> N
     assert "Right study could not be loaded" in result.output
 
 
-def test_compare_rejects_same_directory_via_symlink(study_dir: Path, tmp_path: Path) -> None:
-    alias = tmp_path / "alias"
-    alias.symlink_to(study_dir, target_is_directory=True)
+@pytest.mark.parametrize("case_alias", [False, True])
+def test_compare_rejects_same_directory_via_alias(
+    study_dir: Path, tmp_path: Path, case_alias: bool
+) -> None:
+    # Given two paths to the same physical study directory.
+    alias = study_dir.with_name(study_dir.name.upper()) if case_alias else tmp_path / "alias"
+    if case_alias:
+        if not alias.exists():
+            pytest.skip("Requires a case-insensitive filesystem")
+        assert alias.samefile(study_dir)
+    else:
+        alias.symlink_to(study_dir, target_is_directory=True)
+    # When the CLI compares the aliases.
     result = CliRunner().invoke(app, ["compare", str(study_dir), str(alias)])
+    # Then it rejects duplicated evidence.
     assert result.exit_code == 2
     assert "two different study directories" in result.output

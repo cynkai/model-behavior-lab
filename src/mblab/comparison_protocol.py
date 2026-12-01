@@ -3,10 +3,21 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 
 from mblab.schema import ExecutionMethod
 from mblab.study import Study, StudyError
 from mblab.validate import ValidationReport, validate_study
+
+
+def study_directory_identity(root: Path) -> Path | tuple[int, int]:
+    """Identify physical directories while supporting uncreated in-memory roots."""
+    resolved = root.resolve()
+    try:
+        status = resolved.stat()
+    except FileNotFoundError:
+        return resolved
+    return status.st_dev, status.st_ino
 
 
 def utc_send_time(timestamp: datetime) -> datetime:
@@ -71,6 +82,8 @@ def check_comparable(left: Study, right: Study) -> tuple[ValidationReport, Valid
     Raw validation messages can contain private data; callers should expose codes
     and counts rather than copying those messages into comparison artifacts.
     """
+    if study_directory_identity(left.root) == study_directory_identity(right.root):
+        raise StudyError("Provide two different study directories.")
     left_report = validate_manual_study(left, "Left study")
     right_report = validate_manual_study(right, "Right study")
     check_matching_protocol(left, right, "Left/Right studies")

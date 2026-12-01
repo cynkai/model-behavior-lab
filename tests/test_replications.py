@@ -162,7 +162,6 @@ def test_rejects_case_alias_of_existing_directory(collections: list[Study]) -> N
     first.root.mkdir()
     if not second.root.exists():
         pytest.skip("Requires a case-insensitive filesystem")
-    assert first.root.resolve() != second.root.resolve()
     assert first.root.samefile(second.root)
     # When / Then
     with pytest.raises(StudyError, match="Studies 1/2"):

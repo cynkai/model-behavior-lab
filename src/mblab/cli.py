@@ -1250,8 +1250,6 @@ def compare_cmd(
     ] = False,
 ) -> None:
     """Compare two manual client studies with matching tasks and conditions."""
-    if left.resolve() == right.resolve():
-        raise StudyError("Provide two different study directories.")
     result = compare_studies(
         _load_labeled_study(left, "Left study"), _load_labeled_study(right, "Right study")
     )

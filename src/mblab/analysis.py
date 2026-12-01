@@ -818,11 +818,8 @@ def _metric_data(
     raise ValueError(metric)
 
 
-def _comparison_groups(
-    results: pd.DataFrame, conditions: tuple[str, ...], metric: str, latency_method: str | None
-) -> tuple[_MetricData, ...]:
+def _comparison_groups(groups: tuple[_MetricData, ...]) -> tuple[_MetricData, ...]:
     """Use the same eligible tasks for all proportion estimates in a comparison."""
-    groups = tuple(_metric_data(results, c, metric, latency_method) for c in conditions)
     if groups[0].kind == "median":
         return groups
     common = set.intersection(*({t for t, _, _ in g.strata} for g in groups))
@@ -882,9 +879,10 @@ def pairwise_comparisons(
     if definition.execution_method == "official_api":
         metrics.append("reasoning_tokens_median")
     for metric in metrics:
+        by_condition = {c: _metric_data(results, c, metric, latency_method) for c in conds}
         for i, a in enumerate(conds):
             for b in conds[i + 1 :]:
-                da, db = _comparison_groups(results, (a, b), metric, latency_method)
+                da, db = _comparison_groups((by_condition[a], by_condition[b]))
                 if min(da.size, db.size) < settings.min_n:
                     iv, status = None, "insufficient_data"
                 else:
@@ -1044,7 +1042,10 @@ def assess_overrides(
 
         metrics: list[MetricAssessment] = []
         for metric, (name, unit) in METRICS.items():
-            dc, dd, do = _comparison_groups(results, (cond.id, dref, oref), metric, latency_method)
+            groups = tuple(
+                _metric_data(results, c, metric, latency_method) for c in (cond.id, dref, oref)
+            )
+            dc, dd, do = _comparison_groups(groups)
             fmt = {
                 "cond": cond.id,
                 "dref": dref,

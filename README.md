@@ -716,7 +716,8 @@ The full write-up is [docs/methodology.md](docs/methodology.md).
   of medians. For proportions, the counts and minimum of 5 observations per group
   use only tasks with eligible observations in every condition being compared. An
   override assessment uses the tasks shared with both references. Intervals assume
-  independent responses and describe this fixed task set only.
+  independent responses and describe this fixed task set only. Comparison tables show
+  extra digits when rounding a nonzero difference or confidence bound would hide its sign.
 - **Per-message vs. default.** For a condition such as C (Instant + Pro), a metric can
   only indicate which selection applied if the two reference conditions (A and B) differ
   on it. If they do not, the result is *references not distinguishable*. Otherwise it is

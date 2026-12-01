@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
-from typing import Any, Literal
+from datetime import UTC, datetime, timedelta
+from typing import Final, Literal
 
 from mblab.plan import diff_snapshots, plan_integrity_errors, planned_prompt, undefined_plan_runs
 from mblab.privacy import scan_text
@@ -74,6 +74,7 @@ def _listed(items: list[str]) -> str:
 
 #: Below this share of run pairs done in the planned order, the deviation is a warning.
 ORDER_WARNING_BELOW = 0.9
+_EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 @dataclass(frozen=True)
@@ -83,19 +84,36 @@ class OrderAdherence:
     pairs: int
 
 
-def _inversions(values: list[Any]) -> int:
-    """Pairs i < j with values[i] > values[j] (equal values are not counted), by merge sort."""
-    if len(values) <= 1:
-        return 0
-    mid = len(values) // 2
-    left, right = sorted(values[:mid]), sorted(values[mid:])
-    count = _inversions(values[:mid]) + _inversions(values[mid:])
-    j = 0
-    for item in left:  # for each left item, how many right items are strictly smaller
-        while j < len(right) and right[j] < item:
-            j += 1
-        count += j
-    return count
+def _instant(timestamp: datetime) -> timedelta:
+    """An exact instant key, including offsets beyond datetime's representable UTC range."""
+    return timestamp - _EPOCH
+
+
+def _inversions(values: list[timedelta]) -> int:
+    """Count strictly reversed pairs in O(n log n) time without modifying the input."""
+
+    def sort_count(items: list[timedelta]) -> tuple[list[timedelta], int]:
+        if len(items) <= 1:
+            return items, 0
+        middle = len(items) // 2
+        left, left_count = sort_count(items[:middle])
+        right, right_count = sort_count(items[middle:])
+        merged: list[timedelta] = []
+        count = left_count + right_count
+        i = j = 0
+        while i < len(left) and j < len(right):
+            if right[j] < left[i]:
+                merged.append(right[j])
+                count += len(left) - i
+                j += 1
+            else:
+                merged.append(left[i])
+                i += 1
+        merged.extend(left[i:])
+        merged.extend(right[j:])
+        return merged, count
+
+    return sort_count(values)[1]
 
 
 def order_adherence(study: Study) -> OrderAdherence | None:
@@ -115,7 +133,7 @@ def order_adherence(study: Study) -> OrderAdherence | None:
         study, include_excluded=True, unplaced=unplaced
     )
     stamps = [
-        rec.timestamp
+        _instant(rec.timestamp)
         for rec in sorted(
             (r for r in study.records if r.run_id not in unavailable),
             key=lambda r: planned[r.run_id].sequence,
@@ -163,7 +181,6 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
     report = ValidationReport(n_records=len(study.records))
     definition = study.definition
     plan = study.plan
-    now = now or datetime.now().astimezone()
 
     for err in study.load_errors:
         if err.file == RECORDS_FILE:
@@ -236,6 +253,7 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
     hash_mismatch: list[str] = []
     prompt_mismatch: list[str] = []
     whitespace_only: list[str] = []
+    future_limit = _instant(now or datetime.now(UTC)) + timedelta(days=1)
     for rec in study.records:
         run = planned.get(rec.run_id)
         if run is None:
@@ -316,7 +334,7 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
             report.add(
                 "warning", "unknown_client_version", f"Run {rec.run_id}: client version unknown."
             )
-        if rec.timestamp > now + timedelta(days=1):
+        if _instant(rec.timestamp) > future_limit:
             report.add(
                 "warning",
                 "future_timestamp",
@@ -408,13 +426,12 @@ def _check_dataset_level(study: Study, report: ValidationReport) -> None:
 
     versions = Counter(r.client_version for r in records)
     if len(versions) > 1:
-        ordered = sorted(records, key=lambda r: r.timestamp)
+        ordered = sorted(records, key=lambda r: _instant(r.timestamp))
         first_seen: dict[str, datetime] = {}
         for rec in ordered:
             first_seen.setdefault(rec.client_version, rec.timestamp)
         listing = ", ".join(
-            f"{v} (from {first_seen[v].date().isoformat()}, {versions[v]} runs)"
-            for v in sorted(first_seen, key=first_seen.get)
+            f"{v} (from {first_seen[v].date().isoformat()}, {versions[v]} runs)" for v in first_seen
         )
         report.add(
             "warning",

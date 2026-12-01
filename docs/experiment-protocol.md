@@ -50,9 +50,12 @@ separates the two:
    order is not the main study's. Use `--repetitions` for more.
 2. Run it exactly as in §2–§3 (`mblab next -s my-study-pilot --copy`, `mblab record …`).
    It is also a rehearsal: timing, copying responses, finding the app version.
-3. `mblab labels -s my-study-pilot` lists every label the app displayed, verbatim, with
-   the conditions and places it appeared and which option it matches. Texts that match
-   no option are what the analysis would report as *unrecognized*.
+3. `mblab labels -s my-study-pilot` counts each distinct label exactly as recorded, by
+   condition and display location. It includes protocol deviations when the observation
+   can be matched to a single registered run. It reports missing labels, missing locations
+   and skipped record rows separately. Add `--json` to capture the counts and exact text.
+   Option matching ignores case and whitespace and uses the current labels and aliases.
+   The output flags changes to the definition since planning.
 4. Edit `my-study/experiment.yaml`: correct each option's `label` and add the texts the
    app shows for that option to `observed_label_aliases`. Write down anything else the
    pilot taught you (a notice that appears, a slow option) under protocol notes.
@@ -64,6 +67,9 @@ pilot CSV (their run ids are not in its plan); `mblab validate` reports any that
 copied in by hand, and analysis leaves them out. Keep the pilot directory: it
 documents how the labels and aliases were chosen. Do not reuse the same responses in
 the main study — run its plan from the start.
+
+For an official API pilot, follow the `mblab run-api` command printed by `mblab pilot`.
+Its `--limit 1 --dry-run` options preview the first planned request offline.
 
 ## 2. Account and app settings
 

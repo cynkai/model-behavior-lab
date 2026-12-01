@@ -32,7 +32,8 @@ import re
 import shlex
 import sys
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, localcontext
@@ -40,7 +41,7 @@ from fractions import Fraction
 from itertools import permutations
 from pathlib import Path, PurePosixPath
 from types import ModuleType
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, assert_never
 from unicodedata import normalize
 
 import pandas as pd
@@ -56,7 +57,7 @@ from pydantic import (
 from mblab import task_ordering
 from mblab.analysis import _find_reference
 from mblab.definition_yaml import parse_yaml_mapping, read_yaml_text
-from mblab.report import md_table
+from mblab.report import md_table, stable_report_inputs
 from mblab.schema import (
     LATENCY_METHODS_BY_EXECUTION,
     Condition,
@@ -1584,29 +1585,50 @@ def saved_report_text(path: Path) -> str | None:
         return None
 
 
+@contextmanager
+def prepare_reports(
+    benchmark: Benchmark | Path, report_id: str | None = None
+) -> Iterator[tuple[Benchmark, list[tuple[ReportSpec, str]]]]:
+    """Guard directory inputs through rendering and the caller's archive preflight."""
+    match benchmark:
+        case Path():
+            with stable_report_inputs(benchmark, BENCHMARK_INPUT_FILES, "Benchmark"):
+                loaded = Benchmark.load(benchmark)
+                if not loaded.definition.reports and report_id is None:
+                    raise StudyError(f"{BENCHMARK_FILE} lists no reports")
+                yield loaded, make_reports(loaded, report_id)
+        case Benchmark():
+            yield benchmark, make_reports(benchmark, report_id)
+        case unreachable:
+            assert_never(unreachable)
+
+
 def write_reports(
-    benchmark: Benchmark, report_id: str | None = None, *, force: bool = False
+    benchmark: Benchmark | Path, report_id: str | None = None, *, force: bool = False
 ) -> list[Path]:
-    """Check every selected archive for conflicts before updating any report."""
-    with write_lock(benchmark.root, "benchmark report"):
-        reports = make_reports(benchmark, report_id)
-        pending: list[tuple[Path, str]] = []
-        for spec, text in reports:
-            path = report_path(benchmark, spec)
-            if path.exists():
-                if not path.is_file():
-                    raise StudyError(f"{path} is not a report file")
-                if saved_report_text(path) == text:
-                    continue
-                if not force:
-                    raise StudyError(
-                        f"{path} already holds a different report. Inspect it with "
-                        f"--report {spec.id} --check or replace it with --report {spec.id} --force."
-                    )
-            pending.append((path, text))
+    """Prepare a directory snapshot or in-memory benchmark before updating any report."""
+    root = benchmark.root if isinstance(benchmark, Benchmark) else benchmark
+    if not root.is_dir():
+        raise StudyError(f"{root}: not a benchmark directory")
+    with write_lock(root, "benchmark report"):
+        with prepare_reports(benchmark, report_id) as (loaded, reports):
+            pending: list[tuple[Path, str]] = []
+            for spec, text in reports:
+                path = report_path(loaded, spec)
+                if path.exists():
+                    if not path.is_file():
+                        raise StudyError(f"{path} is not a report file")
+                    if saved_report_text(path) == text:
+                        continue
+                    if not force:
+                        raise StudyError(
+                            f"{path} already holds a different report. Inspect it with "
+                            f"--report {spec.id} --check or replace it with --report {spec.id} --force."
+                        )
+                pending.append((path, text))
         for path, text in pending:
             atomic_write_text(path, text)
-    return [report_path(benchmark, spec) for spec, _ in reports]
+    return [report_path(loaded, spec) for spec, _ in reports]
 
 
 def dump_run(run: BenchmarkRun) -> str:

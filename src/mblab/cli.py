@@ -30,12 +30,11 @@ from mblab.agreement import summarize_agreement
 from mblab.analysis import LABEL_CLASSES, Analysis, AnalysisSettings, analyze
 from mblab.api_trend import summarize_api_trend
 from mblab.benchmark import (
-    BENCHMARK_FILE,
     BENCHMARK_INPUT_FILES,
     Benchmark,
     evaluate,
     is_benchmark_dir,
-    make_reports,
+    prepare_reports,
     report_path,
     runs_frame,
     saved_report_text,
@@ -2175,35 +2174,40 @@ def benchmark_report(
     """Write the reports benchmark.yaml lists; each covers the runs of its batches."""
     if check and force:
         raise StudyError("--check writes nothing, so it cannot be combined with --force")
-    b = Benchmark.load(directory)
-    if not b.definition.reports and report_id is None:
-        raise StudyError(f"{BENCHMARK_FILE} lists no reports")
     if not check:
-        for path in write_reports(b, report_id, force=force):
+        for path in write_reports(directory, report_id, force=force):
             console.print(f"Report ready: {escape(str(path))}")
         return
     differing = 0
-    for spec, text in make_reports(b, report_id):
-        path = report_path(b, spec)
-        if not path.is_file():
-            console.print(f"[red]{escape(str(path))} not found[/]")
+    messages: list[tuple[str, bool]] = []
+    with prepare_reports(directory, report_id) as (b, reports):
+        for spec, text in reports:
+            path = report_path(b, spec)
+            if not path.is_file():
+                messages.append((f"[red]{escape(str(path))} not found[/]", True))
+                differing += 1
+                continue
+            existing = saved_report_text(path)
+            if existing is None:
+                messages.append((f"[red]{escape(str(path))} is not valid UTF-8[/]", True))
+                differing += 1
+                continue
+            comparison = compare_reports(existing, text, ignore_volatile=False)
+            if comparison.same:
+                messages.append(
+                    (f"[green]{escape(str(path))} matches the report made now.[/]", True)
+                )
+                continue
             differing += 1
-            continue
-        existing = saved_report_text(path)
-        if existing is None:
-            console.print(f"[red]{escape(str(path))} is not valid UTF-8[/]")
-            differing += 1
-            continue
-        comparison = compare_reports(existing, text, ignore_volatile=False)
-        if comparison.same:
-            console.print(f"[green]{escape(str(path))} matches the report made now.[/]")
-            continue
-        differing += 1
-        console.print(
-            f"[red]{escape(str(path))} differs from the report made now[/] in "
-            f"{comparison.changed_lines} line(s):"
-        )
-        for line in comparison.diff[:CHECK_DIFF_LINES]:
-            console.print(line, markup=False)
+            messages.append(
+                (
+                    f"[red]{escape(str(path))} differs from the report made now[/] in "
+                    f"{comparison.changed_lines} line(s):",
+                    True,
+                )
+            )
+            messages.extend((line, False) for line in comparison.diff[:CHECK_DIFF_LINES])
+    for message, markup in messages:
+        console.print(message, markup=markup)
     if differing:
         raise typer.Exit(1)

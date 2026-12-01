@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Study reports
+
+- The experimental environment table lists missing confounder responses in a separate
+  column when any are missing. In `mblab analyze --json FILE`, `environment.confounders`
+  counts recorded values and `environment.confounder_missing` gives missing counts by ID.
+
 ### Study validation
 
 - `mblab validate --json` prints a versioned result with the validation decision,

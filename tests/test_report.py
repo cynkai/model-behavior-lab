@@ -12,8 +12,10 @@ from mblab.analysis import analyze
 from mblab.cli import app
 from mblab.demo import create_demo_study
 from mblab.formatting import md_text
+from mblab.plan import generate_plan
 from mblab.provenance import CodeVersion
 from mblab.report import compare_reports, md_table, render_report
+from mblab.schema import Confounder
 from mblab.study import Study
 
 from .conftest import FIXED_NOW, make_record, write_records
@@ -78,6 +80,27 @@ def test_demo_report_is_labelled_and_careful(tmp_path):
     assert "only demonstrate the report format" in text
     assert "A descriptive tally, not a test of H1; the metrics are related" in text
     assert not BANNED.search(text)
+
+
+def test_report_separates_missing_confounders_from_literal_answers(tmp_path, definition):
+    definition.confounders = [
+        Confounder(id="notes", question="Notes status?", allowed_values=["not recorded", "saved"]),
+        Confounder(id="network", question="Network?", allowed_values=["wifi", "cellular"]),
+    ]
+    plan = generate_plan(definition, now=FIXED_NOW)
+    records = [
+        make_record(definition, plan, plan.runs[0].run_id, confounders={"notes": "not recorded"}),
+        make_record(definition, plan, plan.runs[1].run_id, confounders={}),
+    ]
+    study = Study(tmp_path, definition, plan, records, [])
+    a = analyze(study)
+    text = render_report(a, study, now=NOW)
+
+    assert "| Id | Question | Values (runs) | Missing (runs) |" in text
+    assert "| notes | Notes status? | not recorded: 1 | 1 |" in text
+    assert "| network | Network? | — | 2 |" in text
+    assert a.environment["confounders"] == {"notes": {"not recorded": 1}, "network": {}}
+    assert a.environment["confounder_missing"] == {"notes": 1, "network": 2}
 
 
 @pytest.mark.parametrize(

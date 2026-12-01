@@ -285,6 +285,11 @@ def _environment(a: Analysis) -> list[str]:
         rows.append(["Recorders", ", ".join(env["recorders"]) or "—"])
     out = ["## 3. Experimental environment", "", md_table(["Item", "Value"], rows), ""]
     if d.confounders:
+        headers = ["Id", "Question", "Values (runs)"]
+        missing = env["confounder_missing"]
+        show_missing = any(missing.values())
+        if show_missing:
+            headers.append("Missing (runs)")
         rows = []
         for conf in d.confounders:
             dist = env["confounders"].get(conf.id, {})
@@ -293,12 +298,13 @@ def _environment(a: Analysis) -> list[str]:
                     conf.id,
                     conf.question,
                     ", ".join(f"{k}: {v}" for k, v in sorted(dist.items())) or "—",
+                    *([missing[conf.id]] if show_missing else []),
                 ]
             )
         out += [
             "Recorded confounders:",
             "",
-            md_table(["Id", "Question", "Values (runs)"], rows),
+            md_table(headers, rows),
             "",
         ]
     if d.latency_protocol:

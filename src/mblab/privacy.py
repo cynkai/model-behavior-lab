@@ -8,10 +8,14 @@ prints the matched value itself. Read your data before you publish it.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("e-mail address", re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")),
+    (
+        "e-mail address",
+        re.compile(r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
+    ),
     ("phone number", re.compile(r"(?<![\d-])01[016789][ -]?\d{3,4}[ -]?\d{4}(?![\d-])")),
     ("phone number", re.compile(r"(?<!\w)\+\d{1,3}[ -]?\d{1,4}[ -]?\d{3,4}[ -]?\d{4}(?!\d)")),
     ("resident registration number", re.compile(r"(?<!\d)\d{6}-[1-4]\d{6}(?!\d)")),
@@ -43,6 +47,28 @@ def _luhn_ok(digits: str) -> bool:
     return total % 10 == 0
 
 
+def _card_matches(text: str) -> Iterator[re.Match[str]]:
+    for match in _CARD_CANDIDATE.finditer(text):
+        if _luhn_ok(re.sub(r"\D", "", match.group())):
+            yield match
+
+
+def redact_text(text: str) -> str:
+    """Mask every detected span in a diagnostic, including overlapping matches."""
+    spans = [match.span() for _, pattern in _PATTERNS for match in pattern.finditer(text)]
+    spans.extend(match.span() for match in _card_matches(text))
+    if not spans:
+        return text
+    parts: list[str] = []
+    end = 0
+    for start, stop in sorted(spans):
+        if start >= end:
+            parts.extend((text[end:start], "[redacted]"))
+        end = max(end, stop)
+    parts.append(text[end:])
+    return "".join(parts)
+
+
 def scan_text(text: str | None, field: str) -> list[PrivacyFinding]:
     if not text:
         return []
@@ -52,9 +78,6 @@ def scan_text(text: str | None, field: str) -> list[PrivacyFinding]:
         if kind not in kinds and pattern.search(text):
             kinds.add(kind)
             findings.append(PrivacyFinding(kind, field))
-    for match in _CARD_CANDIDATE.finditer(text):
-        digits = re.sub(r"\D", "", match.group())
-        if 13 <= len(digits) <= 19 and _luhn_ok(digits):
-            findings.append(PrivacyFinding("payment card number", field))
-            break
+    if next(_card_matches(text), None) is not None:
+        findings.append(PrivacyFinding("payment card number", field))
     return findings

@@ -151,8 +151,10 @@ statement about which model ran on the server.
 
 ## 6. Sharing results
 
-1. Run `mblab validate` and resolve every `possible_personal_data` warning. Read the
-   response texts yourself as well; the scan is a safety net, not a guarantee.
+1. Run `mblab validate` and resolve every `possible_personal_data` warning. The
+   diagnostic names the affected field, including `grade.notes` or `grade.grader_id`
+   for grading entries. Review the files and report you intend to share, including
+   any lines that validation could not read.
 2. Share the whole study directory: `experiment.yaml`, `plan.json`, `records.jsonl`,
    `grades.jsonl` (if any), and `reports/report.md`. With these, anyone can install the
    code named in the report's *Reproduction* section and run

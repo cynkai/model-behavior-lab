@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Pre-sharing validation
+
+- `mblab validate` checks text fields in readable record and grade entries even
+  without a plan or a matching run. Warnings identify the field in the ledger.
+- Validation messages mask detected personal data and credentials, including when
+  an exclusion reason or other diagnostic quotes the same value.
+
 ### Collection progress
 
 - `mblab status` counts distinct planned run IDs by their registered condition. It

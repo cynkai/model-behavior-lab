@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from mblab.privacy import scan_text
+from mblab.privacy import redact_text, scan_text
 
 # Fake credentials are assembled at runtime so the source never contains a
 # literal that secret scanners would flag.
@@ -41,3 +41,10 @@ def test_detects_common_patterns(text, kind):
 )
 def test_no_false_positives_on_task_content(text):
     assert scan_text(text, "response_text") == []
+    assert redact_text(text) == text
+
+
+def test_redaction_covers_overlapping_matches_and_preserves_surrounding_text():
+    # The token extends past the end of the email domain. Both matches must be covered.
+    value = "reviewer@example." + FAKE_OPENAI
+    assert redact_text(f"Contact {value}, see [trial].") == "Contact [redacted], see [trial]."

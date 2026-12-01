@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import json
 from pathlib import Path
 
 import pytest
@@ -10,10 +11,11 @@ from typer.testing import CliRunner
 from mblab.cli import app
 from mblab.csvcells import to_cell
 from mblab.exchange import LITERAL_ENTRY_FIELDS, import_file, row_to_record, write_template_csv
+from mblab.grading import export_blind_sheet, import_blind_sheet
 from mblab.plan import generate_plan
 from mblab.schema import ExperimentDefinition
 from mblab.scoring import score_record
-from mblab.study import Study, save_plan, template_text
+from mblab.study import Study, save_plan, template_text, write_jsonl
 
 
 def _read_rows(path: Path) -> list[dict[str, str]]:
@@ -151,6 +153,69 @@ def test_exported_results_keep_legacy_decoding(study_dir: Path) -> None:
     assert result.records[0].response_text == "''"
 
 
+def test_modern_grading_preserves_distinct_quoted_graders(manual_study: Path) -> None:
+    # Given two graders with distinct literal IDs and notes on the same response.
+    sheet, _, _ = export_blind_sheet(Study.load(manual_study))
+    row = _read_rows(sheet)[0]
+    rows = [dict(row, points="2", grader_id=grader, notes="''") for grader in ("@alice", "'@alice")]
+    _write_rows(sheet, rows)
+
+    # When the actual grading CLI imports both rows.
+    result = CliRunner().invoke(app, ["grade", "import", str(sheet), "-s", str(manual_study)])
+
+    # Then neither grader is collapsed and their notes remain literal.
+    assert result.exit_code == 0, result.output
+    grades = Study.load(manual_study).grades
+    assert {grade.grader_id for grade in grades} == {"@alice", "'@alice"}
+    assert [grade.notes for grade in grades] == ["''", "''"]
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_blind_response_decoding_still_checks_material(manual_study: Path, changed: bool) -> None:
+    # Given generated blind material with a literal leading apostrophe.
+    study = Study.load(manual_study)
+    record = study.records[0].model_copy(update={"response_text": "''"})
+    write_jsonl(study.records_path, [record])
+    sheet, _, _ = export_blind_sheet(Study.load(manual_study))
+    rows = _read_rows(sheet)
+    assert rows[0]["response_text"] == "'''"
+    rows[0].update(points="2", grader_id="reviewer", notes="''")
+    if changed:
+        rows[0]["response_text"] = "''"
+    _write_rows(sheet, rows)
+
+    # When a grader imports unchanged or edited material.
+    result = CliRunner().invoke(app, ["grade", "import", str(sheet), "-s", str(manual_study)])
+
+    # Then only the original response is accepted.
+    assert (result.exit_code == 0) is not changed, result.output
+    assert len(Study.load(manual_study).grades) == (0 if changed else 1)
+    if changed:
+        assert "response_text does not match" in result.output
+
+
+def test_legacy_blind_sheet_keeps_encoded_authored_cells(manual_study: Path) -> None:
+    # Given an old sheet/key without sheet_id and encoded grader text.
+    sheet, key, _ = export_blind_sheet(Study.load(manual_study))
+    row = _read_rows(sheet)[0]
+    del row["sheet_id"]
+    row.update(points="2", grader_id="''@alice", notes="'''")
+    _write_rows(sheet, [row])
+    key_data = json.loads(key.read_text())
+    del key_data["sheet_id"]
+    del key_data["literal_grader_fields"]
+    key.write_text(json.dumps(key_data), encoding="utf-8")
+
+    # When importing an explicitly legacy sheet.
+    result = CliRunner().invoke(app, ["grade", "import", str(sheet), "-s", str(manual_study)])
+
+    # Then the established decoding remains available.
+    assert result.exit_code == 0, result.output
+    (grade,) = Study.load(manual_study).grades
+    assert grade.grader_id == "'@alice"
+    assert grade.notes == "''"
+
+
 @pytest.mark.parametrize("literal", [False, True])
 def test_historic_hashed_templates_keep_their_decoding(study_dir: Path, literal: bool) -> None:
     # Given a pre-marker template that still carries its plan/definition hashes.
@@ -171,6 +236,33 @@ def test_historic_hashed_templates_keep_their_decoding(study_dir: Path, literal:
     assert result.records[0].response_text == ("''" if literal else "'")
 
 
+def test_historic_modern_grading_replay_is_idempotent(manual_study: Path) -> None:
+    # Given a modern pre-marker key and a previously imported encoded grader ID.
+    sheet, key, _ = export_blind_sheet(Study.load(manual_study))
+    key_data = json.loads(key.read_text())
+    del key_data["literal_grader_fields"]
+    key.write_text(json.dumps(key_data), encoding="utf-8")
+    row = _read_rows(sheet)[0]
+    row.update(points="2", grader_id="'@alice", notes="''")
+    _write_rows(sheet, [row])
+    first = CliRunner().invoke(app, ["grade", "import", str(sheet), "-s", str(manual_study)])
+    assert first.exit_code == 0, first.output
+    ledger = manual_study / "grades.jsonl"
+    original = ledger.read_bytes()
+
+    # When resuming the same historical sheet after upgrading.
+    result = CliRunner().invoke(
+        app, ["grade", "import", str(sheet), "--resume", "-s", str(manual_study)]
+    )
+
+    # Then no differently quoted duplicate grader is appended.
+    assert result.exit_code == 0, result.output
+    assert ledger.read_bytes() == original
+    (grade,) = Study.load(manual_study).grades
+    assert grade.grader_id == "@alice"
+    assert grade.notes == "'"
+
+
 @pytest.mark.parametrize("marker", ["", "false", "1"])
 def test_entry_marker_is_validated_on_filled_rows(study_dir: Path, marker: str) -> None:
     # Given a filled template whose literal interpretation marker was changed.
@@ -189,6 +281,25 @@ def test_entry_marker_is_validated_on_filled_rows(study_dir: Path, marker: str) 
     assert result.exit_code != 0
     assert LITERAL_ENTRY_FIELDS in result.output
     assert Study.load(study_dir).records == []
+
+
+@pytest.mark.parametrize("marker", [False, "true", 1, None])
+def test_grading_key_literal_marker_requires_true(
+    manual_study: Path, marker: bool | str | int | None
+) -> None:
+    # Given a key whose marker is not the JSON boolean true.
+    sheet, key, _ = export_blind_sheet(Study.load(manual_study))
+    key_data = json.loads(key.read_text())
+    key_data["literal_grader_fields"] = marker
+    key.write_text(json.dumps(key_data), encoding="utf-8")
+
+    # When the grading importer reads it.
+    result = CliRunner().invoke(app, ["grade", "import", str(sheet), "-s", str(manual_study)])
+
+    # Then malformed mode metadata cannot silently select a decoding policy.
+    assert result.exit_code != 0
+    assert "invalid grading key" in result.output
+    assert Study.load(manual_study).grades == []
 
 
 @pytest.mark.parametrize("partial", [False, True])
@@ -302,3 +413,27 @@ def test_literal_custom_csv_keeps_a_prompt_that_looks_spreadsheet_protected(tmp_
 
     assert result.exit_code == 0, result.output
     assert Study.load(tmp_path).records[0].prompt_text == changed_prompt
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_generated_rubric_remains_protected_and_verified(manual_study: Path, changed: bool) -> None:
+    # Given a rubric starting with literal formula-like text.
+    study = Study.load(manual_study)
+    task = study.definition.tasks[-1]
+    task.scoring.rubric = "'=literal rubric"
+    sheet, key, _ = export_blind_sheet(study)
+    rows = _read_rows(sheet)
+    assert rows[0]["rubric"] == "''=literal rubric"
+    rows[0].update(points="2", grader_id="'@reviewer", notes="''")
+    if changed:
+        rows[0]["rubric"] = "'=literal rubric"
+    _write_rows(sheet, rows)
+
+    # When importing protected or changed rubric material.
+    result = import_blind_sheet(study, sheet, key)
+
+    # Then generation and material validation retain their existing guarantees.
+    assert bool(result.errors) is changed
+    assert len(result.grades) == (0 if changed else 1)
+    if changed:
+        assert "rubric does not match" in result.errors[0]

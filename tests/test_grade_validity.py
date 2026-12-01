@@ -148,6 +148,7 @@ def _fill_sheet(sheet: Path, legacy: bool = False) -> None:
         key = sheet.with_name("blind-key.json")
         data = json.loads(key.read_text())
         del data["sheet_id"]
+        del data["literal_grader_fields"]
         key.write_text(json.dumps(data))
 
 

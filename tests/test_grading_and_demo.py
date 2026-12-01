@@ -100,6 +100,35 @@ def test_agreement_command_after_two_blind_imports(manual_study, tmp_path):
     ]
 
 
+def test_grade_preview_checks_new_existing_and_conflicting_rows_without_writes(manual_study):
+    runner = CliRunner()
+    study = Study.load(manual_study)
+    sheet, _, _ = export_blind_sheet(study)
+    args = ["grade", "import", str(sheet), "-s", str(manual_study)]
+    _fill(sheet, ["1"])
+    before = {
+        p: (p.read_bytes(), p.stat().st_mtime_ns) for p in manual_study.rglob("*") if p.is_file()
+    }
+    first = runner.invoke(app, [*args, "--dry-run"])
+    assert first.exit_code == 0 and "Would import 1" in first.output
+    assert {
+        p: (p.read_bytes(), p.stat().st_mtime_ns) for p in manual_study.rglob("*") if p.is_file()
+    } == before
+
+    assert runner.invoke(app, args).exit_code == 0
+    ledger = study.grades_path
+    saved = (ledger.read_bytes(), ledger.stat().st_mtime_ns)
+    _fill(sheet, ["1", "2"])
+    preview = runner.invoke(app, [*args, "--dry-run", "--resume"])
+    assert preview.exit_code == 0 and "Would import 1" in preview.output
+    assert "unchanged: 1" in preview.output
+    assert (ledger.read_bytes(), ledger.stat().st_mtime_ns) == saved
+    _fill(sheet, ["0", "2"])
+    conflict = runner.invoke(app, [*args, "--dry-run", "--resume"])
+    assert conflict.exit_code == 2 and "no grades were imported" in conflict.output
+    assert (ledger.read_bytes(), ledger.stat().st_mtime_ns) == saved
+
+
 def test_agreement_command_for_automatic_study(study_dir):
     result = CliRunner().invoke(app, ["grade", "agreement", "-s", str(study_dir)])
     assert result.exit_code == 0, result.output
@@ -155,6 +184,7 @@ def test_grade_import_accepts_legacy_pairs_and_rejects_mixing_formats(manual_stu
     legacy_key = tmp_path / "legacy-key.json"
     data = json.loads(key.read_text())
     del data["sheet_id"]
+    del data["literal_grader_fields"]
     legacy_key.write_text(json.dumps(data), encoding="utf-8")
 
     imported = import_blind_sheet(study, legacy_sheet, legacy_key)

@@ -782,19 +782,22 @@ def compare_conditions(
     def wrong_counts(a: str, b: str) -> str:
         ra, rb = by_condition[a], by_condition[b]
         counts = (r.answer("count") for group in (ra, rb) for r in group)
-        if any(count is None or not count.readable or count.correct for count in counts):
-            return ""
-        counts_a, counts_b = _counts_text(ra), _counts_text(rb)
+        values = []
+        for count in counts:
+            if count is None or not count.readable or count.correct:
+                return ""
+            values.append(count.value)
         if len(ra) != 1 or len(rb) != 1:
             return (
-                f" Every reported count was wrong. {a} gave {counts_a} and {b} gave {counts_b}. "
-                f"The verified count is {truth.count}."
+                f" Every reported count was wrong. {a} gave {_counts_text(ra)} and {b} gave "
+                f"{_counts_text(rb)}. The verified count is {truth.count}."
             )
+        count_a, count_b = values
         return (
             f" Both answered the count wrongly, with different values: {a} gave "
-            f"{counts_a} and {b} gave {counts_b} (verified: {truth.count})."
-            if counts_a != counts_b
-            else f" Both gave the same wrong count ({counts_a})."
+            f"{count_a} and {b} gave {count_b} (verified: {truth.count})."
+            if count_a != count_b
+            else f" Both gave the same wrong count ({count_a})."
         )
 
     out: list[Comparison] = []

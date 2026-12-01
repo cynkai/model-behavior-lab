@@ -16,7 +16,7 @@ from typing import Any, Literal
 import pandas as pd
 
 from mblab.agreement import TaskAgreement, summarize_agreement
-from mblab.formatting import confidence_label
+from mblab.formatting import confidence_label, exact_percentage
 from mblab.plan import diff_snapshots
 from mblab.records import analysis_exclusions, duplicate_api_response_runs
 from mblab.schema import AnalysisPlan, ExperimentDefinition, RunPlan
@@ -1050,7 +1050,7 @@ def assess_overrides(
                 "dref": dref,
                 "oref": oref,
                 "min_n": settings.min_n,
-                "margin": f"{settings.equivalence_fraction:.0%}",
+                "margin": exact_percentage(settings.equivalence_fraction),
                 "position": "an unknown point",
             }
             if min(dc.size, dd.size, do.size) < settings.min_n:

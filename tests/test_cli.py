@@ -128,12 +128,12 @@ def test_collection_instructions_preserve_literal_values_and_arguments(tmp_path,
     assert shlex.split(command) == ["mblab", "record", "-s", str(root), "--run-id", first.run_id]
 
 
-def _record_input(response: str, latency: str = "42") -> str:
+def _record_input(response: str, latency: str = "42", label: str = "Pro") -> str:
     answers = [
         "completed",  # status
         *response.splitlines(),
         ".",
-        "Pro",  # label
+        label,
         "below the response",  # where
         "shown",  # thinking indicator
         "Thought for 1m 5s",
@@ -155,15 +155,20 @@ def _record_input(response: str, latency: str = "42") -> str:
 
 
 def test_record_interactive(planned):
+    label = "Pro [preview]"
     result = run(
-        "record", "-s", planned, "--no-copy-prompt", input=_record_input("Some work\nANSWER: 265")
+        "record",
+        "-s",
+        planned,
+        "--no-copy-prompt",
+        input=_record_input("Some work\nANSWER: 265", label=label),
     )
     assert result.exit_code == 0, result.output
     assert "Saved to" in result.output
     (rec,) = Study.load(planned).records
     assert rec.run_id == "B:T1:r1"
     assert rec.response_text == "Some work\nANSWER: 265"
-    assert rec.observed_model_label == "Pro"
+    assert rec.observed_model_label == label and f"label={label}, thinking=" in result.output
     assert rec.thinking_seconds == 65
     assert rec.latency_seconds == 42 and rec.latency_method == "manual_stopwatch"
     assert rec.confounders["network"] == "wifi"
@@ -295,6 +300,37 @@ def test_analyze_without_records_shows_no_numbers(planned):
     assert result.exit_code == 0
     assert "No observations recorded yet" in result.output
     assert "Conditions" not in result.output
+
+
+@pytest.mark.parametrize("fmt", ["csv", "json"])
+def test_export_keeps_label_evidence_and_explains_omissions(study_dir, definition, plan, fmt):
+    first, second, third = plan.runs[:3]
+    label = " Pro [trial]\rsecond line "
+    location = "@header [badge]\t"
+    kept = make_record(
+        definition, plan, first.run_id, observed_model_label=label, observed_label_location=location
+    )
+    excluded = make_record(definition, plan, second.run_id, protocol_deviation="wrong client")
+    duplicate = make_record(definition, plan, third.run_id)
+    write_records(study_dir, [kept, excluded, duplicate, duplicate])
+    with (study_dir / "records.jsonl").open("ab") as handle:
+        handle.write(b"{\n")
+    out = study_dir / f"results.{fmt}"
+
+    result = run("export", "-s", study_dir, "--format", fmt, "--out", out)
+
+    assert result.exit_code == 0, result.output
+    if fmt == "csv":
+        with out.open(encoding="utf-8-sig", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        assert [row["observed_label_location"] for row in rows] == ["'" + location, ""]
+    else:
+        rows = json.loads(out.read_bytes())
+        assert [row["observed_label_location"] for row in rows] == [location, None]
+    assert rows[0]["observed_model_label"] == label
+    assert [row["run_id"] for row in rows] == [first.run_id, second.run_id]
+    assert "1 included" in result.output and "1 excluded by protocol" in result.output
+    assert "2 invalid" in result.output and "1 unreadable" in result.output
 
 
 def test_grade_export_without_manual_tasks(planned):

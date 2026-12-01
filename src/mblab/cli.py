@@ -72,7 +72,7 @@ from mblab.manifest import (
     create_benchmark_manifest,
     create_manifest,
 )
-from mblab.pilot import PILOT_BANNER, create_pilot_study, displayed_labels
+from mblab.pilot import PILOT_BANNER, create_pilot_study, summarize_labels
 from mblab.plan import generate_plan
 from mblab.privacy import redact_text
 from mblab.provenance import code_version
@@ -346,51 +346,92 @@ def pilot(
 ) -> None:
     """Create a separate pilot study from a study's definition, to try the protocol first."""
     s, target = create_pilot_study(study, out, repetitions, force)
-    console.print(f"[bold yellow]{PILOT_BANNER}[/]")
+    api = s.definition.execution_method == "official_api"
+    banner = (
+        "PILOT DATA — a separate study for rehearsing the API protocol." if api else PILOT_BANNER
+    )
+    console.print(banner, style="bold yellow")
     console.print(
         f"Created {target}: {len(s.require_plan().runs)} runs "
         f"({len(s.definition.conditions)} conditions x {len(s.definition.tasks)} tasks x "
-        f"{repetitions})."
+        f"{repetitions}).",
+        markup=False,
     )
-    console.print("Next steps:")
-    console.print(f"  1. Run it like the real study: mblab next -s {target} --copy / mblab record")
-    console.print(f"  2. mblab labels -s {target}   (every label the client displayed, verbatim)")
+    directory = shlex.quote(str(target))
+    if api:
+        console.print("Preview the first planned request offline.")
+        console.print(f"  mblab run-api -s {directory} --limit 1 --dry-run", markup=False)
+        return
+    console.print("For each pilot run, copy the prompt and record the response.")
+    console.print(f"  mblab next -s {directory} --copy", markup=False)
+    console.print(f"  mblab record -s {directory}", markup=False)
+    console.print("After the pilot, review the displayed labels.")
+    console.print(f"  mblab labels -s {directory}", markup=False)
     console.print(
-        f"  3. In {study / DEFINITION_FILE}, fix option labels and observed_label_aliases, "
-        "then plan the main study. Keep the pilot directory as a record of how they were chosen."
+        f"Update option labels and observed_label_aliases in {study / DEFINITION_FILE} "
+        "before planning the main study. Keep the pilot directory as a record of how they "
+        "were chosen.",
+        markup=False,
     )
 
 
 @app.command()
 @_errors
-def labels(study: StudyOpt = Path(".")) -> None:
-    """List every model label the client displayed, verbatim, and which option it matches."""
-    s = Study.load(study)
-    if s.definition.execution_method != "manual_ui":
-        raise StudyError("displayed labels exist only in manual_ui studies")
-    items, none = displayed_labels(s)
-    if not s.definition.pilot and s.records:
+def labels(
+    study: StudyOpt = Path("."),
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print label counts, locations and coverage as JSON.")
+    ] = False,
+) -> None:
+    """List verbatim displayed labels from records that match the manual UI plan."""
+    inventory = summarize_labels(Study.load(study))
+    if json_output:
+        typer.echo(dump_json(dataclasses.asdict(inventory)), nl=False)
+        return
+    if inventory.synthetic_data:
+        console.print(
+            "SYNTHETIC DATA — the study was marked as a demo or contains synthetic records.",
+            style="bold red",
+        )
+    if inventory.pilot:
+        console.print(PILOT_BANNER, style="bold yellow")
+    elif inventory.readable_rows:
         err_console.print(
             "[yellow]warning:[/] this is not a pilot study. Changing labels or aliases after "
             "seeing this study's data is a post-hoc change; `mblab validate` will flag it. "
             "Use `mblab pilot` to choose them before collecting."
         )
-    if not items:
-        console.print(f"No displayed labels recorded ({none} run(s) without one).")
+    if inventory.definition_changed_since_plan:
+        console.print(
+            "The definition changed after planning. Option matches use the current labels and aliases."
+        )
+    if inventory.unplaced_rows or inventory.unreadable_rows:
+        console.print(
+            f"Skipped {inventory.unplaced_rows} unplaced and {inventory.unreadable_rows} unreadable "
+            "record row(s). See mblab validate for details."
+        )
+    if not inventory.labels:
+        console.print(
+            f"No displayed labels recorded ({inventory.runs_without_label} run(s) without one)."
+        )
         return
-    table = Table("label (verbatim)", "runs", "conditions", "where shown", "matches option")
-    for item in items:
+    missing_locations = any(item.missing_location_runs for item in inventory.labels)
+    table = Table("label (verbatim)", "runs", "conditions", "where shown")
+    if missing_locations:
+        table.add_column("location missing")
+    table.add_column("matches option")
+    for item in inventory.labels:
         table.add_row(
-            item.text,
+            Text(item.text),
             str(item.runs),
-            ", ".join(f"{k} ({v})" for k, v in item.conditions.items()),
-            ", ".join(f"{k} ({v})" for k, v in item.locations.items()),
-            ", ".join(item.matches) or "none (not a label or alias yet)",
+            Text(", ".join(f"{k} ({v})" for k, v in item.conditions.items())),
+            Text(", ".join(f"{k} ({v})" for k, v in item.locations.items()) or "—"),
+            *([str(item.missing_location_runs)] if missing_locations else []),
+            Text(", ".join(item.matches) or "none (not a label or alias yet)"),
         )
     console.print(table)
-    console.print(f"{none} run(s) had no displayed label.")
-    unmatched = [i.text for i in items if not i.matches]
-    if unmatched:
+    console.print(f"{inventory.runs_without_label} run(s) had no displayed label.")
+    if any(not item.matches for item in inventory.labels):
         console.print(
             "Texts that match no option are reported as 'unrecognized'. If one is the name the "
             "client shows for an option, add it to that option's observed_label_aliases in the "
@@ -705,7 +746,8 @@ def record(
         f"Run {rec.run_id}: status={rec.response_status}, {len(rec.response_text)} chars, "
         f"label={rec.observed_model_label or '—'}, thinking={rec.thinking_indicator}"
         f"{f' ({rec.thinking_seconds:g}s)' if rec.thinking_seconds is not None else ''}, "
-        f"latency={'—' if rec.latency_seconds is None else f'{rec.latency_seconds:g}s'}"
+        f"latency={'—' if rec.latency_seconds is None else f'{rec.latency_seconds:g}s'}",
+        markup=False,
     )
     if not yes and not typer.confirm("Save this record?", default=True):
         console.print("Not saved.")
@@ -734,11 +776,12 @@ def record(
             f"{exc} Your entry is in {unsaved}. Review it against the current study before "
             f"retrying `mblab import {unsaved} -s {study}` (with --replace if needed)."
         ) from exc
-    console.print(f"[green]Saved to {s.records_path}.[/]")
+    console.print(f"Saved to {s.records_path}.", style="green", markup=False)
     _warn_unreadable(s)
     nxt = next_pending(plan_, s.recorded_run_ids() | {rec.run_id})
     if nxt:
-        console.print(f"Next: mblab next -s {study} --copy   (#{nxt.sequence} {nxt.run_id})")
+        command = shlex.join(["mblab", "next", "-s", str(study), "--copy"])
+        console.print(f"Next: {command}   (#{nxt.sequence} {nxt.run_id})", markup=False)
 
 
 def _api_outcome_line(outcome: api_runner.RunOutcome, total: int) -> str:
@@ -1690,7 +1733,7 @@ def export(
         Path | None, typer.Option(help="Output path (default: <study>/exports/results.<format>).")
     ] = None,
 ) -> None:
-    """Export one row per recorded run, with its automatic or manual score."""
+    """Export records matched to the plan, with scores and protocol exclusions."""
     if fmt not in {"csv", "json"}:
         raise StudyError("--format must be csv or json")
     s = Study.load(study)
@@ -1711,7 +1754,14 @@ def export(
     else:
         rows = frame.astype(object).where(frame.notna(), None).to_dict("records")
         write_output_bytes(s.root, target, dump_json(rows).encode("utf-8"))
-    console.print(f"Wrote {target} ({len(frame)} rows).")
+    console.print(f"Wrote {target} ({len(frame)} rows).", markup=False)
+    coverage = a.coverage
+    console.print(
+        f"Rows in file — {coverage.included} included, {coverage.protocol_excluded} "
+        f"excluded by protocol. Rows omitted — {coverage.invalid_rows} invalid, "
+        f"{coverage.unreadable_rows} unreadable."
+    )
+    _print_validation_summary(a.validation)
     if a.synthetic:
         console.print(f"[bold red]{DEMO_BANNER}[/]")
 

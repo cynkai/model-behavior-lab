@@ -9,10 +9,10 @@ from typer.testing import CliRunner
 from mblab.analysis import analyze
 from mblab.cli import app
 from mblab.exchange import import_file, write_template_csv
-from mblab.pilot import PILOT_BANNER, create_pilot_study, displayed_labels
-from mblab.plan import PILOT_RUN_PREFIX
+from mblab.pilot import PILOT_BANNER, create_pilot_study, displayed_labels, summarize_labels
+from mblab.plan import PILOT_RUN_PREFIX, generate_plan
 from mblab.report import render_report
-from mblab.study import Study, StudyError
+from mblab.study import Study, StudyError, parse_definition, template_text
 from mblab.validate import validate_study
 
 from .conftest import FIXED_NOW, make_record, write_records
@@ -75,6 +75,95 @@ def test_displayed_labels_lists_texts_verbatim(study_dir):
     assert by_text["Pro"].matches == ["pro"]
     assert by_text["instant"].matches == ["instant"]  # case-insensitive, as in analysis
     assert by_text["Pro"].locations == {"below the response": 1}
+
+
+def test_displayed_labels_use_placeable_runs_and_keep_unknown_locations_separate(study_dir):
+    _, root = _pilot(study_dir)
+    pilot = _record_pilot(root, [" Pro ", " Pro ", None, "duplicate", "mismatch"])
+    missing, literal, unlabeled, duplicate, mismatch = pilot.records
+    missing = missing.model_copy(update={"observed_label_location": None})
+    literal = literal.model_copy(
+        update={"observed_label_location": "not recorded", "protocol_deviation": "late start"}
+    )
+    foreign = missing.model_copy(
+        update={"run_id": "other-study", "observed_model_label": "foreign"}
+    )
+    mismatch = mismatch.model_copy(update={"condition_id": "other-condition"})
+    write_records(root, [missing, literal, unlabeled, duplicate, duplicate, foreign, mismatch])
+    with pilot.records_path.open("ab") as records:
+        records.write(b"invalid json\n")
+    pilot.grades_path.write_bytes(b"invalid grade\n")
+
+    summary = summarize_labels(Study.load(root))
+
+    assert [item.text for item in summary.labels] == [" Pro "]
+    assert summary.pilot and summary.experiment_id == pilot.definition.experiment_id
+    assert summary.definition_changed_since_plan is False
+    assert (summary.readable_rows, summary.unplaced_rows, summary.unreadable_rows) == (7, 4, 1)
+    assert summary.runs_without_label == 1
+    (item,) = summary.labels
+    assert item.runs == 2 and item.matches == ["pro"]
+    assert item.locations == {"not recorded": 1} and item.missing_location_runs == 1
+
+
+def test_label_inventory_counts_orphaned_rows_without_a_plan(study_dir, definition, plan):
+    record = make_record(definition, plan, "A:T1:r1", observed_model_label="Pro")
+    write_records(study_dir, [record])
+    (study_dir / "plan.json").unlink()
+
+    summary = summarize_labels(Study.load(study_dir))
+
+    assert summary.readable_rows == summary.unplaced_rows == 1
+    assert summary.labels == [] and summary.runs_without_label == 0
+    assert summary.definition_changed_since_plan is None
+
+
+def test_label_inventory_requires_a_usable_registration(study_dir):
+    study = Study.load(study_dir)
+    study.require_plan().runs.pop()
+    with pytest.raises(StudyError, match="Invalid registration"):
+        summarize_labels(study)
+
+
+@pytest.mark.parametrize(
+    "update", [{"experiment_id": "another-study"}, {"experiment_version": "2.0.0"}]
+)
+def test_label_inventory_refuses_changed_study_identity(study_dir, update):
+    study = Study.load(study_dir)
+    study.definition = study.definition.model_copy(update=update)
+    with pytest.raises(StudyError, match="restore the planned definition"):
+        summarize_labels(study)
+
+
+def test_label_inventory_refuses_api_registration_relabelled_as_manual(study_dir):
+    study = Study.load(study_dir)
+    config = yaml.safe_load(template_text("openai-reasoning-effort"))
+    study.plan = generate_plan(parse_definition(yaml.safe_dump(config)), now=FIXED_NOW)
+    config["execution_method"] = "manual_ui"
+    del config["api"]
+    for option in config["selection_options"]:
+        del option["reasoning_effort"]
+    study.definition = parse_definition(yaml.safe_dump(config))
+
+    with pytest.raises(StudyError, match="restore the planned definition"):
+        summarize_labels(study)
+
+
+def test_label_inventory_preserves_registered_flags_and_uses_current_aliases(study_dir):
+    study = Study.load(study_dir)
+    original = study.definition.model_copy(update={"demo": True, "pilot": True})
+    plan = generate_plan(original, now=FIXED_NOW)
+    study.plan = plan
+    study.records = [
+        make_record(original, plan, plan.runs[0].run_id, observed_model_label="UI Pro")
+    ]
+    study.definition.option("pro").observed_label_aliases.append("UI Pro")
+
+    summary = summarize_labels(study)
+
+    assert summary.pilot and summary.synthetic_data
+    assert summary.definition_changed_since_plan is True
+    assert summary.labels[0].matches == ["pro"]
 
 
 def test_pilot_records_are_labelled_and_never_fit_the_main_study(study_dir):

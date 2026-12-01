@@ -113,7 +113,7 @@ mblab init my-study              # 템플릿으로 my-study/experiment.yaml 생�
 # my-study/experiment.yaml 수정: `platform`을 정하고, 선택지 이름을 앱에 보이는 그대로
 # 옮겨 적습니다.
 mblab pilot -s my-study          # 별도 파일럿 실험(24회): my-study-pilot/
-mblab labels -s my-study-pilot   # 파일럿 후: 앱이 표시한 라벨을 그대로 나열
+mblab labels -s my-study-pilot   # 별칭을 정하기 전에 파일럿에서 관측한 라벨 확인
 # my-study/experiment.yaml의 라벨과 observed_label_aliases를 고친 뒤 정의를 확정하세요.
 mblab plan -s my-study           # 72회 실행을 시드 기반 무작위 순서로
 mblab next -s my-study --copy    # 앱에서 맞출 설정 + 정확한 프롬프트(클립보드로 복사)
@@ -151,7 +151,7 @@ mblab report -s my-study
 | `mblab status` | 읽을 수 있는 기록이 있는 실행 ID를 계획에 등록된 조건별로 한 번씩 집계하고, 다음 실행과 검증 요약을 표시 |
 | `mblab next [--copy]` | 다음 실행: 클라이언트에서 맞출 설정과 정확한 프롬프트 |
 | `mblab pilot` | 프로토콜을 미리 해 보고 앱이 표시하는 라벨을 확인하는 별도 파일럿 실험 생성(`<study>-pilot`, 반복 1회) |
-| `mblab labels` | 앱이 표시한 모델 라벨을 그대로 나열(조건, 표시 위치, 일치하는 선택지) |
+| `mblab labels [--json]` | 등록된 수동 UI 실험에서 관측한 라벨 원문을 조건·표시 위치별로 집계합니다. 현재 정의에서 일치하는 선택지, 라벨 없는 회차 수, 집계에서 빠진 행 수도 표시합니다. |
 | `mblab record` | 한 회를 대화형으로 기록(`--response-file`, `--paste`, `--run-id`, `--replace`) |
 | `mblab run-api` | 공식 API 실험의 남은 회차를 OpenAI Responses API로 전송(`--dry-run`, `--limit N`, `--min-interval`, `--yes`). `api` 추가 설치와 `OPENAI_API_KEY` 필요 |
 | `mblab cost -s STUDY --rates rates.json [--json]` | 로컬 요금표로 공식 API 토큰 비용 추정, 계산 가능 건수 표시. `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
@@ -166,7 +166,7 @@ mblab report -s my-study
 | `mblab api-trend -s STUDY [--json]` | 저장된 API 응답에서 모델 ID별 결과, 과제 커버리지, 관측 기간 조회 |
 | `mblab trend -s STUDY [--json]` | 수동 UI 실험 하나의 관측을 클라이언트 버전과 조건별로 기술통계 요약. 읽기 전용이며 `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
 | `mblab change-point -s STUDY --condition ID [--min-side N] [--json]` | 수동 UI 또는 API 실험에서 한 조건의 정답률이 변한 시점을 탐색 |
-| `mblab export [--format csv\|json]` | 기록된 실행마다 한 행, 점수 포함 |
+| `mblab export [--format csv\|json]` | 회차별 점수, 프로토콜에 따른 제외 여부, 표시 라벨과 위치를 내보냅니다. 무효이거나 읽을 수 없어 파일에서 빠진 행 수도 출력합니다. |
 | `mblab report` | Markdown 보고서(`reports/report.md`). 내용이 다른 기존 보고서는 `--force` 없이 덮어쓰지 않고, `--check FILE`은 파일을 쓰지 않고 기존 보고서와 새로 만든 보고서를 비교 |
 | `mblab manifest [--out FILE \| --check FILE]` | 실험 입력 파일의 SHA-256 해시를 JSON으로 출력하거나 새 파일에 저장하고, 받은 사본과 대조 |
 | `mblab dashboard` | 실험 또는 벤치마크 디렉터리의 로컬 웹 대시보드(`dashboard` 추가 설치 필요) |

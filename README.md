@@ -131,7 +131,7 @@ mblab init my-study              # creates my-study/experiment.yaml from the tem
 # Edit my-study/experiment.yaml: set `platform`, and copy the option labels exactly
 # as your app shows them.
 mblab pilot -s my-study          # a separate 24-run pilot study: my-study-pilot/
-mblab labels -s my-study-pilot   # after the pilot: every label the app displayed, verbatim
+mblab labels -s my-study-pilot   # review the observed labels before choosing aliases
 # Fix labels and observed_label_aliases in my-study/experiment.yaml, then settle it.
 mblab plan -s my-study           # 72 runs in a seeded random order
 mblab next -s my-study --copy    # what to set in the app, plus the exact prompt (copied)
@@ -167,7 +167,7 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 | `mblab tasks validate FILE [--template NAME]` | Check a local task pack and its scoring examples against a template without creating a study |
 | `mblab tasks plugins` / `mblab tasks build NAME --out FILE` | List installed dataset plugins or run one to create a reusable task pack |
 | `mblab pilot` | Create a separate pilot study (`<study>-pilot`, one repetition) to try the protocol and see which labels the client displays |
-| `mblab labels` | List every displayed model label verbatim, with conditions, places shown, and the option it matches |
+| `mblab labels [--json]` | Count verbatim labels from registered manual UI runs by condition and display location. Show current option matches, missing labels and omitted rows. |
 | `mblab plan` | Generate the randomized run order (`plan.json`), with the definition hash and snapshot |
 | `mblab status` | Count each planned run ID with a readable record once under its registered condition. Show the next run and validation summary. |
 | `mblab next [--copy]` | Show the next run: what to set in the client and the exact prompt |
@@ -185,7 +185,7 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 | `mblab api-trend -s STUDY [--json]` | Inspect outcomes, task coverage and collection windows by the model ID returned in recorded API responses |
 | `mblab trend -s STUDY [--json]` | Read-only descriptive summaries by observed client version and condition within one manual UI study. `--json` prints structured JSON to stdout |
 | `mblab change-point -s STUDY --condition ID [--min-side N] [--json]` | Scan recorded accuracy for one time boundary in a registered manual UI or API condition |
-| `mblab export [--format csv\|json]` | One row per recorded run, with its score |
+| `mblab export [--format csv\|json]` | Export per-run scores, protocol exclusions, displayed labels and their locations. Print counts of invalid and unreadable record rows omitted. |
 | `mblab report` | Markdown report (`reports/report.md`); never replaces a report with different content unless `--force`, and `--check FILE` compares an existing report with a fresh one instead of writing |
 | `mblab manifest [--out FILE \| --check FILE]` | Save or check the SHA-256 hashes of a study's input files. With no option, print the manifest as JSON. |
 | `mblab dashboard` | Local web dashboard for a study or a benchmark directory (needs the `dashboard` extra) |

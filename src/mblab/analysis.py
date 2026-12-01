@@ -359,6 +359,7 @@ RESULT_COLUMNS = [
     "score_source",
     "grader_disagreement",
     "observed_model_label",
+    "observed_label_location",
     "label_class",
     "thinking_indicator",
     "thinking_text",
@@ -451,6 +452,7 @@ def build_results(study: Study, left_out: set[str] | None = None) -> pd.DataFram
             "score_source": result.source,
             "grader_disagreement": result.grader_disagreement,
             "observed_model_label": rec.observed_model_label,
+            "observed_label_location": rec.observed_label_location,
             "label_class": classify_label(
                 definition, rec.model_selection, rec.message_override, rec.observed_model_label
             ),

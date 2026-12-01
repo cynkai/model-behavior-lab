@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Displayed model labels
+
+- `mblab labels --json` reports verbatim labels from registered manual UI runs, their
+  display locations, and how many record rows were skipped. Missing locations have
+  their own count. The inventory identifies pilots, synthetic studies and definition
+  changes since planning.
+- CSV import preserves surrounding whitespace in nonblank labels and locations.
+  Result exports include the display location and report omitted rows. The CLI
+  shows bracketed labels literally during recording and inspection.
+- `mblab pilot` now prints commands for the study's execution method. Official API
+  pilots start with an offline preview of one request.
+
 ### Displayed thinking time
 
 - New records infer seconds only from a complete duration. For example,

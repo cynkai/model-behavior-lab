@@ -214,6 +214,25 @@ def test_template_is_utf8_with_a_byte_order_mark(study_dir):
     assert path.read_bytes().startswith(b"\xef\xbb\xbf")
 
 
+@pytest.mark.parametrize(
+    ("label", "location", "expected"),
+    [
+        ("  Pro [trial]\r\n", "\tBelow [message] ", ("  Pro [trial]\r\n", "\tBelow [message] ")),
+        (" \t", "\r\n ", (None, None)),
+    ],
+)
+def test_import_keeps_displayed_label_evidence(study_dir, label, location, expected):
+    study, path = _one_filled_row(
+        study_dir, observed_model_label=label, observed_label_location=location
+    )
+
+    result = import_file(study, path)
+
+    assert result.errors == []
+    (record,) = result.records
+    assert (record.observed_model_label, record.observed_label_location) == expected
+
+
 def test_prompt_whitespace_changes_keep_the_planned_prompt(study_dir):
     planned = Study.load(study_dir).definition.task("T1").prompt
     study, path = _one_filled_row(study_dir, prompt_text=planned.replace("\n", "\r\n") + "  ")

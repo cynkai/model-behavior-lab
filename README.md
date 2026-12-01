@@ -374,6 +374,10 @@ agreement compares their scores. Pass/fail agreement compares each score with th
 inclusive `pass_threshold`. For scores 1, 2, and 3 with a threshold of 2, exact agreement
 is 0/3 and pass/fail agreement is 1/3.
 
+The response itself passes when the graders' mean meets the threshold. For example,
+1.2 and 2.4 points pass at a threshold of 1.8. If a sheet contains a point value
+that would change when saved, `grade import` identifies the row so you can correct it.
+
 Coverage uses included, completed responses. Grades must match the rubric's `max_points`,
 and every duplicate entry for the same run and grader is excluded. Unblinded grades
 are included. Zero or one valid grader yields no pairs, shown as an em dash. These

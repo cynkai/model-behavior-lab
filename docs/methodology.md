@@ -204,6 +204,16 @@ timestamp, label, or timing. The mapping is in a separate key file. Several grad
 grade the same response; the mean is used and disagreements are counted. Blinding hides
 metadata, not style: response length or tone may still hint at the condition.
 
+The pass decision uses the exact mean of the saved decimal point values and the
+registered threshold. For example, grades of 1.2 and 2.4 meet a threshold of 1.8.
+Reanalyzing an existing study applies this rule to its saved grades. If an older
+import rounded a point value, use the original grading sheet to check the entered value.
+
+During blind-sheet import, equivalent numeric spellings such as `1.80` and `1.8`
+match the same rubric threshold. If a point value falls outside the rubric or
+would change when saved to the numeric grade ledger, the import reports the row
+and leaves the whole sheet unimported. Correct the sheet and retry.
+
 ### Manual inter-rater agreement
 
 `mblab grade agreement -s STUDY`, the Markdown report, and the dashboard's task page

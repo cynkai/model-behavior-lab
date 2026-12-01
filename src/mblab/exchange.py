@@ -264,7 +264,6 @@ def _row_to_record(row: dict[str, str], context: _CSVContext) -> RunRecord | Non
         "client_version",
         "observed_model_label",
         "observed_label_location",
-        "thinking_text",
         "protocol_deviation",
         "notes",
         "recorded_by",
@@ -301,6 +300,8 @@ def _row_to_record(row: dict[str, str], context: _CSVContext) -> RunRecord | Non
         data["latency_method"] = "manual_stopwatch"  # a CSV row is typed in by hand
     if not _blank(row.get("latency_confidence")):
         data["latency_confidence"] = row["latency_confidence"].strip()
+    if not _blank(row.get("thinking_text")):
+        data["thinking_text"] = row["thinking_text"]
     if not _blank(row.get("thinking_indicator")):
         data["thinking_indicator"] = row["thinking_indicator"].strip()
     elif "thinking_text" in data or "thinking_seconds" in data:

@@ -80,6 +80,21 @@ second order counts, not only the example in `benchmark.yaml`. `report --check` 
 reports again and compares them with the files; the test suite does the same, and also
 pins the SHA-256 of the six preliminary runs.
 
+To use the scores in a script, select the batches you need and redirect the JSON output:
+
+```bash
+mblab benchmark show benchmarks/benchmark-001-constraint-reasoning \
+  --batch 2026-11-22-preliminary --json > scores.json
+```
+
+In schema version 1, `ground_truth` gives the verified count and first order.
+`summary` and `conditions` count observed runs, full successes, and partially correct
+runs. A registered condition with no selected runs has a denominator of zero.
+`answers` gives the number correct and the full selected-run denominator for each
+registered answer ID, including missing or unreadable answers in the denominator.
+Each entry in `runs` identifies the observation and records whether each answer was
+readable and correct. The export omits response text and experimenter notes.
+
 To check a transferred copy, save a reference manifest before sharing the benchmark.
 In this example the recipient has unpacked the benchmark into `received-benchmark`.
 

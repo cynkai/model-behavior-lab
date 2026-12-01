@@ -713,18 +713,20 @@ def evaluate(
     """Score every run of the given batches (all runs when none are given)."""
     definition = benchmark.definition
     if batches:
-        unknown = [b for b in batches if b not in benchmark.batches]
+        chosen = tuple(dict.fromkeys(batches))
+        known = set(benchmark.batches)
+        unknown = [b for b in chosen if b not in known]
         if unknown:
             raise StudyError(f"no runs in batch {', '.join(unknown)}")
-        chosen = tuple(batches)
     else:
         chosen = tuple(benchmark.batches)
+    selected = set(chosen)
     verifier = VERIFIERS[definition.task.verifier]
     truth = verifier.ground_truth()
     order = {c.id: i for i, c in enumerate(definition.conditions)}
     results = []
     for run in benchmark.runs:
-        if run.batch not in chosen:
+        if run.batch not in selected:
             continue
         answers = check_answers(
             definition.task, verifier, truth, _answer_values(definition.task, run)

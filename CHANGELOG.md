@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Benchmark scoring
+
+- `mblab benchmark show DIR --json` prints versioned, machine-readable scores for
+  the selected batches, with per-answer denominators, per-condition totals, and
+  per-run checks. Repeating a batch selector counts and lists that batch once.
+- Condition comparisons recognize equal numeric answers written with different
+  decimal precision, such as `1.5` and `1.50`.
+
 ### Verifying benchmark inputs
 
 - `mblab benchmark manifest DIR` fingerprints the exact bytes of `benchmark.yaml`

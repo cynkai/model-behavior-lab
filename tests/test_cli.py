@@ -297,6 +297,37 @@ def test_analyze_without_records_shows_no_numbers(planned):
     assert "Conditions" not in result.output
 
 
+@pytest.mark.parametrize("fmt", ["csv", "json"])
+def test_export_keeps_label_evidence_and_explains_omissions(study_dir, definition, plan, fmt):
+    first, second, third = plan.runs[:3]
+    label = " Pro [trial]\rsecond line "
+    location = "@header [badge]\t"
+    kept = make_record(
+        definition, plan, first.run_id, observed_model_label=label, observed_label_location=location
+    )
+    excluded = make_record(definition, plan, second.run_id, protocol_deviation="wrong client")
+    duplicate = make_record(definition, plan, third.run_id)
+    write_records(study_dir, [kept, excluded, duplicate, duplicate])
+    with (study_dir / "records.jsonl").open("ab") as handle:
+        handle.write(b"{\n")
+    out = study_dir / f"results.{fmt}"
+
+    result = run("export", "-s", study_dir, "--format", fmt, "--out", out)
+
+    assert result.exit_code == 0, result.output
+    if fmt == "csv":
+        with out.open(encoding="utf-8-sig", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+        assert [row["observed_label_location"] for row in rows] == ["'" + location, ""]
+    else:
+        rows = json.loads(out.read_bytes())
+        assert [row["observed_label_location"] for row in rows] == [location, None]
+    assert rows[0]["observed_model_label"] == label
+    assert [row["run_id"] for row in rows] == [first.run_id, second.run_id]
+    assert "1 included" in result.output and "1 excluded by protocol" in result.output
+    assert "2 invalid" in result.output and "1 unreadable" in result.output
+
+
 def test_grade_export_without_manual_tasks(planned):
     result = run("grade", "export", "-s", planned)
     assert result.exit_code == 2 and "method: manual" in result.output

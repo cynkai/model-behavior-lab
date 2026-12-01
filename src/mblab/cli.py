@@ -1690,7 +1690,7 @@ def export(
         Path | None, typer.Option(help="Output path (default: <study>/exports/results.<format>).")
     ] = None,
 ) -> None:
-    """Export one row per recorded run, with its automatic or manual score."""
+    """Export records matched to the plan, with scores and protocol exclusions."""
     if fmt not in {"csv", "json"}:
         raise StudyError("--format must be csv or json")
     s = Study.load(study)
@@ -1711,7 +1711,14 @@ def export(
     else:
         rows = frame.astype(object).where(frame.notna(), None).to_dict("records")
         write_output_bytes(s.root, target, dump_json(rows).encode("utf-8"))
-    console.print(f"Wrote {target} ({len(frame)} rows).")
+    console.print(f"Wrote {target} ({len(frame)} rows).", markup=False)
+    coverage = a.coverage
+    console.print(
+        f"Rows in file — {coverage.included} included, {coverage.protocol_excluded} "
+        f"excluded by protocol. Rows omitted — {coverage.invalid_rows} invalid, "
+        f"{coverage.unreadable_rows} unreadable."
+    )
+    _print_validation_summary(a.validation)
     if a.synthetic:
         console.print(f"[bold red]{DEMO_BANNER}[/]")
 

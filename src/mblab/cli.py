@@ -40,6 +40,7 @@ from mblab.benchmark import (
     saved_report_text,
     write_reports,
 )
+from mblab.benchmark_results import benchmark_results
 from mblab.clipboard import copy_text, paste_text
 from mblab.comparison import compare_studies
 from mblab.costs import estimate_costs
@@ -2098,10 +2099,16 @@ def benchmark_show(
     batch: Annotated[
         list[str] | None, typer.Option(help="Only the runs of this batch (repeatable).")
     ] = None,
+    json_output: Annotated[
+        bool, typer.Option("--json", help="Print the verifier's scores and run counts as JSON.")
+    ] = False,
 ) -> None:
     """Recompute the ground truth and score every run (nothing is written)."""
     b = Benchmark.load(directory)
     ev = evaluate(b, batch)
+    if json_output:
+        typer.echo(dump_json(benchmark_results(ev)), nl=False)
+        return
     truth = ev.truth
     console.print(f"[bold]{escape(b.definition.title)}[/] ({escape(b.definition.benchmark_id)})")
     console.print(

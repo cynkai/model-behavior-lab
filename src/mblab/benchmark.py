@@ -713,18 +713,20 @@ def evaluate(
     """Score every run of the given batches (all runs when none are given)."""
     definition = benchmark.definition
     if batches:
-        unknown = [b for b in batches if b not in benchmark.batches]
+        chosen = tuple(dict.fromkeys(batches))
+        known = set(benchmark.batches)
+        unknown = [b for b in chosen if b not in known]
         if unknown:
             raise StudyError(f"no runs in batch {', '.join(unknown)}")
-        chosen = tuple(batches)
     else:
         chosen = tuple(benchmark.batches)
+    selected = set(chosen)
     verifier = VERIFIERS[definition.task.verifier]
     truth = verifier.ground_truth()
     order = {c.id: i for i, c in enumerate(definition.conditions)}
     results = []
     for run in benchmark.runs:
-        if run.batch not in chosen:
+        if run.batch not in selected:
             continue
         answers = check_answers(
             definition.task, verifier, truth, _answer_values(definition.task, run)
@@ -782,19 +784,22 @@ def compare_conditions(
     def wrong_counts(a: str, b: str) -> str:
         ra, rb = by_condition[a], by_condition[b]
         counts = (r.answer("count") for group in (ra, rb) for r in group)
-        if any(count is None or not count.readable or count.correct for count in counts):
-            return ""
-        counts_a, counts_b = _counts_text(ra), _counts_text(rb)
+        values = []
+        for count in counts:
+            if count is None or not count.readable or count.correct:
+                return ""
+            values.append(count.value)
         if len(ra) != 1 or len(rb) != 1:
             return (
-                f" Every reported count was wrong. {a} gave {counts_a} and {b} gave {counts_b}. "
-                f"The verified count is {truth.count}."
+                f" Every reported count was wrong. {a} gave {_counts_text(ra)} and {b} gave "
+                f"{_counts_text(rb)}. The verified count is {truth.count}."
             )
+        count_a, count_b = values
         return (
             f" Both answered the count wrongly, with different values: {a} gave "
-            f"{counts_a} and {b} gave {counts_b} (verified: {truth.count})."
-            if counts_a != counts_b
-            else f" Both gave the same wrong count ({counts_a})."
+            f"{count_a} and {b} gave {count_b} (verified: {truth.count})."
+            if count_a != count_b
+            else f" Both gave the same wrong count ({count_a})."
         )
 
     out: list[Comparison] = []

@@ -171,7 +171,7 @@ mblab report -s my-study
 | `mblab manifest [--out FILE \| --check FILE]` | 실험 입력 파일의 SHA-256 해시를 JSON으로 출력하거나 새 파일에 저장하고, 받은 사본과 대조 |
 | `mblab dashboard` | 실험 또는 벤치마크 디렉터리의 로컬 웹 대시보드(`dashboard` 추가 설치 필요) |
 | `mblab demo DIR` | 합성 데모 실험 생성 |
-| `mblab benchmark show DIR [--batch NAME]` / `mblab benchmark report DIR [--report ID] [--check 또는 --force]` | 선택한 회차의 실행을 채점합니다. 보고서 ID를 지정하면 해당 보고서만 처리하고, 생략하면 전체를 처리합니다. `--check`로 차이를 검토하고 `--force`로 기존 내용을 교체할 수 있습니다. |
+| `mblab benchmark show DIR [--batch NAME] [--json]` / `mblab benchmark report DIR [--report ID] [--check 또는 --force]` | 선택한 회차의 실행을 채점합니다. `--json`으로 실행별 채점 결과와 조건·답변 항목별 집계를 출력합니다. 보고서 ID를 지정하면 해당 보고서만 처리하고, 생략하면 전체를 처리합니다. `--check`로 차이를 검토하고 `--force`로 기존 내용을 교체할 수 있습니다. |
 | `mblab benchmark manifest DIR [--out FILE \| --check FILE]` | 벤치마크 정의와 실행 기록의 SHA-256 해시를 출력하거나 저장하고, 사본을 원본과 대조합니다. |
 
 CSV의 시각에 UTC 오프셋이 없으면 `--default-tz +09:00` 또는 `--default-tz Asia/Seoul`처럼

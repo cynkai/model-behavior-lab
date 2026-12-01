@@ -58,6 +58,33 @@ def test_repeating_the_same_wrong_count_does_not_change_its_value(benchmark: Ben
     assert "different values" not in comparison.text
 
 
+@pytest.mark.parametrize(
+    ("reference_count", "expected"),
+    [
+        ("1.50", "Both gave the same wrong count (1.5)."),
+        (
+            "1.50000000000000000001",
+            "different values: D gave 1.5 and A gave 1.50000000000000000001",
+        ),
+    ],
+)
+def test_single_wrong_counts_compare_exact_numeric_values(
+    benchmark: Benchmark, reference_count: str, expected: str
+) -> None:
+    counts = {"D": "1.5", "A": reference_count}
+    runs = [
+        run.model_copy(update={"answers": {**run.answers, "count": counts[run.condition_id]}})
+        if run.condition_id in counts
+        else run
+        for run in benchmark.runs
+    ]
+    comparison = next(
+        c for c in evaluate(replace(benchmark, runs=runs)).comparisons if c.condition_id == "D"
+    )
+
+    assert expected in comparison.text
+
+
 @pytest.mark.parametrize("count", ["23", "unknown", None])
 def test_failed_order_or_unreadable_count_is_not_a_miscount(
     benchmark: Benchmark, count: str | None

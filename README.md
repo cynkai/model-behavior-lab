@@ -190,7 +190,7 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 | `mblab manifest [--out FILE \| --check FILE]` | Save or check the SHA-256 hashes of a study's input files. With no option, print the manifest as JSON. |
 | `mblab dashboard` | Local web dashboard for a study or a benchmark directory (needs the `dashboard` extra) |
 | `mblab demo DIR` | Create a synthetic demo study |
-| `mblab benchmark show DIR [--batch NAME]` / `mblab benchmark report DIR [--report ID] [--check or --force]` | Score runs in the selected batches. Write or check one named report, or all reports if the ID is omitted. Replacing a differing report requires `--force`. |
+| `mblab benchmark show DIR [--batch NAME] [--json]` / `mblab benchmark report DIR [--report ID] [--check or --force]` | Score runs in the selected batches. Use `--json` for per-run scores and counts by condition and answer. Write or check one named report, or all reports if the ID is omitted. Replacing a differing report requires `--force`. |
 | `mblab benchmark manifest DIR [--out FILE \| --check FILE]` | Print or save the SHA-256 hashes of the benchmark definition and run log, or verify a copy against a saved manifest. |
 
 For CSV timestamps without a UTC offset, pass `--default-tz +09:00` or use a named zone

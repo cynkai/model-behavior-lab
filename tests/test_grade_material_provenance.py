@@ -144,6 +144,7 @@ def test_legacy_sheet_and_grade_do_not_claim_verified_material(manual_study: Pat
     fill_sheet(sheet)
     key_data = json.loads(key.read_text())
     key_data.pop("sheet_id")
+    key_data.pop("literal_grader_fields")
     key.write_text(json.dumps(key_data))
     with sheet.open(encoding="utf-8-sig", newline="") as handle:
         rows = list(csv.DictReader(handle))

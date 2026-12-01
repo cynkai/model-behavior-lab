@@ -103,6 +103,7 @@ def export_blind_sheet(
                 "sheet": sheet.name,
                 "sheet_id": sheet_id,
                 "entries": entries,
+                "literal_grader_fields": True,
             },
             indent=2,
         )
@@ -140,9 +141,10 @@ class GradeImport:
     grades: list[ManualGrade] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     skipped_blank: int = 0
+    skipped_existing: int = 0
 
 
-def _load_blind_key(study: Study, key: Path) -> tuple[str | None, dict[str, str]]:
+def _load_blind_key(study: Study, key: Path) -> tuple[str | None, dict[str, str], bool]:
     try:
         data = parse_import_json(key.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -155,15 +157,18 @@ def _load_blind_key(study: Study, key: Path) -> tuple[str | None, dict[str, str]
         raise StudyError(f"invalid grading key {key}")
     entries = data.get("entries")
     sheet_id = data.get("sheet_id")
+    literal_grader_fields = data.get("literal_grader_fields", False)
     if (
         not isinstance(entries, dict)
         or any(not isinstance(value, str) for value in entries.values())
         or ("sheet_id" in data and (not isinstance(sheet_id, str) or not sheet_id))
+        or ("literal_grader_fields" in data and literal_grader_fields is not True)
+        or (literal_grader_fields and sheet_id is None)
     ):
         raise StudyError(f"invalid grading key {key}")
     if data.get("experiment_id") != study.definition.experiment_id:
         raise StudyError("grading key belongs to a different experiment")
-    return sheet_id, entries
+    return sheet_id, entries, literal_grader_fields
 
 
 def _material_difference(row: dict[str, str], expected: dict[str, str]) -> str | None:
@@ -194,16 +199,35 @@ def import_blind_sheet(
     key: Path,
     grader_id: str | None = None,
     now: datetime | None = None,
+    *,
+    resume: bool = False,
 ) -> GradeImport:
     result = GradeImport()
-    sheet_id, entries = _load_blind_key(study, key)
+    if resume and any(error.file == study.grades_path.name for error in study.load_errors):
+        raise StudyError(
+            "Cannot resume with unreadable grades.jsonl entries. "
+            "Run mblab validate and repair the grade ledger before retrying."
+        )
+    sheet_id, entries, literal_grader_fields = _load_blind_key(study, key)
     eligible = {r.run_id: r for r in included_completions(study)}
-    existing = {(g.run_id, g.grader_id) for g in study.grades}
+    existing: dict[tuple[str, str], list[ManualGrade]] = {}
+    for grade in study.grades:
+        existing.setdefault((grade.run_id, grade.grader_id.strip()), []).append(grade)
+    incoming: set[tuple[str, str]] = set()
     now = now or datetime.now().astimezone()
-    columns, rows = read_csv_sheet(sheet, ("grading_id", "points"))
+    columns, rows = read_csv_sheet(
+        sheet,
+        ("grading_id", "points"),
+        literal_columns=lambda columns: (
+            ("points", "grader_id", "notes") if literal_grader_fields else ()
+        ),
+    )
     if ("sheet_id" in columns) != (sheet_id is not None):
         raise StudyError("grading sheet and key are from different exports")
     for number, row in enumerate(rows, start=2):
+        if all(not value.strip() for value in row.values()):
+            result.skipped_blank += 1
+            continue
         if sheet_id is not None and row.get("sheet_id") != sheet_id:
             raise StudyError(f"row {number}: grading sheet and key are from different exports")
         gid = (row.get("grading_id") or "").strip()
@@ -248,10 +272,47 @@ def import_blind_sheet(
         except ValueError as exc:
             result.errors.append(f"row {number}: {exc}")
             continue
-        if (run_id, grader) in existing:
-            result.errors.append(f"row {number}: {grader} already graded this response")
+        identity = (run_id, grader)
+        if identity in incoming:
+            result.errors.append(
+                f"row {number}: {grader} already graded this response in this sheet"
+            )
             continue
-        existing.add((run_id, grader))
+        incoming.add(identity)
+        notes = (row.get("notes") or "").strip() or None
+        material_sha256 = (
+            grading_material_sha256(task, task.scoring, record) if sheet_id is not None else None
+        )
+        saved = existing.get(identity, [])
+        if saved:
+            if not resume:
+                result.errors.append(f"row {number}: {grader} already graded this response")
+            elif len(saved) != 1:
+                result.errors.append(
+                    f"row {number}: multiple saved grades for {grader} on this response. "
+                    "Run mblab validate and resolve duplicate grades before resuming."
+                )
+            elif material_sha256 is None or saved[0].material_sha256 is None:
+                result.errors.append(
+                    f"row {number}: cannot resume an existing grade with unverified legacy "
+                    "material. Review the original ledger and sheet, or leave this row's "
+                    "points blank to import only new grades."
+                )
+            elif (
+                saved[0].points == points
+                and saved[0].max_points == task.scoring.max_points
+                and saved[0].blind
+                and (saved[0].notes or "").strip() == (notes or "")
+                and saved[0].material_sha256 == material_sha256
+            ):
+                result.skipped_existing += 1
+            else:
+                result.errors.append(
+                    f"row {number}: saved grade for {grader} differs in points, maximum, "
+                    "blind status, notes, or grading material. Review the original ledger "
+                    "and sheet, or leave this row's points blank to import only new grades."
+                )
+            continue
         result.grades.append(
             ManualGrade(
                 run_id=run_id,
@@ -260,12 +321,8 @@ def import_blind_sheet(
                 grader_id=grader,
                 blind=True,
                 graded_at=now,
-                notes=(row.get("notes") or "").strip() or None,
-                material_sha256=(
-                    grading_material_sha256(task, task.scoring, record)
-                    if sheet_id is not None
-                    else None
-                ),
+                notes=notes,
+                material_sha256=material_sha256,
             )
         )
     return result

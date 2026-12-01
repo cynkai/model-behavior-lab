@@ -71,6 +71,7 @@ ENTRY_COLUMNS = [
 ]
 TEMPLATE_PLAN_HASH = "template_plan_sha256"
 TEMPLATE_DEFINITION_HASH = "template_definition_sha256"
+LITERAL_ENTRY_FIELDS = "literal_entry_fields"
 TRAILING_COLUMNS = ["protocol_deviation", "notes", "recorded_by", "data_origin"]
 CONFOUNDER_PREFIX = "confounder."
 _TRUE = {"true", "yes", "y", "1"}
@@ -87,6 +88,7 @@ def template_columns(study: Study) -> list[str]:
         *TRAILING_COLUMNS,
         TEMPLATE_PLAN_HASH,
         TEMPLATE_DEFINITION_HASH,
+        LITERAL_ENTRY_FIELDS,
     ]
 
 
@@ -119,6 +121,7 @@ def write_template_csv(study: Study, path: Path, *, force: bool = False) -> int:
         for run in sorted(plan.runs, key=lambda r: r.sequence):
             row = {col: "" for col in columns}
             row.update(hashes)
+            row[LITERAL_ENTRY_FIELDS] = "true"
             row.update(
                 run_id=run.run_id,
                 experiment_id=run.experiment_id,
@@ -212,6 +215,7 @@ class ImportResult:
 class _CSVContext:
     study: Study
     default_tz: tzinfo | None
+    literal_entry_text: bool = False
 
     @cached_property
     def planned(self) -> dict[str, PlannedRun]:
@@ -222,14 +226,22 @@ class _CSVContext:
         return _template_hashes(self.study, self.study.require_plan())
 
 
-def row_to_record(row: dict[str, str], study: Study, default_tz: tzinfo | None) -> RunRecord | None:
+def row_to_record(
+    row: dict[str, str],
+    study: Study,
+    default_tz: tzinfo | None,
+    *,
+    literal_entry_text: bool = False,
+) -> RunRecord | None:
     """Convert one CSV row to a validated record. Returns None for an unfilled row."""
-    return _row_to_record(row, _CSVContext(study, default_tz))
+    return _row_to_record(row, _CSVContext(study, default_tz, literal_entry_text))
 
 
 def _row_to_record(row: dict[str, str], context: _CSVContext) -> RunRecord | None:
     study, default_tz = context.study, context.default_tz
     plan = study.require_plan()
+    if all(_blank(value) for value in row.values()):
+        return None
     run_id = (row.get("run_id") or "").strip()
     if not run_id:
         raise ValueError("missing run_id")
@@ -240,6 +252,10 @@ def _row_to_record(row: dict[str, str], context: _CSVContext) -> RunRecord | Non
     )
     if not filled:
         return None
+    if LITERAL_ENTRY_FIELDS in row and row[LITERAL_ENTRY_FIELDS].strip().lower() != "true":
+        raise ValueError(
+            f"{LITERAL_ENTRY_FIELDS} must be true; keep the original entry sheet marker"
+        )
     run = context.planned.get(run_id)
     if run is None:
         raise ValueError(f"run_id {run_id!r} is not in the plan")
@@ -268,6 +284,14 @@ def _row_to_record(row: dict[str, str], context: _CSVContext) -> RunRecord | Non
             data[col] = row[col]
     task_prompt = study.definition.task(run.task_id).prompt
     csv_prompt = row.get("prompt_text")
+    marked_template = LITERAL_ENTRY_FIELDS in row or (
+        context.literal_entry_text and TEMPLATE_PLAN_HASH in row
+    )
+    if csv_prompt is not None and marked_template:
+        protected = to_cell(task_prompt)
+        if protected != task_prompt and sheet_text(csv_prompt) == sheet_text(protected):
+            # This is the prompt the template writer protected, possibly with new line endings.
+            csv_prompt = csv_prompt[1:]
     if not _blank(csv_prompt):
         if not _blank(row.get("protocol_deviation")):
             data["prompt_text"] = csv_prompt
@@ -312,20 +336,39 @@ def _row_to_record(row: dict[str, str], context: _CSVContext) -> RunRecord | Non
     return build_record(run, study.definition, plan, **data)
 
 
-def read_csv_rows(path: Path, *, required: tuple[str, ...] = ()) -> list[dict[str, str]]:
-    _, rows = read_csv_sheet(path, required)
+def read_csv_rows(
+    path: Path, *, required: tuple[str, ...] = (), literal_entry_text: bool = False
+) -> list[dict[str, str]]:
+    def authored_columns(columns: list[str]) -> set[str]:
+        if literal_entry_text or LITERAL_ENTRY_FIELDS in columns:
+            return {
+                column
+                for column in columns
+                if column in ENTRY_COLUMNS
+                or column in TRAILING_COLUMNS
+                or column == "prompt_text"
+                or column.startswith(CONFOUNDER_PREFIX)
+            }
+        return set()
+
+    _, rows = read_csv_sheet(path, required, literal_columns=authored_columns)
     return rows
 
 
-def import_file(study: Study, path: Path, default_tz: tzinfo | None = None) -> ImportResult:
-    """Parse a CSV (template format), JSON array, or JSON-lines file of records."""
+def import_file(
+    study: Study, path: Path, default_tz: tzinfo | None = None, *, literal_entry_text: bool = False
+) -> ImportResult:
+    """Parse records; unmarked CSV uses legacy decoding unless literal text is requested."""
     result = ImportResult()
     suffix = path.suffix.lower()
     if suffix == ".csv":
         _refuse_manual_entry(study)
-        context = _CSVContext(study, default_tz)
+        context = _CSVContext(study, default_tz, literal_entry_text)
         for number, row in enumerate(
-            read_csv_rows(path, required=("run_id", "timestamp")), start=2
+            read_csv_rows(
+                path, required=("run_id", "timestamp"), literal_entry_text=literal_entry_text
+            ),
+            start=2,
         ):
             try:
                 record = _row_to_record(row, context)

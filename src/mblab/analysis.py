@@ -1487,6 +1487,8 @@ def build_limitations(analysis: Analysis) -> list[Limitation]:
             )
         )
     if res.empty:
+        if d.execution_method == "official_api":
+            out += _api_data_limitations(analysis)
         return out
     excluded = int(res["excluded"].sum())
     if excluded:
@@ -1628,15 +1630,21 @@ def _api_data_limitations(analysis: Analysis) -> list[Limitation]:
     out: list[Limitation] = []
     unrecorded = analysis.environment.get("api_unrecorded") or []
     if unrecorded:
-        tin = sum(e.get("input_tokens") or 0 for e in unrecorded)
-        tout = sum(e.get("output_tokens") or 0 for e in unrecorded)
+        usage = []
+        for label in ("input", "output"):
+            counts = [e.get(f"{label}_tokens") for e in unrecorded]
+            valid = [value for value in counts if type(value) is int and value >= 0]
+            total = f"{sum(valid):,} tokens" if valid else "unknown"
+            usage.append(
+                f"{label} {total} ({len(valid)}/{len(unrecorded)} attempts with valid counts)"
+            )
         out.append(
             Limitation(
                 "data",
-                f"{len(unrecorded)} billed response(s) arrived but could not be recorded (listed in "
-                f"api-unrecorded.jsonl; input {tin:,} / output {tout:,} tokens where reported). "
-                "They are not in the token totals, which cover recorded responses only, "
-                "excluded runs included.",
+                f"api-unrecorded.jsonl lists {len(unrecorded)} held attempt(s) without a saved "
+                f"record. Reported usage was {' and '.join(usage)}. "
+                "These attempts may have been billed. The per-condition token totals cover "
+                "recorded responses, including protocol deviations.",
             )
         )
     missing = len(inc) - int(inc["api_has_values"].sum())

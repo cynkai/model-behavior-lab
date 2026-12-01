@@ -762,7 +762,7 @@ def test_unrecorded_responses_appear_in_limitations(api_study, fake):
     _send(api_study, fake, limit=2)  # the held run is skipped, the next one is recorded
     study = Study.load(api_study)
     a = analyze(study)
-    assert any("could not be recorded" in lim.text for lim in a.limitations)
+    assert any("held attempt(s) without a saved record" in lim.text for lim in a.limitations)
     # The log changes the report, so the report names its hash and asks for the file.
     text = render_report(a, study, now=FIXED_NOW)
     digest = hashlib.sha256((api_study / api_runner.UNRECORDED_FILE).read_bytes()).hexdigest()
@@ -966,9 +966,8 @@ def test_status_and_next_point_where_run_api_goes(api_study, fake):
 
     status = _cli("status", "-s", api_study)
     assert status.exit_code == 0, status.output
-    assert (
-        "Held back: 1 run(s) held back: a billed response arrived but could not be recorded"
-        in status.output
+    assert "Held back: 1 run(s) held back after a possibly billed attempt" in " ".join(
+        status.output.split()
     )
     assert first.run_id in status.output and "--resend-unrecorded" in status.output
     assert f"Next run: #2 {goes_next.run_id} — send it with mblab run-api" in status.output

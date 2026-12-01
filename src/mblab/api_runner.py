@@ -159,9 +159,9 @@ class HeldRuns:
     def describe(self) -> str:
         ids = ", ".join(r.run_id for r in self.runs)
         return (
-            f"{len(self.runs)} run(s) held back: a billed response arrived but could not be "
-            f"recorded (listed in {UNRECORDED_FILE}): {ids}. `mblab run-api` skips them; "
-            "with --resend-unrecorded it sends them again, and they are billed again."
+            f"{len(self.runs)} run(s) held back after a possibly billed attempt. "
+            f"{UNRECORDED_FILE} lists {ids}. `mblab run-api` skips these runs. "
+            "Using --resend-unrecorded sends a new request and may incur another charge."
         )
 
     def describe_log_errors(self) -> str:

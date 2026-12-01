@@ -294,8 +294,8 @@ def test_unmatched_rates_identify_exact_pairs_in_stable_order(api_study, card):
 
 def test_original_pilot_and_synthetic_flags_survive_current_clear(api_study, card):
     # Given the original plan designated synthetic pilot data.
-    snapshot = dict(api_study.require_plan().definition_snapshot, pilot=True, demo=True)
-    api_study.plan = api_study.require_plan().model_copy(update={"definition_snapshot": snapshot})
+    original = api_study.definition.model_copy(update={"pilot": True, "demo": True})
+    api_study.plan = generate_plan(original, now=FIXED_NOW)
     # When the current definition no longer carries those flags.
     payload = estimate_costs(api_study, card)
     # Then provenance remains visible.

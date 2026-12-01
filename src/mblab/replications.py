@@ -10,7 +10,11 @@ from statistics import median
 from typing import Literal, TypedDict
 
 from mblab.comparison import Counts, StudySummary, summarize_study
-from mblab.comparison_protocol import check_matching_protocol, validate_manual_study
+from mblab.comparison_protocol import (
+    check_matching_protocol,
+    study_directory_identity,
+    validate_manual_study,
+)
 from mblab.study import Study, StudyError
 
 
@@ -71,15 +75,7 @@ def summarize_replications(studies: Sequence[Study]) -> ReplicationSummary:
         raise StudyError("Replications require at least two distinct study directories.")
     roots: dict[Path | tuple[int, int], int] = {}
     for index, study in enumerate(studies, start=1):
-        root = study.root.resolve()
-        identity: Path | tuple[int, int] = root
-        try:
-            status = root.stat()
-        except FileNotFoundError:
-            # In-memory Study callers may use a directory that has not been created.
-            identity = root
-        else:
-            identity = (status.st_dev, status.st_ino)
+        identity = study_directory_identity(study.root)
         if identity in roots:
             raise StudyError(
                 f"Studies {roots[identity]}/{index}: study directories must be distinct."

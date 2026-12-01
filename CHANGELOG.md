@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### API evidence and study comparisons
+
+- API coverage counts runs with any reported field, including zero token counts.
+  Held attempts appear in reports even when no response was saved. Input and output
+  token subtotals each show how many held attempts supplied a valid count.
+- Cost estimates check the original plan's hash, run matrix and condition settings
+  before attributing recorded usage to conditions.
+- Two-study comparisons detect when both paths refer to the same directory, including
+  case variants on a case-insensitive filesystem.
+
 ### Analysis of larger studies
 
 - Bootstrap intervals use batches to limit peak memory while preserving the seeded

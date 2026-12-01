@@ -255,7 +255,7 @@ provider, see [Writing a dataset plugin](CONTRIBUTING.md#writing-a-dataset-plugi
 ### Comparing two manual UI studies
 
 `mblab compare ios-study android-study` reads two different study directories and shows
-each study's results by condition.
+each study's results by condition. Two paths to the same directory count as one study.
 It supports the same service on the same platform or on different platforms, including
 iOS, Android, and web. Both studies must use `manual_ui` and have valid plans, unchanged
 definitions, and records that pass validation. Pilot studies, studies mixing synthetic
@@ -590,6 +590,8 @@ mblab report -s api-study
   hash. From each response, the runner copies the model id, status, echoed effort,
   service tier, incomplete reason, and token usage (including reasoning tokens) into
   `api_reported` — exactly as returned; a value the API did not return stays empty.
+  A run with any reported field counts toward API coverage, even when the response
+  status is missing. A reported zero counts as a measurement.
   Latency comes from a client-side timer (`client_timer`).
 - **Safety.** The key is read from `OPENAI_API_KEY` only, passed straight to the SDK,
   and never printed or written to any file. Requests use `store=false`, are paced
@@ -602,8 +604,9 @@ mblab report -s api-study
   with its id and token counts, never its text, and its run is *held back*: `run-api`
   skips it so it is not paid for twice. `mblab status`, `mblab next`, and the dashboard
   list held runs and point at the run `run-api` sends next.
-  `mblab run-api --resend-unrecorded` sends held runs again (billed again); the report
-  counts the held responses among its limitations. The runner checks the registered plan
+  `mblab run-api --resend-unrecorded` sends a new request and may incur another charge.
+  The report lists held attempts even when no response was saved. It shows how many attempts
+  supplied input and output token counts separately. The runner checks the registered plan
   again before the first request. An additional held attempt since the preview needs
   a fresh preview and resend. Share `api-unrecorded.jsonl` with the
   study.
@@ -657,7 +660,9 @@ including 200 cached tokens and 100 output tokens cost
 `(800 × 2 + 200 × 0.5 + 100 × 6) / 1,000,000 = 0.0023 USD`.
 Reasoning tokens are already included in output tokens.
 
-Eligible records matched to the plan include protocol deviations and error responses.
+Cost estimation first verifies the original registered plan. If the plan is damaged,
+restore the original `plan.json` before estimating costs. Eligible records matched
+to the plan include protocol deviations and error responses.
 Held responses, unreadable lines, unplaced records, and records outside the scope are
 counted and excluded from pricing. All records sharing a reported response ID are
 excluded. Missing or invalid usage and unmatched rates remain unknown, distinct from a

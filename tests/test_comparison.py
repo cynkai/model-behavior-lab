@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, timedelta
 from pathlib import Path
 
@@ -13,6 +14,29 @@ from mblab.study import Study, StudyError
 from mblab.validate import validate_study
 
 from .conftest import FIXED_NOW, make_record
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_comparison_rejects_same_study_root(study_dir: Path, existing: bool) -> None:
+    # Given the same root, including supported in-memory study roots.
+    left = Study.load(study_dir)
+    if not existing:
+        left = replace(left, root=study_dir / "uncreated")
+    right = replace(left)
+    # When / Then the direct comparison rejects duplicated evidence.
+    with pytest.raises(StudyError, match="two different study directories"):
+        compare_studies(left, right)
+
+
+def test_comparison_rejects_case_alias_of_existing_directory(study_dir: Path) -> None:
+    # Given different spellings that identify the same physical directory.
+    alias = study_dir.with_name(study_dir.name.upper())
+    if not alias.exists():
+        pytest.skip("Requires a case-insensitive filesystem")
+    assert alias.samefile(study_dir)
+    # When / Then the library boundary rejects duplicated evidence too.
+    with pytest.raises(StudyError, match="two different study directories"):
+        compare_studies(Study.load(study_dir), Study.load(alias))
 
 
 def test_keeps_outcome_denominators_separate_when_collection_is_incomplete(
@@ -77,7 +101,7 @@ def test_returns_null_rates_when_neither_study_has_observations(
     # Given
     empty = Study(tmp_path, definition, plan, [], [])
     # When
-    result = compare_studies(empty, empty)
+    result = compare_studies(empty, replace(empty, root=tmp_path / "right"))
     # Then
     assert result["synthetic_data"] is False
     assert result["left"]["first_recorded_at"] is None
@@ -97,7 +121,7 @@ def test_omits_pending_manual_grades_from_both_denominators(manual_study: Path) 
     # Given
     study = Study.load(manual_study)
     # When
-    result = compare_studies(study, study)
+    result = compare_studies(study, replace(study, root=manual_study / "right"))
     # Then
     a = result["conditions"][0]["left"]
     assert a["recorded_runs"] == a["pending_manual"] == 3
@@ -114,7 +138,7 @@ def test_comparison_rejects_send_time_after_the_utc_calendar(
     study = Study(tmp_path, definition, plan, [record], [])
 
     with pytest.raises(StudyError, match="UTC date range"):
-        compare_studies(study, study)
+        compare_studies(study, replace(study, root=tmp_path / "right"))
 
 
 def test_metadata_uses_included_sent_times_and_warning_codes(
@@ -145,7 +169,7 @@ def test_metadata_uses_included_sent_times_and_warning_codes(
     study = Study(tmp_path, definition, plan, records, [])
     warnings = validate_study(study).warnings
     # When
-    result = compare_studies(study, study)
+    result = compare_studies(study, replace(study, root=tmp_path / "right"))
     # Then
     summary = result["left"]
     assert summary["first_recorded_at"] == first.isoformat()
@@ -171,7 +195,7 @@ def test_marks_comparison_when_records_are_synthetic(
     record = make_record(definition, plan, "A:T1:r1", data_origin="synthetic")
     synthetic = Study(tmp_path, definition, plan, [record], [])
     # When
-    result = compare_studies(synthetic, synthetic)
+    result = compare_studies(synthetic, replace(synthetic, root=tmp_path / "right"))
     # Then
     assert result["synthetic_data"] is True
 
@@ -182,7 +206,7 @@ def test_refuses_validation_errors_before_returning_counts(
     # Given
     record = make_record(definition, plan, "A:T1:r1")
     invalid = Study(tmp_path, definition, plan, [record, record], [])
-    valid = Study(tmp_path, definition, plan, [], [])
+    valid = Study(tmp_path / "right", definition, plan, [], [])
     # When / Then
     with pytest.raises(StudyError):
         compare_studies(invalid, valid)

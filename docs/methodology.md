@@ -601,7 +601,9 @@ go to that host.
 **Analysis.** The same metrics as §7 (accuracy, success rate, response time), plus per
 condition: runs with API values, reported model ids, echoed-effort mismatches,
 incomplete reasons, reasoning tokens (median and quartiles), and input/output token
-totals. Pairwise differences (§8) include median reasoning tokens. There is no
+totals. A run contributes to API coverage if any provider field has a non-null value.
+Individual metrics use their own counts, including measured zeros.
+Pairwise differences (§8) include median reasoning tokens. There is no
 per-message decision table (§9) and no displayed-label analysis.
 
 **Cost.** Every request is billed to the key's account for input and output tokens,
@@ -675,7 +677,8 @@ at the supplied rates costs zero.
 
 The requested effort for each condition comes from the study definition and is checked
 against the frozen plan. Restore the planned settings if an edit has reassigned a
-condition to a different effort. Coverage follows records that can be placed in the plan.
+condition to a different effort. The saved registration must still match its original
+hash and contain the full run matrix. Coverage follows records that can be placed in the plan.
 Eligible records include protocol deviations and error responses even when outcome analysis excludes
 them. Repeating a nonblank response ID across placed records excludes each copy. Held
 responses in `api-unrecorded.jsonl`, unreadable lines, unplaced records, and records

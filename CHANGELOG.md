@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Working with partially filled spreadsheets
+
+- Newly generated entry and blind grading sheets preserve leading apostrophes
+  in observer and grader input. An exact-match answer such as the Python literal
+  `''` keeps both characters through scoring. Use `mblab import --literal-entry-text`
+  for a manually prepared entry CSV that contains literal text.
+- `mblab grade import --resume` appends new grades from a partially imported sheet
+  and skips unchanged, verified grades. Conflicting rows prevent the entire import.
+  Use `--dry-run` to check the sheet before writing to the ledger.
+
 ### Displayed model labels
 
 - `mblab labels --json` reports verbatim labels from registered manual UI runs, their

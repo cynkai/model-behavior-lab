@@ -177,7 +177,7 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 | `mblab template` | Write a CSV entry template, one row per planned run |
 | `mblab import FILE` | Import a filled CSV, a JSON array, or JSON lines — all rows valid or nothing is imported (`--dry-run`, `--replace`, `--default-tz`) |
 | `mblab validate [--strict] [--json]` | Check definition, plan, records, and grades. Use `--strict` to fail on warnings and `--json` for coverage and issue counts by severity and code. |
-| `mblab grade export` / `mblab grade import SHEET` | Blind grading sheet without condition information, and importing the points |
+| `mblab grade export` / `mblab grade import SHEET [--dry-run] [--resume]` | Export a blind grading sheet. Preview an import or continue a partially imported sheet by adding its new grades. |
 | `mblab grade agreement -s STUDY` | Per-task manual grading coverage, exact point agreement, and pass/fail agreement |
 | `mblab analyze [--json FILE]` | Score responses and summarise per condition, with uncertainty |
 | `mblab replications STUDY STUDY… [--json]` | Show each manual UI study’s condition counts and the median and range of the observed study rates |
@@ -463,6 +463,12 @@ Everything is a local file. There is no database and no server-side component.
   a planned run whose record is missing must recover or review those grades before sending.
 - **Blind grading rounds.** Export keeps existing grading sheets and keys. Use
   `mblab grade export -s my-study --out-dir round-2` to start another round.
+  To continue a partially filled sheet, keep its key and fill in more rows. Run
+  `mblab grade import SHEET -s my-study --resume --dry-run` to see how many grades
+  are new, already saved, or blank. Remove `--dry-run` to save. Each existing grade
+  must match its points, notes, scale, blind status and verified grading material.
+  A conflict stops the whole import. For older grades without a material fingerprint,
+  leave already imported points blank to add only the remaining rows.
 - **Spreadsheets.** CSV files written by mblab (entry template, blind grading sheet,
   results export) are UTF-8 with a byte-order mark, so spreadsheet apps read them
   correctly. Save them back as "CSV UTF-8". On import, a `prompt_text` that differs from
@@ -481,8 +487,15 @@ Everything is a local file. There is no database and no server-side component.
   `+`, `-`, `@`, a tab, or a carriage return as a formula, so a response such as
   `=HYPERLINK(...)` could act when the file is opened. Such text is written with a
   leading apostrophe, which makes the app show it as text (numbers like `-3.5` are left
-  alone); `mblab import` and `mblab grade import` remove that apostrophe again. The
-  dashboard shows text from a study literally, never as Markdown links or images.
+  alone). Import reverses this for cells the tool filled. Keep the `literal_entry_fields`
+  column in new entry templates and the matching key for a new blind sheet. They
+  preserve leading apostrophes you type into answers, displayed labels, grader IDs
+  and notes. Older sheets keep their previous interpretation. For a hand-prepared
+  or older entry CSV containing verbatim observer input, pass `--literal-entry-text`
+  to `mblab import`. In a generated template, an unchanged protected prompt still
+  represents the planned prompt. To record an edited prompt that exactly resembles
+  that protected cell, use a hand-prepared CSV with the flag and a `protocol_deviation`.
+  The dashboard shows study text literally.
 
 ## The first experiment
 

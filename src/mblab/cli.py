@@ -106,7 +106,7 @@ from mblab.study import (
 )
 from mblab.task_pack import TaskPack, definition_with_pack, load_task_pack
 from mblab.trend import summarize_trend
-from mblab.validate import ValidationReport, validate_study
+from mblab.validate import ValidationReport, validate_study, validation_summary
 
 app = typer.Typer(
     help=(
@@ -935,25 +935,45 @@ def import_(
 def validate(
     study: StudyOpt = Path("."),
     strict: Annotated[bool, typer.Option(help="Exit with an error on warnings too.")] = False,
-    quiet: Annotated[bool, typer.Option(help="Hide informational notes.")] = False,
+    quiet: Annotated[bool, typer.Option(help="Hide informational notes in text output.")] = False,
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print validation status, coverage and issue counts as JSON."),
+    ] = False,
 ) -> None:
     """Check the definition, plan, records, and grades for errors and protocol problems."""
-    s = Study.load(study)
-    report = validate_study(s)
+    try:
+        s = Study.load(study)
+    except StudyError:
+        if not json_output:
+            raise
+        report = None
+    else:
+        report = validate_study(s)
+    summary = validation_summary(report, strict=strict)
+    if json_output:
+        typer.echo(dump_json(summary), nl=False)
+    if report is None:
+        raise typer.Exit(2)
+    if not json_output:
+        _print_validation_details(report, quiet=quiet)
+    if summary["status"] == "failed":
+        raise typer.Exit(1)
+
+
+def _print_validation_details(report: ValidationReport, *, quiet: bool) -> None:
     style = {"error": "bold red", "warning": "yellow", "info": "dim"}
     for issue in report.issues:
         if quiet and issue.severity == "info":
             continue
         console.print(
-            f"[{style[issue.severity]}]{issue.severity:7}[/] {issue.code}: {issue.message}",
+            f"[{style[issue.severity]}]{issue.severity:7}[/] {issue.code}: {escape(issue.message)}",
         )
     console.print(
         f"planned {report.n_planned}, recorded {report.n_records}, missing {report.n_missing}, "
         f"excluded {report.n_excluded}"
     )
     _print_validation_summary(report)
-    if report.errors or (strict and report.warnings):
-        raise typer.Exit(1)
 
 
 # -- commands: analysis -----------------------------------------------------------------

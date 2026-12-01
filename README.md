@@ -176,7 +176,7 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 | `mblab cost -s STUDY --rates rates.json [--json]` | Estimate official-API token costs from a local rate card, with coverage counts. `--json` prints structured JSON to stdout |
 | `mblab template` | Write a CSV entry template, one row per planned run |
 | `mblab import FILE` | Import a filled CSV, a JSON array, or JSON lines — all rows valid or nothing is imported (`--dry-run`, `--replace`, `--default-tz`) |
-| `mblab validate` | Check definition, plan, records, and grades (`--strict` fails on warnings) |
+| `mblab validate [--strict] [--json]` | Check definition, plan, records, and grades. Use `--strict` to fail on warnings and `--json` for coverage and issue counts by severity and code. |
 | `mblab grade export` / `mblab grade import SHEET` | Blind grading sheet without condition information, and importing the points |
 | `mblab grade agreement -s STUDY` | Per-task manual grading coverage, exact point agreement, and pass/fail agreement |
 | `mblab analyze [--json FILE]` | Score responses and summarise per condition, with uncertainty |

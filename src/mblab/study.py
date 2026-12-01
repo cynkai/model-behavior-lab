@@ -382,10 +382,14 @@ class JsonLine:
 def load_jsonl_lines(path: Path, parse: Callable[[str], Any]) -> list[JsonLine]:
     """Parse every line on its own: a damaged line (bad JSON, bad UTF-8, wrong fields)
     becomes an error for that line only, never an exception for the whole file."""
-    if not path.exists():
+    try:
+        raw_lines = path.read_bytes().split(b"\n")
+    except FileNotFoundError:
         return []
+    except OSError as exc:
+        raise StudyError(f"{path}: cannot read JSON-lines file: {exc.strerror}") from None
     lines: list[JsonLine] = []
-    for number, raw in enumerate(path.read_bytes().split(b"\n"), start=1):
+    for number, raw in enumerate(raw_lines, start=1):
         if not raw.strip():
             continue
         try:
@@ -496,7 +500,11 @@ class Study:
     @classmethod
     def load(cls, root: Path | str) -> Study:
         root = Path(root)
-        if not root.is_dir():
+        try:
+            directory_exists = root.is_dir()
+        except OSError as exc:
+            raise StudyError(f"Cannot access study directory {root}: {exc.strerror}") from None
+        if not directory_exists:
             raise StudyError(f"study directory {root} does not exist")
         paths = cls.paths(root)
         definition = load_definition(paths["definition"])

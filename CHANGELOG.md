@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Study validation
+
+- `mblab validate --json` prints a versioned result with the validation decision,
+  collection coverage and issue counts by severity and code. It also returns a
+  JSON result when the study cannot be loaded.
+- Text diagnostics preserve bracketed input values. Unreadable ledger files
+  produce a load error, and exclusion counts include every readable record marked
+  with a protocol deviation, even when its plan entry is missing.
+
 ### Manual grading
 
 - Fractional grades use their exact decimal mean for the inclusive pass threshold.

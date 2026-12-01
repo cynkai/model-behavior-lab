@@ -157,7 +157,7 @@ mblab report -s my-study
 | `mblab cost -s STUDY --rates rates.json [--json]` | 로컬 요금표로 공식 API 토큰 비용 추정, 계산 가능 건수 표시. `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
 | `mblab template` | 계획된 실행마다 한 행인 CSV 입력 양식 생성 |
 | `mblab import FILE` | 채운 CSV, JSON 배열, JSON Lines 가져오기 — 모든 행이 유효해야만 가져옴(`--dry-run`, `--replace`, `--default-tz`) |
-| `mblab validate` | 정의·계획·기록·채점 검사(`--strict`는 경고도 실패 처리) |
+| `mblab validate [--strict] [--json]` | 정의·계획·기록·채점을 검사합니다. `--strict`는 경고도 실패로 처리하고, `--json`은 수집 현황과 심각도·코드별 진단 건수를 출력합니다. |
 | `mblab grade export` / `mblab grade import SHEET` | 조건 정보를 뺀 블라인드 채점지 생성과 점수 가져오기 |
 | `mblab grade agreement -s STUDY` | 과제별 수동 채점 현황, 점수 일치도, 통과 여부 일치도 |
 | `mblab analyze [--json FILE]` | 응답 채점 후 조건별 요약(불확실성 포함) |

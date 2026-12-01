@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import pytest
 import yaml
 
 from mblab.analysis import analyze
 from mblab.schema import ManualGrade, RunRecord
-from mblab.study import Study, template_text
+from mblab.study import Study, template_text, write_jsonl
 from mblab.validate import validate_study
 
 from .conftest import FIXED_NOW, make_record, write_records
@@ -137,6 +138,53 @@ def test_privacy_scan_does_not_echo_values(study_dir, definition, plan):
     assert all(
         "someone@example.com" not in i.message and "sk-xxx" not in i.message for i in privacy
     )
+
+
+@pytest.mark.parametrize("has_plan", [True, False])
+def test_privacy_scan_covers_readable_records_and_grades_before_placement(manual_study, has_plan):
+    study = Study.load(manual_study)
+    planned = study.records[0]
+    contact = "private.person@example.test"
+    fields = (
+        "prompt_text",
+        "response_text",
+        "observed_model_label",
+        "observed_label_location",
+        "thinking_text",
+        "recorded_by",
+        "notes",
+        "protocol_deviation",
+    )
+    planned = planned.model_copy(
+        update={**dict.fromkeys(fields, contact), "thinking_indicator": "shown"}
+    )
+    foreign = study.records[1].model_copy(update={"run_id": "foreign", "response_text": contact})
+    write_records(study.root, [planned, foreign])
+    grade = ManualGrade(
+        run_id=planned.run_id,
+        grader_id=contact,
+        notes=contact,
+        points=1,
+        max_points=2,
+        graded_at=FIXED_NOW,
+        blind=True,
+    )
+    write_jsonl(study.grades_path, [grade])
+    if not has_plan:
+        study.plan_path.unlink()
+
+    report = _validate(study.root)
+
+    assert ("unknown_run" if has_plan else "no_plan") in _codes(report, "error")
+    warnings = [issue for issue in report.warnings if issue.code == "possible_personal_data"]
+    expected = [(planned.run_id, field) for field in (*fields, "grade.grader_id", "grade.notes")]
+    expected.append((foreign.run_id, "response_text"))
+    assert len(warnings) == len(expected)
+    for run_id, field in expected:
+        assert any(
+            issue.run_id == run_id and f" in {field}." in issue.message for issue in warnings
+        )
+    assert all(contact not in issue.message for issue in warnings)
 
 
 def test_definition_change_after_collection_is_flagged(study_dir, definition, plan):

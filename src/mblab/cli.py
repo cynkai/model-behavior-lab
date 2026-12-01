@@ -74,6 +74,7 @@ from mblab.manifest import (
 )
 from mblab.pilot import PILOT_BANNER, create_pilot_study, displayed_labels
 from mblab.plan import generate_plan
+from mblab.privacy import redact_text
 from mblab.provenance import code_version
 from mblab.rates import load_rate_card
 from mblab.records import (
@@ -966,9 +967,9 @@ def validate(
     """Check the definition, plan, records, and grades for errors and protocol problems."""
     try:
         s = Study.load(study)
-    except StudyError:
+    except StudyError as exc:
         if not json_output:
-            raise
+            raise StudyError(redact_text(str(exc))) from None
         report = None
     else:
         report = validate_study(s)

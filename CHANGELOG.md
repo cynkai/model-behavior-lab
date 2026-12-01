@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Displayed thinking time
+
+- New records infer seconds only from a complete duration. For example,
+  `1분 12,5초` gives 72.5 seconds, while `1,234.5 seconds` retains the label and
+  leaves seconds empty. CSV import preserves the original nonblank label and
+  gives an explicitly entered number of seconds priority.
+- Existing records keep their stored seconds. When reviewing an older study,
+  compare ambiguous labels with their saved values.
+
+### Pre-sharing validation
+
+- `mblab validate` checks text fields in readable record and grade entries even
+  without a plan or a matching run. Warnings identify the field in the ledger.
+- Validation messages mask detected personal data and credentials, including when
+  an exclusion reason or other diagnostic quotes the same value.
+
 ### Collection progress
 
 - `mblab status` counts distinct planned run IDs by their registered condition. It

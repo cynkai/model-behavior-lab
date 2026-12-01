@@ -36,6 +36,13 @@ from the same environment.**
 | Client version, platform, time sent | Typed in | Version changes during a study are flagged |
 | Confounders | Values from a declared list (memory, custom instructions, tools, usage-limit notices, network) | Undeclared keys and values are rejected |
 
+For new records, the lab derives `thinking_seconds` from a complete duration in hours,
+minutes or seconds. Examples include `Thought for 1m 12s`, `1분 12초 동안 생각함` and
+`0s`. A range, grouped number or unsupported label is kept as text and contributes
+no seconds to the median. The indicator still counts as shown. An explicit
+`thinking_seconds` value in a CSV takes priority. Analysis uses the seconds stored
+in each record, including records created with older versions.
+
 **Not observable**, and therefore never recorded or inferred: the server-side model
 identifier, routing or fallback decisions, hidden reasoning tokens or compute, and
 whether the account is in a server-side experiment. Each experiment lists these under

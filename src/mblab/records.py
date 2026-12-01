@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Iterator
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from math import inf, isfinite
 from typing import TYPE_CHECKING, Any
 
 from mblab.schema import ExperimentDefinition, PlannedRun, RunPlan, RunRecord
@@ -15,9 +16,9 @@ if TYPE_CHECKING:
     from mblab.study import Study
 
 _DURATION_PART = re.compile(
-    r"(\d+(?:[.,]\d+)?)\s*"
-    r"(hours?|hrs?|h|시간|minutes?|mins?|m|분|seconds?|secs?|s|초)(?![a-z])",
-    re.IGNORECASE,
+    r"(\d+(?:[.,]\d+)?|\.\d+) *"
+    r"(hours?|hrs?|h|시간|minutes?|mins?|m|분|seconds?|secs?|s|초)"
+    r"(?:,? (?:and )?(?=[\d.]))?"
 )
 _UNIT_SECONDS = {"h": 3600, "시": 3600, "m": 60, "분": 60, "s": 1, "초": 1}
 #: "1,050" could be 1050 (thousands separator) or 1.050 (decimal comma).
@@ -64,19 +65,28 @@ def parse_exact_decimal(text: str, what: str) -> Decimal:
 def parse_thinking_seconds(text: str | None) -> float | None:
     """Parse a client-displayed duration such as "Thought for 1m 12s" or "1분 12초".
 
-    Returns ``None`` when no explicit duration is present (e.g. "Thought for a
-    few seconds"); the verbatim text is always kept alongside the number.
+    Infer seconds only when the entire display gives one duration in descending
+    units. The record retains the original text even when it cannot be parsed.
     """
     if not text:
         return None
+    label = " ".join(text.casefold().split()).removesuffix(".").rstrip()
+    duration = label.removeprefix("thought for ").removesuffix("동안 생각함").rstrip()
     total = 0.0
-    found = False
-    for number, unit in _DURATION_PART.findall(text):
-        if _GROUPED_THOUSANDS.fullmatch(number):
-            return None  # "1,050 seconds": ambiguous, so no number (the text is kept)
-        found = True
-        total += float(number.replace(",", ".")) * _UNIT_SECONDS[unit[0].lower()]
-    return total if found else None
+    position = 0
+    previous_scale = inf
+    while position < len(duration):
+        part = _DURATION_PART.match(duration, position)
+        if part is None:
+            return None
+        number, unit = part.groups()
+        scale = _UNIT_SECONDS[unit[0]]
+        if scale >= previous_scale or _GROUPED_THOUSANDS.fullmatch(number):
+            return None
+        total += float(number.replace(",", ".")) * scale
+        previous_scale = scale
+        position = part.end()
+    return total if duration and isfinite(total) else None
 
 
 #: Fields that say which planned run a record belongs to. A record must agree with its

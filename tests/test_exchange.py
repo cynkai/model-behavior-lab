@@ -334,3 +334,18 @@ def test_thousands_separated_times_are_refused_as_ambiguous(study_dir):
     study, path = _one_filled_row(study_dir, latency_seconds="1,050")
     result = import_file(study, path)
     assert result.records == [] and "latency_seconds '1,050' is ambiguous" in result.errors[0]
+
+
+@pytest.mark.parametrize(("explicit", "expected"), [("", None), ("0", 0), ("1234.5", 1234.5)])
+def test_import_preserves_unparsed_thinking_text_and_explicit_seconds(
+    study_dir, explicit, expected
+):
+    display = " \r\nThought for 1,234.5 seconds\t"
+    study, path = _one_filled_row(study_dir, thinking_text=display, thinking_seconds=explicit)
+
+    result = import_file(study, path)
+
+    assert result.errors == []
+    (record,) = result.records
+    assert record.thinking_text == display and record.thinking_indicator == "shown"
+    assert record.thinking_seconds == expected

@@ -20,6 +20,40 @@ def _snapshot(root: Path) -> list[tuple[str, bytes, int]]:
     ]
 
 
+def test_text_validation_keeps_diagnostic_context_and_masks_detected_values(
+    json_study: Study,
+) -> None:
+    address = "reviewer@example.invalid"
+    card = "4111 1111 1111 1111"
+    token = "sk-" + "v" * 28
+    record = make_record(
+        json_study.definition,
+        json_study.require_plan(),
+        json_study.require_plan().runs[0].run_id,
+        protocol_deviation=f"contact {address} twice {address}, test card {card}, key {token}",
+    )
+    write_records(json_study.root, [record])
+    before = _snapshot(json_study.root)
+
+    result = CliRunner().invoke(app, ["validate", "-s", str(json_study.root), "--strict"])
+
+    assert result.exit_code == 1
+    for value in (address, card, token):
+        assert value not in result.output
+    assert record.run_id in result.output and "excluded_record" in result.output
+    assert "contact [redacted] twice [redacted]" in result.output
+    assert "possible_personal_data" in result.output
+    assert _snapshot(json_study.root) == before
+
+
+def test_text_validation_masks_detected_values_in_load_errors(tmp_path: Path) -> None:
+    directory = tmp_path / "reviewer@example.invalid"
+    result = CliRunner().invoke(app, ["validate", "-s", str(directory)])
+    assert result.exit_code == 2
+    assert directory.name not in result.output and "[redacted]" in result.output
+    assert "does not exist" in result.output
+
+
 @pytest.fixture
 def json_study(study_dir: Path) -> Study:
     return Study.load(study_dir)

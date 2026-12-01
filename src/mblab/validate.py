@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Final, Literal, TypedDict
 
 from mblab.plan import diff_snapshots, plan_integrity_errors, planned_prompt, undefined_plan_runs
-from mblab.privacy import scan_text
+from mblab.privacy import redact_text, scan_text
 from mblab.records import (
     duplicate_api_response_runs,
     identity_conflicts,
@@ -49,7 +49,7 @@ class ValidationReport:
     n_unreadable_records: int = 0
 
     def add(self, severity: Severity, code: str, message: str, run_id: str | None = None) -> None:
-        self.issues.append(Issue(severity, code, message, run_id))
+        self.issues.append(Issue(severity, code, redact_text(message), run_id))
 
     def by_severity(self, severity: Severity) -> list[Issue]:
         return [i for i in self.issues if i.severity == severity]
@@ -217,6 +217,20 @@ def _squash(text: str) -> str:
     return " ".join(text.split())
 
 
+def _check_private_fields(
+    report: ValidationReport, run_id: str, fields: tuple[tuple[str, str | None], ...]
+) -> None:
+    for field_name, value in fields:
+        for finding in scan_text(value, field_name):
+            report.add(
+                "warning",
+                "possible_personal_data",
+                f"Run {run_id}: possible {finding.kind} in {finding.field}. "
+                "Remove personal data before sharing this study.",
+                run_id,
+            )
+
+
 def validate_study(study: Study, now: datetime | None = None) -> ValidationReport:
     report = ValidationReport(
         n_records=len(study.records), n_excluded=sum(rec.excluded for rec in study.records)
@@ -228,6 +242,28 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
         if err.file == RECORDS_FILE:
             report.n_unreadable_records += 1
         report.add("error", "unreadable_line", f"{err.file} line {err.line}: {err.message}")
+
+    for rec in study.records:
+        _check_private_fields(
+            report,
+            rec.run_id,
+            (
+                ("prompt_text", rec.prompt_text),
+                ("response_text", rec.response_text),
+                ("observed_model_label", rec.observed_model_label),
+                ("observed_label_location", rec.observed_label_location),
+                ("thinking_text", rec.thinking_text),
+                ("recorded_by", rec.recorded_by),
+                ("notes", rec.notes),
+                ("protocol_deviation", rec.protocol_deviation),
+            ),
+        )
+    for grade in study.grades:
+        _check_private_fields(
+            report,
+            grade.run_id,
+            (("grade.grader_id", grade.grader_id), ("grade.notes", grade.notes)),
+        )
 
     if not definition.documented_facts:
         report.add(
@@ -391,21 +427,6 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
                 f"{rec.protocol_deviation}).",
                 rec.run_id,
             )
-        for field_name in (
-            "response_text",
-            "notes",
-            "protocol_deviation",
-            "observed_label_location",
-        ):
-            for finding in scan_text(getattr(rec, field_name), field_name):
-                report.add(
-                    "warning",
-                    "possible_personal_data",
-                    f"Run {rec.run_id}: possible {finding.kind} in {finding.field}. "
-                    "Remove personal data before sharing this study.",
-                    rec.run_id,
-                )
-
     if hash_mismatch:
         report.add(
             "warning",

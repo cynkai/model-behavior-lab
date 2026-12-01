@@ -751,9 +751,14 @@ The full write-up is [docs/methodology.md](docs/methodology.md).
 - Nothing is collected automatically. Only what you enter is stored, in local files.
   The dashboard listens on `localhost` only and starts with Streamlit's usage statistics
   turned off.
-- Use fresh conversations with neutral prompts; do not paste personal conversations.
-  `mblab validate` scans recorded text for e-mail addresses, phone numbers, card numbers,
-  and API keys (without printing them) before you share a study.
+- Use fresh conversations with neutral prompts and keep personal conversations out of the
+  study. Before sharing, run `mblab validate`.
+  It checks readable records and grades even if the plan is missing or a run is
+  unregistered. It scans recorded prompts, responses, model labels and their locations,
+  thinking text, recorder IDs, notes, protocol deviations, grader IDs and grading notes
+  for patterns such as e-mail addresses, phone numbers, card numbers and API keys.
+  Validation messages mask detected values. Review the original files and generated
+  report before sharing.
 - No API key is needed for UI studies. Official-API studies read the key from
   `OPENAI_API_KEY` only, pass it to the official SDK, and never print it or write it to
   disk; error messages are scrubbed of it. Requests are sent with `store=false`.

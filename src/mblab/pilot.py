@@ -15,16 +15,19 @@ not in the main plan.
 
 from __future__ import annotations
 
-from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 import yaml
 
 from mblab.generated_study import publish_generated_study
 from mblab.plan import generate_plan
+from mblab.records import unplaced_records
+from mblab.schema import ExperimentDefinition
 from mblab.study import (
     DEFINITION_FILE,
+    RECORDS_FILE,
     Study,
     StudyError,
     check_output_path,
@@ -88,30 +91,85 @@ class LabelText:
     conditions: dict[str, int] = field(default_factory=dict)
     locations: dict[str, int] = field(default_factory=dict)
     matches: list[str] = field(default_factory=list)
+    missing_location_runs: int = 0
 
 
-def displayed_labels(study: Study) -> tuple[list[LabelText], int]:
-    """Every distinct displayed label (verbatim) and the number of runs with none.
+@dataclass(frozen=True, slots=True)
+class LabelInventory:
+    """Observed client labels with the record coverage behind their counts."""
 
-    ``matches`` lists the option ids whose pre-registered label or alias the text
-    matches; an empty list means the text matches no option yet.
-    """
+    schema_version: Literal[1] = field(default=1, init=False)
+    experiment_id: str
+    experiment_version: str
+    definition_changed_since_plan: bool | None
+    pilot: bool
+    synthetic_data: bool
+    readable_rows: int
+    unplaced_rows: int
+    unreadable_rows: int
+    runs_without_label: int
+    labels: list[LabelText]
+
+
+def summarize_labels(study: Study) -> LabelInventory:
+    """Count verbatim labels on placeable UI runs, including protocol deviations."""
+    definition = study.definition
+    registered = definition
+    changed = None
+    if study.plan is not None:
+        plan = study.require_collection_plan()
+        changed = definition.sha256() != plan.definition_sha256
+        if changed:
+            registered = ExperimentDefinition.model_validate(plan.definition_snapshot)
+            if (
+                registered.experiment_id != definition.experiment_id
+                or registered.experiment_version != definition.experiment_version
+                or registered.execution_method != definition.execution_method
+            ):
+                raise StudyError(
+                    "Study identity or execution method differs from the plan; "
+                    "restore the planned definition before summarizing labels."
+                )
+    if definition.execution_method != "manual_ui":
+        raise StudyError("displayed labels exist only in manual_ui studies")
+    unplaced_ids = {run_id for ids in unplaced_records(study).values() for run_id in ids}
     by_text: dict[str, LabelText] = {}
-    conditions: dict[str, defaultdict[str, int]] = {}
-    locations: dict[str, defaultdict[str, int]] = {}
-    none = 0
+    unplaced = without_label = 0
     for rec in study.records:
+        if rec.run_id in unplaced_ids:
+            unplaced += 1
+            continue
         label = rec.observed_model_label
-        if not label:
-            none += 1
+        if label is None:
+            without_label += 1
             continue
         item = by_text.setdefault(label, LabelText(label))
         item.runs += 1
-        conditions.setdefault(label, defaultdict(int))[rec.condition_id] += 1
-        where = rec.observed_label_location or "not recorded"
-        locations.setdefault(label, defaultdict(int))[where] += 1
-    for label, item in by_text.items():
-        item.conditions = dict(sorted(conditions[label].items()))
-        item.locations = dict(sorted(locations[label].items()))
-        item.matches = [o.id for o in study.definition.selection_options if o.matches_label(label)]
-    return sorted(by_text.values(), key=lambda i: (-i.runs, i.text)), none
+        item.conditions[rec.condition_id] = item.conditions.get(rec.condition_id, 0) + 1
+        location = rec.observed_label_location
+        if location is None:
+            item.missing_location_runs += 1
+        else:
+            item.locations[location] = item.locations.get(location, 0) + 1
+    for item in by_text.values():
+        item.conditions = dict(sorted(item.conditions.items()))
+        item.locations = dict(sorted(item.locations.items()))
+        item.matches = [o.id for o in definition.selection_options if o.matches_label(item.text)]
+    return LabelInventory(
+        experiment_id=definition.experiment_id,
+        experiment_version=definition.experiment_version,
+        definition_changed_since_plan=changed,
+        pilot=definition.pilot or registered.pilot,
+        synthetic_data=study.is_synthetic() or registered.demo,
+        readable_rows=len(study.records),
+        unplaced_rows=unplaced,
+        unreadable_rows=sum(error.file == RECORDS_FILE for error in study.load_errors),
+        runs_without_label=without_label,
+        labels=sorted(by_text.values(), key=lambda item: (-item.runs, item.text)),
+    )
+
+
+def displayed_labels(study: Study) -> tuple[list[LabelText], int]:
+    """Every distinct placeable label and the number of placeable runs without one."""
+    inventory = summarize_labels(study)
+    return inventory.labels, inventory.runs_without_label

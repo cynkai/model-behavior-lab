@@ -128,12 +128,12 @@ def test_collection_instructions_preserve_literal_values_and_arguments(tmp_path,
     assert shlex.split(command) == ["mblab", "record", "-s", str(root), "--run-id", first.run_id]
 
 
-def _record_input(response: str, latency: str = "42") -> str:
+def _record_input(response: str, latency: str = "42", label: str = "Pro") -> str:
     answers = [
         "completed",  # status
         *response.splitlines(),
         ".",
-        "Pro",  # label
+        label,
         "below the response",  # where
         "shown",  # thinking indicator
         "Thought for 1m 5s",
@@ -155,15 +155,20 @@ def _record_input(response: str, latency: str = "42") -> str:
 
 
 def test_record_interactive(planned):
+    label = "Pro [preview]"
     result = run(
-        "record", "-s", planned, "--no-copy-prompt", input=_record_input("Some work\nANSWER: 265")
+        "record",
+        "-s",
+        planned,
+        "--no-copy-prompt",
+        input=_record_input("Some work\nANSWER: 265", label=label),
     )
     assert result.exit_code == 0, result.output
     assert "Saved to" in result.output
     (rec,) = Study.load(planned).records
     assert rec.run_id == "B:T1:r1"
     assert rec.response_text == "Some work\nANSWER: 265"
-    assert rec.observed_model_label == "Pro"
+    assert rec.observed_model_label == label and f"label={label}, thinking=" in result.output
     assert rec.thinking_seconds == 65
     assert rec.latency_seconds == 42 and rec.latency_method == "manual_stopwatch"
     assert rec.confounders["network"] == "wifi"

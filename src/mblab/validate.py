@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Final, Literal
+from typing import Final, Literal, TypedDict
 
 from mblab.plan import diff_snapshots, plan_integrity_errors, planned_prompt, undefined_plan_runs
 from mblab.privacy import scan_text
@@ -65,6 +65,46 @@ class ValidationReport:
     @property
     def ok(self) -> bool:
         return not self.errors
+
+
+class ValidationSummary(TypedDict):
+    schema_version: Literal[1]
+    status: Literal["passed", "failed", "load_error"]
+    strict: bool
+    coverage: dict[str, int] | None
+    issues: dict[str, dict[str, int]] | None
+
+
+def validation_summary(report: ValidationReport | None, *, strict: bool) -> ValidationSummary:
+    """Summarize the validation decision without copying diagnostic text or identifiers."""
+    if report is None:
+        return {
+            "schema_version": 1,
+            "status": "load_error",
+            "strict": strict,
+            "coverage": None,
+            "issues": None,
+        }
+    counts: dict[Severity, Counter[str]] = {
+        "error": Counter(),
+        "warning": Counter(),
+        "info": Counter(),
+    }
+    for issue in report.issues:
+        counts[issue.severity][issue.code] += 1
+    return {
+        "schema_version": 1,
+        "status": "failed" if counts["error"] or (strict and counts["warning"]) else "passed",
+        "strict": strict,
+        "coverage": {
+            "planned_runs": report.n_planned,
+            "readable_records": report.n_records,
+            "missing_runs": report.n_missing,
+            "excluded_records": report.n_excluded,
+            "unreadable_records": report.n_unreadable_records,
+        },
+        "issues": {level: dict(sorted(by_code.items())) for level, by_code in counts.items()},
+    }
 
 
 def _listed(items: list[str]) -> str:
@@ -178,7 +218,9 @@ def _squash(text: str) -> str:
 
 
 def validate_study(study: Study, now: datetime | None = None) -> ValidationReport:
-    report = ValidationReport(n_records=len(study.records))
+    report = ValidationReport(
+        n_records=len(study.records), n_excluded=sum(rec.excluded for rec in study.records)
+    )
     definition = study.definition
     plan = study.plan
 
@@ -342,7 +384,6 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
                 rec.run_id,
             )
         if rec.excluded:
-            report.n_excluded += 1
             report.add(
                 "info",
                 "excluded_record",

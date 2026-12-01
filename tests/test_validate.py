@@ -37,6 +37,22 @@ def test_no_plan(tmp_path):
     assert _codes(report, "info").count("no_plan") == 1
 
 
+def test_excluded_record_count_does_not_require_a_matching_plan(study_dir, definition, plan):
+    record = make_record(definition, plan, "A:T1:r1", protocol_deviation="Used another prompt")
+    unknown = record.model_copy(update={"run_id": "unplanned"})
+    write_records(study_dir, [record, unknown])
+    study = Study.load(study_dir)
+
+    with_plan = validate_study(study)
+    assert "unknown_run" in _codes(with_plan, "error")
+    assert with_plan.n_excluded == 2
+
+    study.plan = None
+    without_plan = validate_study(study)
+    assert "no_plan" in _codes(without_plan, "error")
+    assert without_plan.n_excluded == 2
+
+
 def test_duplicates_unknown_runs_and_condition_mismatch(study_dir, definition, plan):
     good = make_record(definition, plan, "A:T1:r1")
     unknown = good.model_copy(update={"run_id": "Z:T1:r1"})

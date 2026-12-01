@@ -510,6 +510,26 @@ observed records in one study; definition changes after collection; order deviat
 identical long responses in different runs (copy-paste mistakes); grade consistency; and
 possible personal data in free text (the matched value is never printed).
 
+For a script or CI job, run `mblab validate -s STUDY --json`. It writes one JSON
+document (schema version 1) to standard output. The exit code matches its `status`.
+
+| Exit | Status | Meaning |
+|---|---|---|
+| 0 | `passed` | Validation finished with no errors. Warnings also pass unless `--strict` is set. |
+| 1 | `failed` | Validation found errors, or warnings with `--strict`. |
+| 2 | `load_error` | The study could not be loaded. Both `coverage` and `issues` are `null`. |
+
+`issues` groups counts by severity (`error`, `warning`, `info`) and code.
+A single `missing_runs` note can describe many runs. Use
+`coverage.missing_runs` for the number of planned IDs with no readable record.
+`readable_records` counts rows, including duplicates. `excluded_records` counts
+readable rows marked with a protocol deviation. `unreadable_records` counts
+malformed record lines. Line errors from all three ledgers appear in `issues`.
+A partial collection can pass validation.
+
+JSON omits paths, run IDs and diagnostic messages. Use the default text output
+for local details. `--quiet` hides informational messages in text output only.
+
 Unreadable lines in `records.jsonl`, `grades.jsonl` or `api-unrecorded.jsonl` (bad JSON,
 bad UTF-8, wrong fields) are errors for that line only. Commands that rewrite a file keep
 such lines byte for byte, and keep the previous file as `.bak`, instead of dropping what

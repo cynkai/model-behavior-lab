@@ -25,7 +25,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, localcontext
-from statistics import mean
+from fractions import Fraction
 from typing import Literal
 
 from mblab.csvcells import sheet_text
@@ -369,16 +369,22 @@ def score_record(task: Task, record: RunRecord, grades: Sequence[ManualGrade] = 
     usable = current_manual_grades(task, rule, record, grades)
     if not usable:
         return ScoreResult("pending_manual", None, None, None, "awaiting manual grade", "none")
-    mean_points = mean(g.points for g in usable)
+    mean_points = sum(Fraction(str(g.points)) for g in usable) / len(usable)
+    threshold = Fraction(str(rule.pass_threshold))
+    rounded_mean = float(mean_points)
+    exact_detail = ""
+    if rounded_mean == rule.pass_threshold and mean_points != threshold:
+        relation = "below" if mean_points < threshold else "above"
+        exact_detail = f" (exact mean {relation} the pass threshold)"
     disagreement = len({g.points for g in usable}) > 1
     return ScoreResult(
         status="scored",
-        correct=mean_points >= rule.pass_threshold,
-        score=mean_points / rule.max_points,
+        correct=mean_points >= threshold,
+        score=float(mean_points / Fraction(str(rule.max_points))),
         extracted_answer=None,
         detail=(
-            f"mean {format_score_number(mean_points)}/{format_score_number(rule.max_points)} "
-            f"from {len(usable)} grade(s)"
+            f"mean {format_score_number(rounded_mean)}/{format_score_number(rule.max_points)} "
+            f"from {len(usable)} grade(s){exact_detail}"
         ),
         source="manual",
         n_graders=len(usable),

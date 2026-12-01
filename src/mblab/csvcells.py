@@ -7,9 +7,10 @@ starts with "- " shows up as ``#NAME?``. Every text cell mblab writes to a CSV g
 through :func:`to_cell`, which puts an apostrophe in front of such text so the app shows
 it as text. Numbers such as ``-3.5`` are left alone.
 
-Importing reverses it: :func:`from_cell` removes that one apostrophe, so a file that
-mblab wrote and the user filled in comes back exactly as it was written
-(``from_cell(to_cell(text)) == text`` for every string).
+Importing generated cells reverses it: :func:`from_cell` removes that one apostrophe
+(``from_cell(to_cell(text)) == text`` for every string). User-authored cells in an
+identified input sheet are read literally, since their apostrophes were not added
+by :func:`to_cell`. Unmarked legacy CSV files retain the original decoding.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ import os
 import re
 import threading
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, TextIO
@@ -89,8 +90,17 @@ def _open_sheet(path: Path) -> Iterator[TextIO]:
             csv.field_size_limit(previous)
 
 
-def read_csv_sheet(path: Path, required: tuple[str, ...]) -> tuple[list[str], list[dict[str, str]]]:
-    """Read a UTF-8 spreadsheet without dropping duplicate columns or unmapped cells."""
+def read_csv_sheet(
+    path: Path,
+    required: tuple[str, ...],
+    *,
+    literal_columns: Callable[[list[str]], Collection[str]] | None = None,
+) -> tuple[list[str], list[dict[str, str]]]:
+    """Read CSV, letting the caller identify authored columns from the sheet header.
+
+    By default every cell uses legacy spreadsheet decoding. The optional selector
+    keeps authored cells literal without changing decoding of generated material.
+    """
     try:
         with _open_sheet(path) as handle:
             reader = csv.reader(handle, strict=True)
@@ -104,6 +114,7 @@ def read_csv_sheet(path: Path, required: tuple[str, ...]) -> tuple[list[str], li
                 if name not in columns:
                     raise StudyError(f"{path}: missing required column {name!r}")
 
+            literal = frozenset(literal_columns(columns)) if literal_columns else frozenset()
             rows = []
             for cells in reader:
                 if not cells:  # An empty line between spreadsheet rows.
@@ -114,7 +125,12 @@ def read_csv_sheet(path: Path, required: tuple[str, ...]) -> tuple[list[str], li
                         f"{len(columns)} cells, received {len(cells)}. "
                         "Quote cells containing commas or newlines."
                     )
-                rows.append(from_row(dict(zip(columns, cells, strict=True))))
+                rows.append(
+                    {
+                        column: value if column in literal else from_cell(value)
+                        for column, value in zip(columns, cells, strict=True)
+                    }
+                )
     except UnicodeDecodeError:
         raise StudyError(
             f'{path} is not UTF-8 text. Save it from your spreadsheet as "CSV UTF-8" '

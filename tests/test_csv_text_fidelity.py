@@ -32,6 +32,26 @@ def test_entry_csv_keeps_the_entire_response(study_dir: Path, response: str) -> 
     assert Study.load(study_dir).records[0].response_text == response
 
 
+def test_import_can_read_literal_answers_from_a_handwritten_csv(study_dir: Path) -> None:
+    study = Study.load(study_dir)
+    path = study_dir / "custom.csv"
+    run = study.require_plan().runs[0]
+    path.write_text(
+        f"run_id,timestamp,client_version,response_text\n{run.run_id},2026-11-19T12:00:00Z,test,''\n"
+    )
+    runner = CliRunner()
+    result = runner.invoke(app, ["import", str(path), "-s", str(study_dir), "--literal-entry-text"])
+    assert result.exit_code == 0, result.output
+    assert Study.load(study_dir).records[0].response_text == "''"
+
+    path = study_dir / "empty.json"
+    path.write_text("[]")
+    invalid = runner.invoke(
+        app, ["import", str(path), "-s", str(study_dir), "--literal-entry-text"]
+    )
+    assert invalid.exit_code == 2 and "requires a CSV" in invalid.output
+
+
 @pytest.mark.parametrize("convert_newlines", [False, True])
 def test_long_blind_sheet_with_escaped_carriage_return_is_importable(
     manual_study: Path, convert_newlines: bool

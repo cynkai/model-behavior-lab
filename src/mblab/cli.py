@@ -939,9 +939,9 @@ def template(
     s = Study.load(study)
     target = out or study / "exports" / "entry-template.csv"
     count = write_template_csv(s, target, force=force)
-    console.print(
-        f"Wrote {target} ({count} rows). Fill in rows, then: mblab import {target} -s {study}"
-    )
+    command = shlex.join(["mblab", "import", str(target), "-s", str(study)])
+    console.print(f"Wrote {target} ({count} rows). Fill in rows, then run:", markup=False)
+    console.print(command, markup=False)
     console.print(
         "Timestamps need a UTC offset (2026-11-20T14:03:00+09:00) or pass --default-tz to import."
     )
@@ -954,6 +954,13 @@ def import_(
     study: StudyOpt = Path("."),
     replace: Annotated[bool, typer.Option(help="Replace records that already exist.")] = False,
     dry_run: Annotated[bool, typer.Option(help="Check the file without saving anything.")] = False,
+    literal_entry_text: Annotated[
+        bool,
+        typer.Option(
+            "--literal-entry-text",
+            help="Keep leading apostrophes in observer-entered cells of a CSV without template hashes.",
+        ),
+    ] = False,
     default_tz: Annotated[
         str | None,
         typer.Option(
@@ -967,7 +974,9 @@ def import_(
     s.require_collection_plan()
     if not file.exists():
         raise StudyError(f"{file} not found")
-    result = import_file(s, file, parse_timezone(default_tz))
+    if literal_entry_text and file.suffix.lower() != ".csv":
+        raise StudyError("--literal-entry-text requires a CSV entry sheet")
+    result = import_file(s, file, parse_timezone(default_tz), literal_entry_text=literal_entry_text)
     if result.errors:
         for err in result.errors:
             err_console.print(f"[red]{escape(err)}[/]")  # errors quote file values

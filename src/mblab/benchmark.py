@@ -1452,7 +1452,7 @@ def render_report(ev: Evaluation, spec: ReportSpec) -> str:
         out += [heading, ""]
         out += [f"- {item}" for item in d.planned]
         out.append("")
-    directory = f"{BENCHMARKS_DIR}/{ev.benchmark.root.name}"
+    directory = f"{BENCHMARKS_DIR}/{d.benchmark_id}"
     show = ["mblab", "benchmark", "show", directory]
     check = ["mblab", "benchmark", "report", directory, "--check"]
     if spec.reproduction_scope != "benchmark":

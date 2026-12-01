@@ -6,6 +6,7 @@ import dataclasses
 import functools
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -75,7 +76,13 @@ from mblab.pilot import PILOT_BANNER, create_pilot_study, displayed_labels
 from mblab.plan import generate_plan
 from mblab.provenance import code_version
 from mblab.rates import load_rate_card
-from mblab.records import build_record, condition_instructions, next_pending, parse_decimal
+from mblab.records import (
+    build_record,
+    condition_instructions,
+    next_pending,
+    parse_decimal,
+    unplaced_records,
+)
 from mblab.replications import summarize_replications
 from mblab.report import compare_reports, render_report, stable_report_inputs
 from mblab.schema import PlannedRun, RunPlan, RunRecord
@@ -197,12 +204,14 @@ def _show_run(study: Study, run: PlannedRun, total: int) -> str:
     cond = definition.condition(run.condition_id)
     task = definition.task(run.task_id)
     console.print(
-        f"[bold]Run {run.run_id}[/]  (#{run.sequence} of {total}, block {run.block})  "
-        f"task {task.id}: {task.title}"
+        Text.assemble(
+            (f"Run {run.run_id}", "bold"),
+            f"  (#{run.sequence} of {total}, block {run.block})  task {task.id}: {task.title}",
+        )
     )
-    console.print(f"Condition {cond.id}: {cond.label or cond.display()}")
+    console.print(f"Condition {cond.id}: {cond.label or cond.display()}", markup=False)
     for number, step in enumerate(condition_instructions(definition, run), start=1):
-        console.print(f"  {number}. {step}")
+        console.print(f"  {number}. {step}", markup=False)
     console.print("----- prompt (send exactly this) -----", style="dim")
     console.print(task.prompt, markup=False)
     console.print("----- end of prompt -----", style="dim")
@@ -448,8 +457,11 @@ def status(study: StudyOpt = Path(".")) -> None:
     plan_ = s.require_plan()
     definition = s.definition
     console.print(
-        f"[bold]{definition.title}[/] — {definition.experiment_id} v{definition.experiment_version}"
-        f" ({definition.execution_method}, {definition.platform})"
+        Text.assemble(
+            (definition.title, "bold"),
+            f" — {definition.experiment_id} v{definition.experiment_version}"
+            f" ({definition.execution_method}, {definition.platform})",
+        )
     )
     if s.is_synthetic():
         console.print("[bold red]SYNTHETIC DEMO DATA — not real observations[/]")
@@ -457,8 +469,13 @@ def status(study: StudyOpt = Path(".")) -> None:
         console.print(f"[bold yellow]{PILOT_BANNER}[/]")
     api = definition.execution_method == "official_api"
     held = api_runner.held_runs(s)
-    recorded = Counter(r.condition_id for r in s.records)
-    excluded = Counter(r.condition_id for r in s.records if r.excluded)
+    plan_runs = plan_.by_run_id()
+    recorded_ids = s.recorded_run_ids() & plan_runs.keys()
+    recorded = Counter(plan_runs[run_id].condition_id for run_id in recorded_ids)
+    unplaced_ids = {run_id for ids in unplaced_records(s).values() for run_id in ids}
+    excluded = Counter(
+        r.condition_id for r in s.records if r.excluded and r.run_id not in unplaced_ids
+    )
     held_by_condition = Counter(r.condition_id for r in held.runs)
     planned = Counter(r.condition_id for r in plan_.runs)
     table = Table(
@@ -466,39 +483,42 @@ def status(study: StudyOpt = Path(".")) -> None:
     )
     for cond in definition.conditions:
         table.add_row(
-            cond.id,
-            definition.option_label(cond.model_selection),
-            definition.option_label(cond.message_override),
+            Text(cond.id),
+            Text(definition.option_label(cond.model_selection)),
+            Text(definition.option_label(cond.message_override)),
             f"{recorded[cond.id]}/{planned[cond.id]}",
             str(excluded[cond.id]),
             *([str(held_by_condition[cond.id])] if api else []),
         )
     console.print(table)
-    console.print(f"Recorded {len(s.records)} of {len(plan_.runs)} planned runs.")
-    _print_held(held)
-    validation = validate_study(s)
-    if any(
-        issue.code in {"plan_corrupt", "plan_definition_mismatch"} for issue in validation.errors
-    ):
-        _print_validation_summary(validation)
-        return
-    nxt = _next_run(s, held)
-    if nxt is None:
-        console.print(_nothing_next(s, plan_))
-    elif api:
+    console.print(f"Recorded {len(recorded_ids)} of {len(plan_.runs)} planned runs.")
+    if len(s.records) != len(recorded_ids):
         console.print(
-            f"Next run: #{nxt.sequence} {nxt.run_id} — send it with mblab run-api -s {study} "
-            "(preview: --dry-run)"
+            f"Readable record rows: {len(s.records)} (includes duplicate or unplanned IDs)."
         )
+    _print_held(held)
+    try:
+        nxt = _next_run(s, held)
+    except StudyError as exc:
+        err_console.print(f"[yellow]Collection blocked:[/] {escape(str(exc))}")
     else:
-        console.print(f"Next run: #{nxt.sequence} {nxt.run_id} — mblab next -s {study} --copy")
-    _print_validation_summary(validation)
+        if nxt is None:
+            console.print(_nothing_next(s, plan_))
+        elif api:
+            command = shlex.join(["mblab", "run-api", "-s", str(study)])
+            console.print(
+                f"Next run: #{nxt.sequence} {nxt.run_id} — send it with {command} "
+                "(preview: --dry-run)",
+                markup=False,
+            )
+        else:
+            command = shlex.join(["mblab", "next", "-s", str(study), "--copy"])
+            console.print(f"Next run: #{nxt.sequence} {nxt.run_id} — {command}", markup=False)
+    _print_validation_summary(validate_study(s))
 
 
 def _print_held(held: api_runner.HeldRuns) -> None:
     """Runs `run-api` holds back, so `status` and `next` point where `run-api` goes."""
-    if held.log_errors:
-        err_console.print(f"[yellow]warning:[/] {escape(held.describe_log_errors())}")
     if held.runs:
         console.print(f"[yellow]Held back:[/] {escape(held.describe())}")
 
@@ -506,7 +526,7 @@ def _print_held(held: api_runner.HeldRuns) -> None:
 def _next_run(s: Study, held: api_runner.HeldRuns) -> PlannedRun | None:
     if s.definition.execution_method == "official_api":
         return api_runner.next_to_send(s, held)
-    return next_pending(s.require_plan(), s.recorded_run_ids())
+    return next_pending(s.require_collection_plan(), s.recorded_run_ids())
 
 
 def _nothing_next(s: Study, plan_: RunPlan) -> str:
@@ -523,7 +543,7 @@ def next_run(
 ) -> None:
     """Show the next pending run: what to set in the client and the exact prompt."""
     s = Study.load(study)
-    plan_ = s.require_collection_plan()
+    plan_ = s.require_plan()
     held = api_runner.held_runs(s)
     _print_held(held)
     run = _next_run(s, held)
@@ -537,9 +557,11 @@ def next_run(
         else:
             console.print("[yellow]No clipboard tool found; copy the prompt above by hand.[/]")
     if s.definition.execution_method == "official_api":
-        console.print(f"Send it: mblab run-api -s {study}   (preview: --dry-run)")
+        command = shlex.join(["mblab", "run-api", "-s", str(study)])
+        console.print(f"Send it: {command}   (preview: --dry-run)", markup=False)
     else:
-        console.print(f"After the response: mblab record -s {study} --run-id {run.run_id}")
+        command = shlex.join(["mblab", "record", "-s", str(study), "--run-id", run.run_id])
+        console.print(f"After the response: {command}", markup=False)
 
 
 @app.command()

@@ -169,7 +169,7 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 | `mblab pilot` | Create a separate pilot study (`<study>-pilot`, one repetition) to try the protocol and see which labels the client displays |
 | `mblab labels` | List every displayed model label verbatim, with conditions, places shown, and the option it matches |
 | `mblab plan` | Generate the randomized run order (`plan.json`), with the definition hash and snapshot |
-| `mblab status` | Progress per condition, the next run, a validation summary |
+| `mblab status` | Count each planned run ID with a readable record once under its registered condition. Show the next run and validation summary. |
 | `mblab next [--copy]` | Show the next run: what to set in the client and the exact prompt |
 | `mblab record` | Record one run interactively (`--response-file`, `--paste`, `--run-id`, `--replace`) |
 | `mblab run-api` | Send the pending runs of an official-API study through the OpenAI Responses API (`--dry-run`, `--limit N`, `--min-interval`, `--yes`, `--resend-unrecorded`); needs the `api` extra and `OPENAI_API_KEY` |
@@ -608,7 +608,9 @@ mblab report -s api-study
   record, such as one with an unexpected status) is logged in `api-unrecorded.jsonl`
   with its id and token counts, never its text, and its run is *held back*: `run-api`
   skips it so it is not paid for twice. `mblab status`, `mblab next`, and the dashboard
-  list held runs and point at the run `run-api` sends next.
+  list held runs and point at the run `run-api` sends next. If the API study fails
+  its preflight, all three show the reason. Progress and the registered plan remain
+  available for inspection, and `next --copy` exits with code 2 before copying a prompt.
   `mblab run-api --resend-unrecorded` sends a new request and may incur another charge.
   The report lists held attempts even when no response was saved. It shows how many attempts
   supplied input and output token counts separately. The runner checks the registered plan

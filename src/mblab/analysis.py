@@ -1304,14 +1304,6 @@ def hypothesis_tallies(analysis: Analysis) -> list[HypothesisTally]:
 # -- environment, limitations, claims ----------------------------------------------------
 
 
-def _value_counts(series: pd.Series) -> dict[str, int]:
-    """Counts with missing values (None or NaN) reported as 'not recorded'."""
-    return {
-        str(k): int(v)
-        for k, v in Counter(series.astype(object).where(series.notna(), "not recorded")).items()
-    }
-
-
 def describe_environment(study: Study, results: pd.DataFrame) -> dict[str, Any]:
     definition = study.definition
     env: dict[str, Any] = {
@@ -1324,6 +1316,7 @@ def describe_environment(study: Study, results: pd.DataFrame) -> dict[str, Any]:
         "first_run": None,
         "last_run": None,
         "confounders": {},
+        "confounder_missing": {},
         "recorders": sorted({r.recorded_by for r in study.records if r.recorded_by}),
     }
     if results.empty:
@@ -1333,8 +1326,9 @@ def describe_environment(study: Study, results: pd.DataFrame) -> dict[str, Any]:
     stamps = sorted(results["timestamp"], key=lambda stamp: (datetime.fromisoformat(stamp), stamp))
     env["first_run"], env["last_run"] = stamps[0], stamps[-1]
     for conf in definition.confounders:
-        col = f"conf_{conf.id}"
-        env["confounders"][conf.id] = _value_counts(results[col])
+        observed = results[f"conf_{conf.id}"].dropna()
+        env["confounders"][conf.id] = dict(Counter(observed))
+        env["confounder_missing"][conf.id] = len(results) - len(observed)
     return env
 
 

@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Collection progress
+
+- `mblab status` counts distinct planned run IDs by their registered condition. It
+  shows the readable row count separately when duplicate or unplanned IDs occur.
+  The dashboard marks invalid records in the plan.
+- API studies use the same preflight for next-run guidance and `run-api --dry-run`.
+  When sending is blocked, the CLI and dashboard show the reason and the dashboard
+  keeps the plan available for inspection.
+- `status` and `next` preserve bracketed study labels and run IDs. Their follow-up
+  commands quote study paths and run IDs for POSIX shells.
+
+### Study reports
+
+- The experimental environment table lists missing confounder responses in a separate
+  column when any are missing. In `mblab analyze --json FILE`, `environment.confounders`
+  counts recorded values and `environment.confounder_missing` gives missing counts by ID.
+
 ### Study validation
 
 - `mblab validate --json` prints a versioned result with the validation decision,

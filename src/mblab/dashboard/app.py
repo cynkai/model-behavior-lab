@@ -69,6 +69,7 @@ from mblab.pilot import PILOT_BANNER
 from mblab.provenance import code_version
 from mblab.records import build_record, condition_instructions, next_pending, parse_decimal
 from mblab.report import scoring_text
+from mblab.schema import RunPlan
 from mblab.stats import Interval
 from mblab.study import UNRECORDED_FILE, Study, StudyError, format_validation_error
 
@@ -225,20 +226,33 @@ def page_record(study: Study, a: Analysis) -> None:
     d = a.definition
     st.title("Run plan & recording")
     _banner(a)
-    if a.plan is None:
+    plan = a.plan
+    if plan is None:
         st.warning("No plan yet. Run `mblab plan -s <study>` first.")
         return
+    api = d.execution_method == "official_api"
+    api_blocked = False
     try:
-        plan = study.require_collection_plan()
+        if api:
+            api_runner.check_api_study(study)
+        else:
+            study.require_collection_plan()
     except StudyError as exc:
-        st.error(md_text(exc))
-        st.info(
-            "Run `mblab validate -s <study>` to review the registration problems. "
-            "Restore a valid plan and study definition, then reload this page before recording."
-        )
-        return
-    recorded = {r.run_id: r for r in study.records}
+        if not api:
+            st.error(md_text(exc))
+            st.info(
+                "Run `mblab validate -s <study>` to review the registration problems. "
+                "Restore a valid plan and study definition, then reload this page before recording."
+            )
+            return
+        st.error(f"API collection is blocked. {md_text(exc)}")
+        api_blocked = True
+    record_status = {r.run_id: "excluded" if r.excluded else "recorded" for r in study.records}
+    for ids in a.left_out.values():
+        record_status.update(dict.fromkeys(ids, "invalid record"))
     held = api_runner.held_runs(study)  # the runs `mblab run-api` skips
+    held_ids = held.run_ids
+    missing_status = "unrecorded" if api_blocked else "pending"
     table = pd.DataFrame(
         [
             {
@@ -248,24 +262,19 @@ def page_record(study: Study, a: Analysis) -> None:
                 "default": d.option_label(run.model_selection),
                 "per-message": d.option_label(run.message_override),
                 "task": run.task_id,
-                "status": (
-                    "excluded"
-                    if run.run_id in recorded and recorded[run.run_id].excluded
-                    else "recorded"
-                    if run.run_id in recorded
-                    else "held back"
-                    if run.run_id in held.run_ids
-                    else "pending"
+                "status": record_status.get(
+                    run.run_id, "held back" if run.run_id in held_ids else missing_status
                 ),
             }
             for run in sorted(plan.runs, key=lambda r: r.sequence)
         ]
     )
-    if held.log_errors:
-        st.warning(md_text(held.describe_log_errors()))
+    if api_blocked:
+        _show_plan(plan, table)
+        return
     if held.runs:
         st.warning(md_text(held.describe()))
-    pending_ids = [r for r in table["run"] if r not in recorded and r not in held.run_ids]
+    pending_ids = [r for r in table["run"] if r not in record_status and r not in held_ids]
     st.subheader("Next run")
     if not pending_ids:
         st.success(
@@ -273,7 +282,7 @@ def page_record(study: Study, a: Analysis) -> None:
             if not held.runs
             else "No run is left to send: every planned run without a record is held back."
         )
-    choices = pending_ids + [r for r in table["run"] if r in held.run_ids or r in recorded]
+    choices = pending_ids + [r for r in table["run"] if r in held_ids or r in record_status]
     if not choices:
         return
     # The selection stays put while the page reruns (e.g. when another command saves a
@@ -305,14 +314,18 @@ def page_record(study: Study, a: Analysis) -> None:
         st.info(
             "This is a synthetic demo study; recording is disabled so demo and real data never mix."
         )
-    elif d.execution_method == "official_api":
+    elif api:
         st.info(
             "This is an official_api study. Its records are written by `mblab run-api` "
             "(preview with `--dry-run`); manual entry is disabled."
         )
     else:
-        _record_form(study, a, run_id, run_id in recorded)
+        _record_form(study, a, run_id, run_id in record_status)
 
+    _show_plan(plan, table)
+
+
+def _show_plan(plan: RunPlan, table: pd.DataFrame) -> None:
     st.subheader("Plan")
     st.caption(
         f"Seed {plan.seed}, strategy `{plan.strategy}`, generated {plan.generated_at:%Y-%m-%d}."

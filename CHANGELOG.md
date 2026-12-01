@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Manual grading
+
+- Fractional grades use their exact decimal mean for the inclusive pass threshold.
+  Reanalyzing a saved study can correct a previous pass/fail decision at the boundary.
+- Blind grading imports compare rubric cells at their entered precision and report
+  point values that fall outside the scale or would change when saved.
+
 ### Benchmark scoring
 
 - `mblab benchmark show DIR --json` prints versioned, machine-readable scores for

@@ -19,7 +19,7 @@ from mblab.agreement import TaskAgreement, summarize_agreement
 from mblab.formatting import confidence_label, exact_percentage
 from mblab.plan import diff_snapshots
 from mblab.records import analysis_exclusions, duplicate_api_response_runs
-from mblab.schema import AnalysisPlan, ExperimentDefinition, RunPlan
+from mblab.schema import AnalysisPlan, ExperimentDefinition, RunPlan, RunRecord
 from mblab.scoring import score_record
 from mblab.stats import (
     Interval,
@@ -386,7 +386,7 @@ API_RESULT_COLUMNS = [
 ]
 
 
-def _api_columns(rec: Any) -> dict[str, Any]:
+def _api_columns(rec: RunRecord) -> dict[str, Any]:
     reported = rec.api_reported
     return {
         col: None if reported is None else getattr(reported, col.removeprefix("api_"))
@@ -467,13 +467,14 @@ def build_results(study: Study, left_out: set[str] | None = None) -> pd.DataFram
         }
         if is_api:
             row.update(_api_columns(rec))
+            row["api_has_values"] = rec.api_reported is not None and rec.api_reported.has_values
         for cid in confounder_ids:
             row[f"conf_{cid}"] = rec.confounders.get(cid)
         rows.append(row)
 
     columns = (
         RESULT_COLUMNS
-        + (API_RESULT_COLUMNS if is_api else [])
+        + ([*API_RESULT_COLUMNS, "api_has_values"] if is_api else [])
         + [f"conf_{cid}" for cid in confounder_ids]
     )
     df = pd.DataFrame(rows, columns=columns)
@@ -712,7 +713,6 @@ def summarize_api(
     for cond in definition.conditions:
         sub = inc[inc["condition_id"] == cond.id] if not inc.empty else inc
         requested = definition.option(cond.model_selection).reasoning_effort
-        has_values = sub["api_status"].notna() if not sub.empty else pd.Series(dtype=bool)
         echoed = sub["api_reasoning_effort"].dropna() if not sub.empty else pd.Series(dtype=object)
         reasoning = describe(sub["api_reasoning_tokens"].dropna().tolist() if not sub.empty else [])
         output = describe(sub["api_output_tokens"].dropna().tolist() if not sub.empty else [])
@@ -730,7 +730,7 @@ def summarize_api(
                 "condition_id": cond.id,
                 "requested_effort": requested,
                 "n_included": len(sub),
-                "n_api_values": int(has_values.sum()),
+                "n_api_values": int(sub["api_has_values"].sum()) if not sub.empty else 0,
                 "models": dict(Counter(sub["api_model"].dropna())) if not sub.empty else {},
                 "n_effort_mismatch": int((echoed != requested).sum()),
                 "incomplete_reasons": (
@@ -1639,7 +1639,7 @@ def _api_data_limitations(analysis: Analysis) -> list[Limitation]:
                 "excluded runs included.",
             )
         )
-    missing = int(inc["api_status"].isna().sum())
+    missing = len(inc) - int(inc["api_has_values"].sum())
     if missing:
         out.append(Limitation("data", f"{missing} included run(s) carry no API-reported values."))
     reasons = Counter(inc["api_incomplete_reason"].dropna())
@@ -1671,7 +1671,7 @@ def _api_data_limitations(analysis: Analysis) -> list[Limitation]:
                 "one requested.",
             )
         )
-    no_reasoning = int(inc["api_reasoning_tokens"].isna().sum()) - missing
+    no_reasoning = int((inc["api_has_values"] & inc["api_reasoning_tokens"].isna()).sum())
     if no_reasoning > 0:
         out.append(
             Limitation(

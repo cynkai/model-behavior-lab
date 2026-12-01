@@ -504,7 +504,7 @@ def _check_api_records(study: Study, report: ValidationReport) -> None:
     tiers: Counter[str] = Counter()
     for rec in study.records:
         reported = rec.api_reported
-        if reported is None:
+        if reported is None or not reported.has_values:
             no_values.append(rec.run_id)
             continue
         if reported.model:

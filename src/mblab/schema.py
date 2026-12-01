@@ -734,6 +734,11 @@ class ApiReported(StrictModel):
     reasoning_tokens: int | None = Field(default=None, ge=0)
     total_tokens: int | None = Field(default=None, ge=0)
 
+    @property
+    def has_values(self) -> bool:
+        """Whether the provider supplied any field, including a measured zero."""
+        return any(getattr(self, name) is not None for name in type(self).model_fields)
+
     @model_serializer(mode="wrap")
     def _serialize(self, handler: Any) -> dict[str, Any]:
         # Only what the API returned is written, so a value added later (`refusal`) does

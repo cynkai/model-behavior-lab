@@ -153,3 +153,34 @@ def test_billing_usage_omits_all_placed_duplicates_but_keeps_unique_deviations(
     warnings = [w for w in validate_study(study).warnings if w.code == "duplicate_api_usage"]
     assert bool(warnings) == bool(excluded_indices)
     assert all("resp_same" not in warning.message for warning in warnings)
+
+
+def test_partial_api_values_have_consistent_coverage_without_status(tmp_path):
+    reported = [
+        ApiReported(model="example-model", reasoning_tokens=0),
+        ApiReported(response_id="private-response-id"),
+        ApiReported(refusal="private-refusal"),
+        ApiReported(input_tokens=0, output_tokens=0),
+        ApiReported(status="completed"),
+        ApiReported(model=None),
+        None,
+        ApiReported(error="excluded error"),
+    ]
+    study = study_with_ids(tmp_path, [None] * len(reported))
+    for record, values in zip(study.records, reported, strict=True):
+        record.api_reported = values
+    study.records[-1].protocol_deviation = "wrong settings"
+
+    analysis = analyze(study)
+    assert sum(analysis.api.n_included) == 7
+    assert sum(analysis.api.n_api_values) == 5
+    assert sum(analysis.api.reasoning_tokens_n) == 1
+    limitations = [item.text for item in analysis.limitations]
+    assert "2 included run(s) carry no API-reported values." in limitations
+    assert any("no reasoning-token count for 4 run(s)" in line for line in limitations)
+    warnings = [w.message for w in analysis.validation.warnings if w.code == "missing_api_values"]
+    assert len(warnings) == 1
+    assert all(study.records[i].run_id in warnings[0] for i in (5, 6))
+    assert not any(study.records[i].run_id in warnings[0] for i in range(5))
+    assert "private-response-id" not in str(analysis.to_dict())
+    assert "private-refusal" not in str(analysis.to_dict())

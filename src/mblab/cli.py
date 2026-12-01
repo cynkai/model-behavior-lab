@@ -945,7 +945,7 @@ def validate(
         if quiet and issue.severity == "info":
             continue
         console.print(
-            f"[{style[issue.severity]}]{issue.severity:7}[/] {issue.code}: {issue.message}",
+            f"[{style[issue.severity]}]{issue.severity:7}[/] {issue.code}: {escape(issue.message)}",
         )
     console.print(
         f"planned {report.n_planned}, recorded {report.n_records}, missing {report.n_missing}, "

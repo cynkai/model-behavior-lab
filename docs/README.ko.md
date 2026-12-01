@@ -148,7 +148,7 @@ mblab report -s my-study
 | `mblab tasks export -s STUDY` | 검증한 정의의 과제를 순서대로 JSON 문제 묶음으로 출력. 실행 데이터는 제외 |
 | `mblab tasks plugins` / `mblab tasks build NAME --out FILE` | 설치된 데이터셋 플러그인을 조회하거나 하나를 실행해 새 JSON 문제 묶음 생성 |
 | `mblab plan` | 무작위 실행 순서(`plan.json`) 생성, 정의 해시·스냅샷 저장 |
-| `mblab status` | 조건별 진행 상황, 다음 실행, 검증 요약 |
+| `mblab status` | 읽을 수 있는 기록이 있는 실행 ID를 계획에 등록된 조건별로 한 번씩 집계하고, 다음 실행과 검증 요약을 표시 |
 | `mblab next [--copy]` | 다음 실행: 클라이언트에서 맞출 설정과 정확한 프롬프트 |
 | `mblab pilot` | 프로토콜을 미리 해 보고 앱이 표시하는 라벨을 확인하는 별도 파일럿 실험 생성(`<study>-pilot`, 반복 1회) |
 | `mblab labels` | 앱이 표시한 모델 라벨을 그대로 나열(조건, 표시 위치, 일치하는 선택지) |
@@ -528,7 +528,9 @@ mblab report -s api-study
   끊김, 또는 예상하지 못한 상태처럼 기록으로 만들 수 없는 응답)은 응답 id와 토큰 수만
   (본문은 빼고) `api-unrecorded.jsonl`에 남기고, 그 실행을 *보류*합니다. `run-api`는 보류된
   실행을 건너뛰어 두 번 과금되지 않게 합니다. `mblab status`, `mblab next`, 대시보드는
-  보류된 실행을 보여 주고 `run-api`가 다음에 보낼 실행을 가리킵니다.
+  보류된 실행을 보여 주고 `run-api`가 다음에 보낼 실행을 가리킵니다. 전송 전 검사에서
+  문제가 발견되면 각 도구가 이유를 표시합니다. 진행 현황과 등록된 계획은 계속 조회할 수
+  있고, `next --copy`는 프롬프트를 복사하기 전에 종료 코드 2를 반환합니다.
   `mblab run-api --resend-unrecorded`는 새 요청을 보내며 추가 요금이 발생할 수 있습니다. 보고서는
   저장된 응답이 하나도 없을 때도 보류된 시도를 표시하고, 입력·출력 토큰 수가 기록된
   건수를 각각 보여 줍니다. 전송 직전에 등록 계획을 다시 확인하며,

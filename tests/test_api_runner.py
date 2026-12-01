@@ -993,10 +993,53 @@ def test_status_says_when_only_held_runs_are_left(api_study, fake):
     assert "Nothing to send" not in _cli("status", "-s", api_study).output
 
 
-def test_status_reports_a_damaged_unrecorded_log(api_study, fake):
-    _send(api_study, fake, limit=1)
-    (api_study / api_runner.UNRECORDED_FILE).write_text("{not json\n", encoding="utf-8")
-    result = _cli("status", "-s", api_study)
-    assert result.exit_code == 0, result.output
-    assert "has unreadable line(s) (1)" in result.output and "sends nothing" in result.output
-    assert api_runner.held_runs(Study.load(api_study)).runs == []
+def test_held_runs_use_the_loaded_collection_snapshot(api_study):
+    original = Study.load(api_study)
+    first = original.require_plan().runs[0]
+    log = api_study / api_runner.UNRECORDED_FILE
+    log.write_text(json.dumps({"run_id": first.run_id}) + "\n{\n", encoding="utf-8")
+
+    before = api_runner.held_runs(original)
+    assert before.runs == [] and before.log_errors == []
+    after = api_runner.held_runs(Study.load(api_study))
+    assert after.runs == [first]
+    assert [err.line for err in after.log_errors] == [2]
+
+
+@pytest.mark.parametrize(
+    ("blocker", "reason"),
+    [
+        (api_runner.UNRECORDED_FILE, "api-unrecorded.jsonl line 2"),
+        ("records.jsonl", "records.jsonl line 1"),
+        ("grades.jsonl", "grades.jsonl line 1"),
+        ("changed definition", "changed after plan.json"),
+        ("orphan grade", "stored grades but no original record"),
+    ],
+)
+def test_collection_guidance_respects_api_preflight(api_study, monkeypatch, blocker, reason):
+    study = Study.load(api_study)
+    first = study.require_plan().runs[0]
+    if blocker == "changed definition":
+        data = _api_dict()
+        data["api"]["model"] = "another-model"
+        (api_study / "experiment.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+    elif blocker == "orphan grade":
+        _write_grades(study, [first.run_id])
+    else:
+        path = api_study / blocker
+        held_row = json.dumps({"run_id": first.run_id}) + "\n"
+        path.write_text((held_row if blocker == api_runner.UNRECORDED_FILE else "") + "{\n")
+    monkeypatch.setattr("mblab.cli.copy_text", lambda _: pytest.fail("copied a blocked prompt"))
+
+    preview = _cli("run-api", "-s", api_study, "--dry-run")
+    status = _cli("status", "-s", api_study)
+    nxt = _cli("next", "-s", api_study, "--copy")
+
+    assert preview.exit_code == nxt.exit_code == 2
+    assert status.exit_code == 0 and "validation:" in status.output
+    for result in (preview, status, nxt):
+        assert reason in result.output
+    assert "Next run:" not in status.output
+    assert "prompt (send exactly this)" not in nxt.output and "Send it:" not in nxt.output
+    if blocker == api_runner.UNRECORDED_FILE:
+        assert "Held back:" in status.output and first.run_id in status.output

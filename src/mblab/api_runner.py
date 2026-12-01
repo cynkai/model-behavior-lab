@@ -145,8 +145,8 @@ class HeldRuns:
     """Planned runs that `run-api` holds back, for showing them (status, next, dashboard).
 
     A run is held while the unrecorded log lists a billed response for it and it has no
-    record. Unlike :func:`read_unrecorded`, reading never fails: unreadable lines are
-    returned, and `run-api` sends nothing until they are fixed.
+    record. Held IDs and unreadable log lines belong to the same loaded study
+    snapshot as the records. The runner reloads the study before sending.
     """
 
     runs: list[PlannedRun] = field(default_factory=list)
@@ -175,15 +175,16 @@ class HeldRuns:
 def held_runs(study: Study) -> HeldRuns:
     if study.definition.execution_method != "official_api" or study.plan is None:
         return HeldRuns()
-    entries, errors = read_unrecorded_log(study.root)
-    ids = {e["run_id"] for e in entries} - study.recorded_run_ids()
+    errors = [error for error in study.load_errors if error.file == UNRECORDED_FILE]
+    ids = study.unrecorded_attempts.keys() - study.recorded_run_ids()
     runs = [r for r in sorted(study.plan.runs, key=lambda r: r.sequence) if r.run_id in ids]
     return HeldRuns(runs, errors)
 
 
 def next_to_send(study: Study, held: HeldRuns) -> PlannedRun | None:
-    """The run `mblab run-api` sends next (without --resend-unrecorded)."""
-    pending = pending_runs(study.require_plan(), study.recorded_run_ids(), 1, held.run_ids)
+    """The next run without --resend-unrecorded. Raise if the API preview would refuse."""
+    plan = check_api_study(study)
+    pending = pending_runs(plan, study.recorded_run_ids(), 1, held.run_ids)
     return pending[0] if pending else None
 
 

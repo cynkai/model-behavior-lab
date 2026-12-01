@@ -51,13 +51,18 @@ def test_overview_counts_duplicate_rows_separately_from_missing_runs(
     monkeypatch, study_dir, definition, plan
 ):
     duplicate = make_record(definition, plan, plan.runs[0].run_id)
-    write_records(study_dir, [duplicate, duplicate])
+    excluded_copy = duplicate.model_copy(update={"protocol_deviation": "interrupted"})
+    write_records(study_dir, [duplicate, excluded_copy])
     at = _app(monkeypatch, study_dir)
     metrics = {metric.label: metric.value for metric in at.metric}
     assert metrics["Readable rows"] == "2"
     assert metrics["Included"] == "0"
     assert metrics["Missing runs"] == str(len(plan.runs) - 1)
     assert any("Invalid rows: 2" in caption.value for caption in at.caption)
+    _goto(at, "Run plan & recording")
+    statuses = at.dataframe[-1].value.set_index("run")["status"]
+    assert statuses.loc[duplicate.run_id] == "invalid record"
+    assert at.selectbox(key="run-select").value == plan.runs[1].run_id
     _goto(at, "Task-level results")
     assert any("No included observations" in message.value for message in at.info)
 
@@ -342,6 +347,26 @@ def test_held_api_runs_are_shown_where_run_api_skips_them(monkeypatch, tmp_path)
     plan_table = at.dataframe[-1].value
     assert plan_table.set_index("run").loc[held.run_id, "status"] == "held back"
     assert at.selectbox(key="run-select").value != held.run_id  # the next run to send
+
+    # An unreadable later attempt blocks the runner, even with other pending runs.
+    log = root / api_runner.UNRECORDED_FILE
+    original = log.read_bytes()
+    log.write_bytes(original + b"{incomplete\n")
+    at.run()
+    assert not at.exception
+    assert any(md_text("api-unrecorded.jsonl line 2") in e.value for e in at.error)
+    assert "Next run" not in [h.value for h in at.subheader]
+    assert not at.code
+    assert not any(box.key == "run-select" for box in at.selectbox)
+    plan_table = at.dataframe[-1].value
+    assert plan_table.set_index("run").loc[held.run_id, "status"] == "held back"
+    assert "unrecorded" in set(plan_table["status"])
+
+    log.write_bytes(original)
+    at.run()
+    assert not at.exception
+    assert "Next run" in [h.value for h in at.subheader]
+    assert at.selectbox(key="run-select").value != held.run_id
 
 
 def test_a_benchmark_directory_gets_the_benchmark_page(monkeypatch):

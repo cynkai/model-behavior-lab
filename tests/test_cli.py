@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+import shlex
 
 import pytest
 from typer.testing import CliRunner
@@ -9,7 +10,8 @@ from typer.testing import CliRunner
 from mblab import cli
 from mblab.cli import app
 from mblab.csvcells import FORMULA_STARTS
-from mblab.study import Study
+from mblab.plan import generate_plan
+from mblab.study import Study, save_plan
 
 from .conftest import make_record, write_records
 
@@ -67,6 +69,63 @@ def test_next_and_status(planned):
     assert "A train departs at 09:47" in result.output
     status = run("status", "-s", planned)
     assert status.exit_code == 0 and "Recorded 0 of 72" in status.output
+
+
+def test_status_counts_distinct_planned_runs(study_dir, definition, plan):
+    duplicate = make_record(definition, plan, "B:T1:r1")
+    conflict = duplicate.model_copy(update={"protocol_deviation": "different settings"})
+    excluded = make_record(definition, plan, "A:T1:r1", protocol_deviation="wrong client")
+    wrong_condition = make_record(definition, plan, "C:T1:r1").model_copy(
+        update={"condition_id": "D", "protocol_deviation": "wrong condition"}
+    )
+    foreign = excluded.model_copy(update={"run_id": "unplanned"})
+    write_records(study_dir, [duplicate, conflict, excluded, wrong_condition, foreign])
+
+    result = run("status", "-s", study_dir)
+
+    assert result.exit_code == 0, result.output
+    assert "Recorded 3 of 72 planned runs." in result.output
+    assert "Readable record rows: 5" in result.output
+    assert "Next run: #2 B:T5:r1" in result.output
+    rows = [
+        [cell.strip() for cell in line.strip("│").split("│")]
+        for line in result.output.splitlines()
+        if line.startswith("│")
+    ]
+    assert {row[0]: row[-2:] for row in rows} == {
+        "A": ["1/18", "1"],
+        "B": ["1/18", "0"],
+        "C": ["1/18", "0"],
+        "D": ["0/18", "0"],
+    }
+
+
+def test_collection_instructions_preserve_literal_values_and_arguments(tmp_path, definition):
+    root = tmp_path / "study's [pilot]"
+    root.mkdir()
+    definition.title = "Selection [pilot]"
+    definition.task("T1").title = "Train [morning]"
+    definition.condition("B").label = "Control [default]"
+    definition.option("pro").label = "Pro [preview]"
+    (root / "experiment.yaml").write_text(definition.model_dump_json(), encoding="utf-8")
+    plan = generate_plan(definition)
+    first = plan.runs[0]
+    first.run_id = "trial [first]"
+    save_plan(plan, root / "plan.json")
+
+    status = run("status", "-s", root)
+    nxt = run("next", "-s", root)
+
+    assert status.exit_code == nxt.exit_code == 0
+    assert definition.title in status.output and "Pro [preview]" in status.output
+    status_line = next(line for line in status.output.splitlines() if line.startswith("Next run:"))
+    header, _, command = status_line.partition(" — ")
+    assert first.run_id in header
+    assert shlex.split(command) == ["mblab", "next", "-s", str(root), "--copy"]
+    for value in (first.run_id, "Train [morning]", "Control [default]", "Pro [preview]"):
+        assert value in nxt.output
+    command = nxt.output.split("After the response: ")[1].strip()
+    assert shlex.split(command) == ["mblab", "record", "-s", str(root), "--run-id", first.run_id]
 
 
 def _record_input(response: str, latency: str = "42") -> str:

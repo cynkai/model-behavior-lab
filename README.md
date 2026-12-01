@@ -191,6 +191,7 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 | `mblab dashboard` | Local web dashboard for a study or a benchmark directory (needs the `dashboard` extra) |
 | `mblab demo DIR` | Create a synthetic demo study |
 | `mblab benchmark show DIR [--batch NAME]` / `mblab benchmark report DIR [--report ID] [--check or --force]` | Score runs in the selected batches. Write or check one named report, or all reports if the ID is omitted. Replacing a differing report requires `--force`. |
+| `mblab benchmark manifest DIR [--out FILE \| --check FILE]` | Print or save the SHA-256 hashes of the benchmark definition and run log, or verify a copy against a saved manifest. |
 
 For CSV timestamps without a UTC offset, pass `--default-tz +09:00` or use a named zone
 such as `--default-tz Asia/Seoul`. If a clock change repeats or skips a local time in a
@@ -797,6 +798,11 @@ lists each differing input as `added`, `missing`, or `changed`. Exit status is 0
 match, 1 for differences, or 2 for an invalid manifest or a read error.
 A match ties the copy to the manifest you trust.
 Establishing who collected the observations requires separate evidence.
+
+For a benchmark, use `mblab benchmark manifest DIR --out inputs.json`, then
+`mblab benchmark manifest RECEIVED_DIR --check inputs.json`. This covers
+`benchmark.yaml` and `runs.jsonl`. To verify the generated Markdown as well, run
+`mblab benchmark report RECEIVED_DIR --check`.
 
 ## Roadmap
 

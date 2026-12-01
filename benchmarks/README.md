@@ -80,6 +80,27 @@ second order counts, not only the example in `benchmark.yaml`. `report --check` 
 reports again and compares them with the files; the test suite does the same, and also
 pins the SHA-256 of the six preliminary runs.
 
+To check a transferred copy, save a reference manifest before sharing the benchmark.
+In this example the recipient has unpacked the benchmark into `received-benchmark`.
+
+```bash
+mblab benchmark manifest benchmarks/benchmark-001-constraint-reasoning --out inputs.json
+mblab benchmark manifest received-benchmark --check inputs.json
+mblab benchmark report received-benchmark --check
+```
+
+The manifest fingerprints the original bytes of `benchmark.yaml` and `runs.jsonl`,
+including line endings. A missing run log is recorded as `null` and an empty log has
+its own hash. The manifest check lists each added, missing or changed input. It exits
+with 0 for a match, 1 for differences and 2 for an invalid reference or a read error.
+The report check independently recomputes the Markdown for the declared batches.
+If either input changes while reports are being prepared, retry after collection stops.
+
+The commands printed in reports use the repository path `benchmarks/<benchmark_id>`.
+When working from another location, pass its directory to the CLI. Older reports
+generated in a folder named differently from the benchmark ID can show a change in
+those two command lines. Use `--check` to inspect the difference before replacing an archive.
+
 ## Adding runs
 
 1. Run the same prompt (unchanged) in a new chat for each condition.

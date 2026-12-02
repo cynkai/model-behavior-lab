@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 import pandas as pd
+from pydantic import ValidationError
 
 from mblab.agreement import TaskAgreement, summarize_agreement
 from mblab.formatting import confidence_label, exact_percentage
@@ -81,7 +82,7 @@ class AnalysisSettings:
     def preregistered(
         cls, definition: ExperimentDefinition, plan: RunPlan | None
     ) -> AnalysisSettings:
-        """The settings fixed in experiment.yaml (``analysis:``), or their defaults."""
+        """Use the working definition's analysis settings and the registered seed."""
         pre = definition.analysis or AnalysisPlan()
         return cls(
             confidence=pre.confidence,
@@ -90,13 +91,23 @@ class AnalysisSettings:
             seed=plan.seed if plan else 0,
         )
 
-    def departures(self, definition: ExperimentDefinition) -> list[str]:
-        """Settings that differ from the pre-registered ones ("name X instead of Y")."""
-        pre = definition.analysis or AnalysisPlan()
+    def departures(
+        self, definition: ExperimentDefinition, plan: RunPlan | None = None
+    ) -> list[str]:
+        """Compare with the saved analysis settings, or the setup if no plan exists."""
+        if plan is None:
+            baseline = definition.analysis or AnalysisPlan()
+        else:
+            stored = plan.definition_snapshot.get("analysis")
+            try:
+                baseline = AnalysisPlan.model_validate({} if stored is None else stored)
+            except ValidationError:
+                # Plan validation reports the invalid snapshot.
+                return []
         return [
-            f"{name} {getattr(self, name)!r} instead of {getattr(pre, name)!r}"
+            f"{name} {getattr(self, name)!r} instead of {getattr(baseline, name)!r}"
             for name in ("confidence", "min_n", "equivalence_fraction")
-            if getattr(self, name) != getattr(pre, name)
+            if getattr(self, name) != getattr(baseline, name)
         ]
 
 
@@ -1453,14 +1464,15 @@ def build_limitations(analysis: Analysis) -> list[Limitation]:
                     "cover recorded runs only.",
                 )
             )
-    departures = analysis.settings.departures(d)
+    departures = analysis.settings.departures(d, analysis.plan)
     if departures:
+        source = "the saved registration" if analysis.plan is not None else "experiment.yaml"
         out.append(
             Limitation(
                 "data",
-                "The analysis settings differ from the ones pre-registered in experiment.yaml ("
+                f"The analysis settings differ from the values in {source} ("
                 + "; ".join(departures)
-                + "), so this is an exploratory analysis, not the pre-registered one.",
+                + "). The results are exploratory.",
             )
         )
     if analysis.order is not None and analysis.order.share < 1:

@@ -503,10 +503,11 @@ sample, not a test of the hypothesis, and the metrics are related, so the assess
 are not independent. A `no_difference` prediction is never counted as shown, since not
 detecting a difference is not equivalence.
 
-The confidence level, the minimum group size (at least 5), and *f* are fixed in
-`experiment.yaml` under `analysis:` before data collection. `--confidence` and `--min-n`
-on `mblab analyze` / `mblab report` can override them, but the output then says it is
-not the pre-registered analysis, and the report carries a banner and a limitation.
+The plan saves the confidence level, the minimum group size (at least 5), and *f*
+from `experiment.yaml` under `analysis:`. Analysis uses the working definition plus
+any `--confidence` and `--min-n` overrides. When those effective settings differ
+from the saved values, the CLI and report mark the results exploratory.
+The reproduction commands include any options needed beyond the working definition.
 
 ## 10. Validation
 

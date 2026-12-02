@@ -157,7 +157,7 @@ def test_overriding_a_setting_labels_the_analysis_exploratory(study_dir, definit
     assert "not the pre-registered analysis (confidence 0.9 instead of 0.95)" in result.output
     text = (study_dir / "reports" / "report.md").read_text(encoding="utf-8")
     assert "**NOT THE PRE-REGISTERED ANALYSIS:** confidence 0.9 instead of 0.95" in text
-    assert "so this is an exploratory analysis, not the pre-registered one" in text
+    assert "The analysis settings differ from the values in the saved registration" in text
     # The reproduction commands repeat the option, so a reviewer makes the same report.
     assert "mblab report -s <study-dir> --confidence 0.9 --check <this-report.md>" in text
     plain = runner.invoke(app, ["report", "-s", str(study_dir), "--force"], env=env)

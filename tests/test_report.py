@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+import yaml
 from typer.testing import CliRunner
 
 from mblab.analysis import analyze
@@ -321,6 +322,46 @@ def test_high_precision_report_command_round_trips(study_dir):
     # Then it reproduces the report and does not write anything.
     assert checked.exit_code == 0, checked.output
     assert {p: p.read_bytes() for p in study_dir.rglob("*") if p.is_file()} == before
+
+
+def test_working_settings_differ_from_the_registered_settings(study_dir, definition, plan):
+    write_records(study_dir, [make_record(definition, plan, plan.runs[0].run_id)])
+    path = study_dir / "experiment.yaml"
+    working = yaml.safe_load(path.read_text(encoding="utf-8"))
+    working["analysis"].update(confidence=0.9, min_n=7, equivalence_fraction=0.25)
+    path.write_text(yaml.safe_dump(working), encoding="utf-8")
+    target = study_dir / "exploratory.md"
+
+    result = _cli("report", "-s", study_dir, "--out", target)
+
+    assert result.exit_code == 0, result.output
+    assert "confidence 0.9 instead of 0.95" in result.output
+    text = target.read_text(encoding="utf-8")
+    assert "**NOT THE PRE-REGISTERED ANALYSIS:**" in text
+    assert "min_n 7 instead of 5" in text and "equivalence_fraction 0.25 instead of 0.5" in text
+    assert "90% Wilson" in text
+    assert "mblab report -s <study-dir> --check <this-report.md>" in text
+    assert _cli("report", "-s", study_dir, "--check", target).exit_code == 0
+
+    analysis = _cli("analyze", "-s", study_dir, "--json", study_dir / "analysis.json")
+    assert analysis.exit_code == 0
+    assert "confidence 0.9 instead of 0.95" in analysis.output
+
+
+def test_cli_can_restore_the_registered_confidence_after_a_working_edit(study_dir):
+    path = study_dir / "experiment.yaml"
+    working = yaml.safe_load(path.read_text(encoding="utf-8"))
+    working["analysis"]["confidence"] = 0.9
+    path.write_text(yaml.safe_dump(working), encoding="utf-8")
+    target = study_dir / "registered.md"
+
+    result = _cli("report", "-s", study_dir, "--confidence", "0.95", "--out", target)
+
+    assert result.exit_code == 0, result.output
+    assert "not the pre-registered analysis" not in result.output
+    text = target.read_text(encoding="utf-8")
+    assert "NOT THE PRE-REGISTERED ANALYSIS" not in text
+    assert "mblab report -s <study-dir> --confidence 0.95 --check <this-report.md>" in text
 
 
 def test_report_check_detects_full_plan_changes_but_not_formatting(study_dir):

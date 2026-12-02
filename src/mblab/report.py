@@ -179,13 +179,12 @@ def _header(a: Analysis, now: datetime, code: CodeVersion) -> list[str]:
         out += [f"> **{DEMO_BANNER}**", ""]
     if d.pilot:
         out += [f"> **{PILOT_BANNER}**", ""]
-    departures = a.settings.departures(d)
+    departures = a.settings.departures(d, a.plan)
     if departures:
         out += [
             "> **NOT THE PRE-REGISTERED ANALYSIS:** "
             + "; ".join(departures)
-            + ". The settings in experiment.yaml were overridden on the command line, so "
-            "every result below is exploratory.",
+            + ". The results below are exploratory.",
             "",
         ]
     if a.validation.errors:
@@ -927,19 +926,18 @@ def _code_note(code: CodeVersion) -> str:
 
 def _options(a: Analysis) -> tuple[str, list[str]]:
     """Options that repeat this report's analysis settings, and settings no option sets."""
-    pre = a.definition.analysis or AnalysisPlan()
+    working = a.definition.analysis or AnalysisPlan()
     s = a.settings
     flags = []
-    if s.confidence != pre.confidence:
+    if s.confidence != working.confidence:
         flags.append(f" --confidence {s.confidence!r}")
-    if s.min_n != pre.min_n:
+    if s.min_n != working.min_n:
         flags.append(f" --min-n {s.min_n}")
     unset = []
-    if s.equivalence_fraction != pre.equivalence_fraction:
+    if s.equivalence_fraction != working.equivalence_fraction:
         unset.append(
             f"The equivalence fraction {s.equivalence_fraction!r} was set outside the command "
-            f"line (pre-registered: {pre.equivalence_fraction!r}); the commands below use the "
-            "pre-registered value."
+            f"line. The commands below use {working.equivalence_fraction!r} from experiment.yaml."
         )
     return "".join(flags), unset
 

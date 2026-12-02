@@ -752,8 +752,9 @@ The full write-up is [docs/methodology.md](docs/methodology.md).
   between the references by default), *between the two references* or *differs from
   both* when it differs from both, and *inconclusive* otherwise — never "proven". A
   position from 0 (default-only) to 1 (per-message) shows where the condition lies. The
-  confidence level, minimum group size, and margin are fixed in `experiment.yaml`
-  (`analysis:`); overriding them on the command line marks the result exploratory.
+  plan saves the confidence level, minimum group size, and margin from
+  `experiment.yaml`. Results are marked exploratory when the settings used differ
+  from those saved values, whether the change comes from YAML or command-line options.
 - **Wording.** Reports say "consistent with", "not distinguishable", "not observable".
   A test fails the build if generated text uses words like "proves" or "confirms".
 

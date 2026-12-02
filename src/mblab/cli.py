@@ -179,11 +179,11 @@ def main(
 
 
 def _settings(s: Study, **overrides: Any) -> AnalysisSettings:
-    """The pre-registered analysis settings, with any options given on the command line."""
+    """Use the working analysis settings and flag departures from the registration."""
     settings = AnalysisSettings.preregistered(s.definition, s.plan)
     given = {k: v for k, v in overrides.items() if v is not None}
     settings = dataclasses.replace(settings, **given)
-    departures = settings.departures(s.definition)
+    departures = settings.departures(s.definition, s.plan)
     if departures:
         err_console.print(
             "[yellow]warning:[/] not the pre-registered analysis ("

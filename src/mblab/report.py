@@ -627,8 +627,8 @@ def _api_results(a: Analysis) -> list[str]:
         ),
         "",
         "Values are copied from the API responses and not independently verified. Reasoning "
-        "tokens are part of output tokens. Totals include placed responses with both counts, "
-        "including protocol deviations and records with conflicting response statuses. "
+        "tokens are part of output tokens. Totals use placed responses with consistent counts "
+        "for both input and output, including protocol deviations and conflicting response statuses. "
         "Every placed row sharing a nonempty response ID with another placed row is omitted "
         "from these totals. Run `mblab cost -s STUDY --rates rates.json` to "
         "estimate the cost of recorded token usage with a supplied rate card.",

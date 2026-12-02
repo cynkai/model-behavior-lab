@@ -90,19 +90,17 @@ def _price(record: RunRecord, card: RateCard) -> Fraction | str:
     usage = record.api_reported
     if usage is None or usage.input_tokens is None or usage.output_tokens is None:
         return "missing_usage"
-    if (usage.reasoning_tokens is not None and usage.reasoning_tokens > usage.output_tokens) or (
-        usage.total_tokens is not None
-        and usage.total_tokens != usage.input_tokens + usage.output_tokens
-    ):
-        return "inconsistent_usage"
+    problem = usage.usage_problem
+    if problem == "inconsistent_usage":
+        return problem
     if usage.model is None or usage.service_tier is None:
         return "unknown_rate"
     rate = card.rates.get((usage.model, usage.service_tier))
     if rate is None:
         return "unknown_rate"
     cached = usage.cached_input_tokens
-    if cached is not None and cached > usage.input_tokens:
-        return "invalid_cached_tokens"
+    if problem is not None:
+        return problem
     if cached is None:
         if usage.input_tokens and rate.input_per_million != rate.cached_input_per_million:
             return "unknown_cached_tokens"

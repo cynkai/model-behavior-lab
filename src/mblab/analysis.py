@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 import pandas as pd
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from mblab.agreement import TaskAgreement, summarize_agreement
 from mblab.formatting import confidence_label, exact_percentage
@@ -31,7 +31,7 @@ from mblab.stats import (
     stratified_newcombe,
     wilson_interval,
 )
-from mblab.study import Study, read_unrecorded_log
+from mblab.study import Study
 from mblab.validate import OrderAdherence, ValidationReport, order_adherence, validate_study
 
 LabelClass = Literal[
@@ -487,13 +487,16 @@ def build_results(study: Study, left_out: set[str] | None = None) -> pd.DataFram
         if is_api:
             row.update(_api_columns(rec))
             row["api_has_values"] = rec.api_reported is not None and rec.api_reported.has_values
+            row["token_usage_problem"] = (
+                rec.api_reported.usage_problem if rec.api_reported else None
+            )
         for cid in confounder_ids:
             row[f"conf_{cid}"] = rec.confounders.get(cid)
         rows.append(row)
 
     columns = (
         RESULT_COLUMNS
-        + ([*API_RESULT_COLUMNS, "api_has_values"] if is_api else [])
+        + ([*API_RESULT_COLUMNS, "api_has_values", "token_usage_problem"] if is_api else [])
         + [f"conf_{cid}" for cid in confounder_ids]
     )
     df = pd.DataFrame(rows, columns=columns)
@@ -702,9 +705,9 @@ def summarize_labels(definition: ExperimentDefinition, results: pd.DataFrame) ->
 def summarize_api(study: Study, results: pd.DataFrame) -> pd.DataFrame:
     """Per condition: what the API reported (official_api studies only).
 
-    Counts and medians use only runs where the API returned the value; ``*_n``
-    columns say how many that was. Token totals use placed records with both counts,
-    independently of eligibility for performance analysis.
+    Token summaries require mutually consistent reported counts. Medians use
+    included observations with the relevant count. Totals use placed records with
+    both input and output counts, independently of eligibility for scoring.
     """
     columns = [
         "condition_id",
@@ -733,7 +736,7 @@ def summarize_api(study: Study, results: pd.DataFrame) -> pd.DataFrame:
     usage: dict[str, list[tuple[int, int]]] = defaultdict(list)
     for record in study.records:
         reported = record.api_reported
-        if record.run_id in omitted or reported is None:
+        if record.run_id in omitted or reported is None or reported.usage_problem is not None:
             continue
         if reported.input_tokens is not None and reported.output_tokens is not None:
             usage[record.condition_id].append((reported.input_tokens, reported.output_tokens))
@@ -743,8 +746,9 @@ def summarize_api(study: Study, results: pd.DataFrame) -> pd.DataFrame:
         sub = inc[inc["condition_id"] == cond.id] if not inc.empty else inc
         requested = definition.option(cond.model_selection).reasoning_effort
         echoed = sub["api_reasoning_effort"].dropna() if not sub.empty else pd.Series(dtype=object)
-        reasoning = describe(sub["api_reasoning_tokens"].dropna().tolist() if not sub.empty else [])
-        output = describe(sub["api_output_tokens"].dropna().tolist() if not sub.empty else [])
+        usable_tokens = sub[sub["token_usage_problem"].isna()]
+        reasoning = describe(usable_tokens["api_reasoning_tokens"].dropna().tolist())
+        output = describe(usable_tokens["api_output_tokens"].dropna().tolist())
         counts = usage[cond.id]
         rows.append(
             {
@@ -830,9 +834,8 @@ def _metric_data(
     if metric == "reasoning_tokens_median":
         if "api_reasoning_tokens" not in inc:
             return _MetricData("median")
-        return _MetricData(
-            "median", values=tuple(float(v) for v in inc["api_reasoning_tokens"].dropna())
-        )
+        values = inc.loc[inc["token_usage_problem"].isna(), "api_reasoning_tokens"].dropna()
+        return _MetricData("median", values=tuple(float(v) for v in values))
     if metric == "thinking_seconds_median":
         return _MetricData(
             "median", values=tuple(float(v) for v in inc["thinking_seconds"].dropna())
@@ -1642,6 +1645,11 @@ def build_limitations(analysis: Analysis) -> list[Limitation]:
     return out
 
 
+def _held_token_count(value: JsonValue) -> int | None:
+    """A readable held entry may contain invalid counts or diagnostic text."""
+    return value if type(value) is int and value >= 0 else None
+
+
 def _api_data_limitations(analysis: Analysis) -> list[Limitation]:
     inc = analysis.included
     out: list[Limitation] = []
@@ -1649,8 +1657,8 @@ def _api_data_limitations(analysis: Analysis) -> list[Limitation]:
     if unrecorded:
         usage = []
         for label in ("input", "output"):
-            counts = [e.get(f"{label}_tokens") for e in unrecorded]
-            valid = [value for value in counts if type(value) is int and value >= 0]
+            counts = (entry[f"{label}_tokens"] for entry in unrecorded)
+            valid = [value for value in counts if value is not None]
             total = f"{sum(valid):,} tokens" if valid else "unknown"
             usage.append(
                 f"{label} {total} ({len(valid)}/{len(unrecorded)} attempts with valid counts)"
@@ -1667,6 +1675,18 @@ def _api_data_limitations(analysis: Analysis) -> list[Limitation]:
     missing = len(inc) - int(inc["api_has_values"].sum())
     if missing:
         out.append(Limitation("data", f"{missing} included run(s) carry no API-reported values."))
+    conflicts = sum(
+        issue.code == "inconsistent_api_usage" for issue in analysis.validation.warnings
+    )
+    if conflicts:
+        out.append(
+            Limitation(
+                "data",
+                f"{conflicts} record(s) contain inconsistent API token counts. Token medians, "
+                "comparisons and totals omit their counts. The original values are available in "
+                "records.jsonl. Exported rows identify the conflict in token_usage_problem.",
+            )
+        )
     reasons = Counter(inc["api_incomplete_reason"].dropna())
     if reasons:
         listing = ", ".join(f"{k}: {v}" for k, v in sorted(reasons.items()))
@@ -1800,8 +1820,13 @@ def analyze(study: Study, settings: AnalysisSettings | None = None) -> Analysis:
     conditions = summarize_conditions(definition, study.plan, results, settings, primary)
     environment = describe_environment(study, results)
     if definition.execution_method == "official_api":
-        # Readable entries only; damaged lines are reported by validation (Study.load).
-        environment["api_unrecorded"] = read_unrecorded_log(study.root)[0]
+        environment["api_unrecorded"] = [
+            {
+                "input_tokens": _held_token_count(entry.get("input_tokens")),
+                "output_tokens": _held_token_count(entry.get("output_tokens")),
+            }
+            for entry in study.unrecorded_entries
+        ]
     labels = summarize_labels(definition, results)
     analysis = Analysis(
         definition=definition,

@@ -646,6 +646,13 @@ condition: runs with API values, reported model ids, echoed-effort mismatches,
 incomplete reasons, reasoning tokens (median and quartiles), and input/output token
 totals. A run contributes to API coverage if any provider field has a non-null value.
 Individual metrics use their own counts, including measured zeros.
+Validation flags `inconsistent_api_usage` if cached input exceeds input, reasoning
+exceeds output, or the reported total is incompatible with the known counts. For
+example, a cached input count of 3 and a reasoning count of 2 require at least 5
+total tokens, even when the input and output counts are missing. The response's
+token counts are then omitted from token summaries and comparisons. Other
+measurements and the task outcome follow their usual eligibility rules. CSV and
+JSON per-run exports preserve the reported counts with a `token_usage_problem` field.
 Pairwise differences (§8) include median reasoning tokens. There is no
 per-message decision table (§9) and no displayed-label analysis.
 
@@ -656,7 +663,7 @@ incomplete. Rate limits, server errors, and failures to connect at all are retri
 read timeout or a dropped connection can come after the API accepted (and billed) the
 request, so such a run is not retried automatically: it is logged in
 `api-unrecorded.jsonl` and held back like a response that could not be recorded.
-Reports list token totals per condition for placed records with both counts,
+Reports list token totals per condition for placed records with consistent input and output counts,
 including protocol deviations and records with conflicting statuses. If a nonempty
 response ID occurs on several placed records, every copy is ineligible for token
 totals, including copies without usage.

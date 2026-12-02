@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### API response status and token usage
+
+- JSON imports check the recorded outcome against the API's reported status. For
+  example, a response marked `failed` by the provider can only be recorded as
+  `error`. An import also needs at least one non-null API field.
+- `mblab validate` identifies conflicting statuses in previously saved records.
+  Analysis and blind grading omit those outcomes. The report, CLI and dashboard
+  still show usage from distinct, placed responses with both token counts, even
+  when every outcome is withheld. Token totals and per-run CSV and JSON exports
+  preserve exact integers alongside missing counts.
+
 ### Study report scope
 
 - Analysis and reports compare the effective confidence level, minimum group size,

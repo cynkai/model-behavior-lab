@@ -474,7 +474,10 @@ def _results(a: Analysis) -> list[str]:
             )
         else:
             note = NO_DATA
-        return [*out, note, "", *_grading_agreement(a)]
+        out += [note, ""]
+        if a.has_api_usage:
+            out += _api_results(a)
+        return out + _grading_agreement(a)
     conf = confidence_label(a.settings.confidence)
     inc = a.included
     out += [
@@ -624,7 +627,8 @@ def _api_results(a: Analysis) -> list[str]:
         ),
         "",
         "Values are copied from the API responses and not independently verified. Reasoning "
-        "tokens are part of output tokens. Totals include protocol exclusions with both counts. "
+        "tokens are part of output tokens. Totals include placed responses with both counts, "
+        "including protocol deviations and records with conflicting response statuses. "
         "Every placed row sharing a nonempty response ID with another placed row is omitted "
         "from these totals. Run `mblab cost -s STUDY --rates rates.json` to "
         "estimate the cost of recorded token usage with a supplied rate card.",

@@ -15,7 +15,7 @@ from mblab.demo import create_demo_study
 from mblab.formatting import md_text
 from mblab.plan import generate_plan
 from mblab.schema import ExperimentDefinition, ManualGrade
-from mblab.study import Study, append_jsonl, save_plan, template_text
+from mblab.study import Study, append_jsonl, parse_definition, save_plan, template_text
 
 from .conftest import FIXED_NOW, make_record, write_records
 
@@ -144,28 +144,53 @@ def test_recording_is_disabled_for_demo_studies(monkeypatch, tmp_path):
     assert len(at.text_area) == 0
 
 
-def test_every_page_renders_an_api_study(monkeypatch, tmp_path):
-    from mblab import api_runner
-    from mblab.plan import generate_plan
-    from mblab.study import parse_definition, save_plan, template_text
-
-    from .test_api_runner import FIXED_NOW, FakeClient, _fake_module
-
+@pytest.fixture
+def api_study(tmp_path: Path) -> Study:
     root = tmp_path / "api"
     root.mkdir()
     text = template_text("openai-reasoning-effort")
     (root / "experiment.yaml").write_text(text, encoding="utf-8")
     save_plan(generate_plan(parse_definition(text), now=FIXED_NOW), root / "plan.json")
-    study = Study.load(root)
+    return Study.load(root)
+
+
+def test_conditions_show_token_usage_when_only_record_has_conflicting_status(
+    monkeypatch, api_study
+):
+    plan = api_study.require_plan()
+    run = plan.runs[0]
+    record = make_record(
+        api_study.definition,
+        plan,
+        run.run_id,
+        latency_method="client_timer",
+        api_reported={"status": "failed", "input_tokens": 120, "output_tokens": 17},
+    )
+    write_records(api_study.root, [record])
+
+    page = _goto(_app(monkeypatch, api_study.root), "Condition comparison")
+
+    assert _charts(page) == 0
+    (values,) = [table.value for table in page.dataframe]
+    row = values.set_index("condition").loc[run.condition_id]
+    assert row["runs with API values"] == "0/0"
+    assert row["input / output tokens (usage n)"] == "120 / 17 (n=1)"
+
+
+def test_every_page_renders_an_api_study(monkeypatch, api_study):
+    from mblab import api_runner
+
+    from .test_api_runner import FakeClient, _fake_module
+
     client = FakeClient(delay=0.002)  # so each response time is above 0 s
     api_runner.send_runs(
-        study,
-        api_runner.pending_runs(study.require_plan(), set(), 30),
+        api_study,
+        api_runner.pending_runs(api_study.require_plan(), set(), 30),
         client=client,
         sdk=_fake_module(client),
         sleep=lambda s: None,
     )
-    at = _app(monkeypatch, root)
+    at = _app(monkeypatch, api_study.root)
     for page in PAGES:
         _goto(at, page)
     _goto(at, "Run plan & recording")
@@ -313,17 +338,12 @@ def test_per_run_confounders_are_never_carried_over(monkeypatch, study_dir):
     assert sum(1 for box in at.selectbox if box.value is None) == 2
 
 
-def test_held_api_runs_are_shown_where_run_api_skips_them(monkeypatch, tmp_path):
+def test_held_api_runs_are_shown_where_run_api_skips_them(monkeypatch, api_study):
     from mblab import api_runner
-    from mblab.study import parse_definition
 
     from .test_api_runner import FakeClient, _fake_module, make_response
 
-    root = tmp_path / "api"
-    root.mkdir()
-    text = template_text("openai-reasoning-effort")
-    (root / "experiment.yaml").write_text(text, encoding="utf-8")
-    save_plan(generate_plan(parse_definition(text), now=FIXED_NOW), root / "plan.json")
+    root = api_study.root
     client = FakeClient(script=[make_response(status="in_progress")])
     for limit in (1, 2):  # the first response cannot be recorded; the second run is
         study = Study.load(root)

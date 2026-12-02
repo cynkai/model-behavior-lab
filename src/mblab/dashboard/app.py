@@ -480,6 +480,8 @@ def page_conditions(study: Study, a: Analysis) -> None:
     st.caption(SCOPE)
     if not a.has_scored_data:
         st.info("No scored responses yet. Charts appear once an included response has a score.")
+        if a.has_api_usage:
+            _api_values_section(a)
         return
     mode = _mode()
     conf = confidence_label(a.settings.confidence)
@@ -534,42 +536,47 @@ def page_conditions(study: Study, a: Analysis) -> None:
         "comparable with API latency. Methods are never pooled.",
     )
     if api:
-        st.subheader("Values reported by the API")
-        _table(
-            pd.DataFrame(
-                [
-                    {
-                        "condition": r.condition_id,
-                        "effort sent": r.requested_effort,
-                        "runs with API values": f"{r.n_api_values}/{r.n_included}",
-                        "model id(s) reported": ", ".join(
-                            f"{k} ({v})" for k, v in sorted(r.models.items())
-                        )
-                        or "—",
-                        "echoed effort ≠ sent": r.n_effort_mismatch,
-                        "incomplete": ", ".join(
-                            f"{k} ({v})" for k, v in sorted(r.incomplete_reasons.items())
-                        )
-                        or "—",
-                        "reasoning tokens median": tokens(r.reasoning_tokens_median),
-                        "Q1–Q3": f"{tokens(r.reasoning_tokens_q1)}–{tokens(r.reasoning_tokens_q3)}",
-                        "n": r.reasoning_tokens_n,
-                        "input / output tokens (usage n)": (
-                            f"{tokens(r.input_tokens_sum)} / {tokens(r.output_tokens_sum)} (n={r.usage_n})"
-                        ),
-                    }
-                    for r in a.api.itertuples()
-                ]
-            )
-        )
-        st.caption(
-            "Copied from the API responses as returned, not independently verified. Reasoning "
-            "tokens are part of output tokens. Usage totals include protocol deviations with "
-            "both counts and omit placed rows sharing a response ID."
-        )
+        _api_values_section(a)
     else:
         _ui_label_sections(a, mode, conf)
     _comparison_sections(a, conf)
+
+
+def _api_values_section(a: Analysis) -> None:
+    st.subheader("Values reported by the API")
+    _table(
+        pd.DataFrame(
+            [
+                {
+                    "condition": r.condition_id,
+                    "effort sent": r.requested_effort,
+                    "runs with API values": f"{r.n_api_values}/{r.n_included}",
+                    "model id(s) reported": ", ".join(
+                        f"{k} ({v})" for k, v in sorted(r.models.items())
+                    )
+                    or "—",
+                    "echoed effort ≠ sent": r.n_effort_mismatch,
+                    "incomplete": ", ".join(
+                        f"{k} ({v})" for k, v in sorted(r.incomplete_reasons.items())
+                    )
+                    or "—",
+                    "reasoning tokens median": tokens(r.reasoning_tokens_median),
+                    "Q1–Q3": f"{tokens(r.reasoning_tokens_q1)}–{tokens(r.reasoning_tokens_q3)}",
+                    "n": r.reasoning_tokens_n,
+                    "input / output tokens (usage n)": (
+                        f"{tokens(r.input_tokens_sum)} / {tokens(r.output_tokens_sum)} (n={r.usage_n})"
+                    ),
+                }
+                for r in a.api.itertuples()
+            ]
+        )
+    )
+    st.caption(
+        "API coverage, model IDs and reasoning-token summaries use included runs. Reasoning "
+        "tokens are part of output tokens. Usage totals include placed runs with both counts, "
+        "including protocol deviations and conflicting statuses. Runs sharing a response ID "
+        "are omitted from usage totals."
+    )
 
 
 def _ui_label_sections(a: Analysis, mode: str | None, conf: str) -> None:

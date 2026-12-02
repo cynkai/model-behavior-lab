@@ -1324,6 +1324,8 @@ def analyze_cmd(
         console.print(f"Wrote {json_out}")
     if not a.has_data:
         console.print(coverage.empty_message)
+        if a.has_api_usage:
+            _print_api_table(a)
         return
     _print_condition_table(a)
     if a.definition.execution_method == "official_api":

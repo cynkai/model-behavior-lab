@@ -8,7 +8,7 @@ template defined here, so the wording can be reviewed in one place.
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Literal
@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from mblab.agreement import TaskAgreement, summarize_agreement
 from mblab.formatting import confidence_label, exact_percentage
 from mblab.plan import diff_snapshots
-from mblab.records import analysis_exclusions, duplicate_api_response_runs
+from mblab.records import analysis_exclusions, duplicate_api_response_runs, unplaced_records
 from mblab.schema import AnalysisPlan, ExperimentDefinition, RunPlan, RunRecord
 from mblab.scoring import score_record
 from mblab.stats import (
@@ -223,6 +223,10 @@ class Analysis:
         return not self.included.empty
 
     @property
+    def has_api_usage(self) -> bool:
+        return not self.api.empty and bool(self.api["usage_n"].any())
+
+    @property
     def registration_note(self) -> str:
         if self.plan is None:
             return "Using the current experiment definition. No registered plan is on file."
@@ -400,10 +404,12 @@ API_RESULT_COLUMNS = [
 
 def _api_columns(rec: RunRecord) -> dict[str, Any]:
     reported = rec.api_reported
-    return {
-        col: None if reported is None else getattr(reported, col.removeprefix("api_"))
-        for col in API_RESULT_COLUMNS
-    }
+    values = {}
+    for column in API_RESULT_COLUMNS:
+        value = None if reported is None else getattr(reported, column.removeprefix("api_"))
+        # None would promote a column of integer counts to float, losing exact values.
+        values[column] = pd.NA if value is None and column.endswith("_tokens") else value
+    return values
 
 
 def build_results(study: Study, left_out: set[str] | None = None) -> pd.DataFrame:
@@ -693,14 +699,12 @@ def summarize_labels(definition: ExperimentDefinition, results: pd.DataFrame) ->
     return pd.DataFrame(rows, columns=["condition_id", *LABEL_CLASSES])
 
 
-def summarize_api(
-    definition: ExperimentDefinition, results: pd.DataFrame, duplicate_usage: set[str] | None = None
-) -> pd.DataFrame:
+def summarize_api(study: Study, results: pd.DataFrame) -> pd.DataFrame:
     """Per condition: what the API reported (official_api studies only).
 
     Counts and medians use only runs where the API returned the value; ``*_n``
-    columns say how many that was. The cost command prices each response separately
-    using its reported model, service tier and cached input count.
+    columns say how many that was. Token totals use placed records with both counts,
+    independently of eligibility for performance analysis.
     """
     columns = [
         "condition_id",
@@ -719,8 +723,20 @@ def summarize_api(
         "output_tokens_sum",
         "usage_n",
     ]
+    definition = study.definition
     if definition.execution_method != "official_api":
         return pd.DataFrame(columns=columns)
+    unplaced = {run_id for ids in unplaced_records(study).values() for run_id in ids}
+    omitted = unplaced | duplicate_api_response_runs(
+        study, include_excluded=True, unplaced=unplaced
+    )
+    usage: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    for record in study.records:
+        reported = record.api_reported
+        if record.run_id in omitted or reported is None:
+            continue
+        if reported.input_tokens is not None and reported.output_tokens is not None:
+            usage[record.condition_id].append((reported.input_tokens, reported.output_tokens))
     inc = results[~results["excluded"]] if not results.empty else results
     rows = []
     for cond in definition.conditions:
@@ -729,15 +745,7 @@ def summarize_api(
         echoed = sub["api_reasoning_effort"].dropna() if not sub.empty else pd.Series(dtype=object)
         reasoning = describe(sub["api_reasoning_tokens"].dropna().tolist() if not sub.empty else [])
         output = describe(sub["api_output_tokens"].dropna().tolist() if not sub.empty else [])
-        # Deviations consume tokens too, but repeated IDs cannot establish distinct usage.
-        billed = results[results["condition_id"] == cond.id] if not results.empty else results
-        if duplicate_usage and not billed.empty:
-            billed = billed[~billed["run_id"].isin(duplicate_usage)]
-        both = (
-            billed[billed["api_input_tokens"].notna() & billed["api_output_tokens"].notna()]
-            if not billed.empty
-            else billed
-        )
+        counts = usage[cond.id]
         rows.append(
             {
                 "condition_id": cond.id,
@@ -754,12 +762,13 @@ def summarize_api(
                 "reasoning_tokens_q1": reasoning["q1"],
                 "reasoning_tokens_q3": reasoning["q3"],
                 "output_tokens_median": output["median"],
-                "input_tokens_sum": int(both["api_input_tokens"].sum()) if len(both) else None,
-                "output_tokens_sum": int(both["api_output_tokens"].sum()) if len(both) else None,
-                "usage_n": len(both),
+                "input_tokens_sum": sum(inputs for inputs, _ in counts) if counts else None,
+                "output_tokens_sum": sum(outputs for _, outputs in counts) if counts else None,
+                "usage_n": len(counts),
             }
         )
-    return pd.DataFrame(rows, columns=columns)
+    # Preserve integer token totals alongside conditions with missing usage.
+    return pd.DataFrame(rows, columns=columns, dtype=object)
 
 
 # -- comparisons ---------------------------------------------------------------------------
@@ -1809,9 +1818,7 @@ def analyze(study: Study, settings: AnalysisSettings | None = None) -> Analysis:
         comparisons=pairwise_comparisons(definition, results, settings, primary),
         overrides=assess_overrides(definition, results, labels, settings, primary),
         environment=environment,
-        api=summarize_api(
-            definition, results, duplicate_api_response_runs(study, include_excluded=True)
-        ),
+        api=summarize_api(study, results),
         validation=validate_study(study),
         primary_latency_method=primary,
         left_out=unplaced,

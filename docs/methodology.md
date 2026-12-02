@@ -179,14 +179,15 @@ longest registered name takes the whole span. With `["New York", "York"]`, the a
 `New York` lacks a separate mention of York. `New York, York` satisfies the rule.
 
 Numeric answers accept signs, decimal points (`.5`, `5.`), scientific notation (`2.3e1`),
-and comma thousands separators. Repeated equal measurements count as one distinct
-number for a scalar rule. Answers retain their exact decimal value, including digits
+and comma thousands separators in the integer part (`1,234.5`). A comma after a
+decimal fraction or exponent separates values. Repeated equal measurements count as
+one distinct number for a scalar rule. Answers retain their exact decimal value, including digits
 beyond floating-point precision; study targets and tolerances use the decimal spelling
 of the finite numbers accepted by the schema. Numeric lists preserve order and repeats.
 If grouping thousands gives the registered number of entries, that reading applies.
-Otherwise a compact tuple or list such as `(37,130)` or `[37,130]` uses each comma as
-a separator when all the answer's numbers are inside it. Write `(1,000, 2,000)` to
-make two grouped entries explicit.
+Otherwise a tuple or list such as `(37,130, 7)` or `[37,130, 7]` uses each comma as
+a separator when all the answer's numbers are inside it. Spaces around the commas
+are optional. Write `(1,000, 2,000)` to make two grouped entries explicit.
 Distinct-answer counts retain numeric differences instead of rounding to six significant
 digits. Unsupported decimal exponents are unreadable. Benchmark diagnostics omit the
 error magnitude when computing it would require more than 10,000 digits of precision;

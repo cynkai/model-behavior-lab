@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Numeric answer parsing
+
+- Tuple and list scoring accepts mixed comma spacing such as `(37,130, 7)`
+  when the grouped reading has the wrong number of values.
+- Thousands separators are recognized only in the integer part of a number.
+  Study scores and benchmark counts no longer merge separate values such as
+  `0.5,123` into a single decimal.
+
 ### Working with partially filled spreadsheets
 
 - Newly generated entry and blind grading sheets preserve leading apostrophes

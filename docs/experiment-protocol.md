@@ -112,6 +112,10 @@ new version; `mblab validate` will flag the change and reports will list it.
 | Confounders | Memory, custom instructions, tool use visible in the response, any usage-limit or model-switch notice, network. Tool use and notices are asked fresh for every run — never copy them from the last one |
 | Protocol deviation | Anything that departed from this protocol (see §4). Blank otherwise |
 
+If `mblab record` cannot use a stopwatch reading to suggest a send time, it asks
+for the seconds again and keeps the response you entered. Correct the reading or
+leave it blank, then check the suggested send time against your notes.
+
 Then move on with `mblab next`. Follow the planned order: `mblab validate` reports the
 share of run pairs done in that order, and the report states it, because runs done
 condition by condition let time trends (an app update, practice, server load) differ

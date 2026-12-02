@@ -573,8 +573,9 @@ def _api_values_section(a: Analysis) -> None:
     )
     st.caption(
         "API coverage, model IDs and reasoning-token summaries use included runs. Reasoning "
-        "tokens are part of output tokens. Usage totals include placed runs with both counts, "
-        "including protocol deviations and conflicting statuses. Runs sharing a response ID "
+        "tokens are part of output tokens. Usage totals use placed runs with consistent counts "
+        "for both input and output, including protocol deviations and conflicting statuses. "
+        "Runs sharing a response ID "
         "are omitted from usage totals."
     )
 

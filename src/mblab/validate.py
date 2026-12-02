@@ -245,6 +245,14 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
         report.add("error", "unreadable_line", f"{err.file} line {err.line}: {err.message}")
 
     for rec in study.records:
+        if rec.api_reported is not None and rec.api_reported.usage_problem is not None:
+            report.add(
+                "warning",
+                "inconsistent_api_usage",
+                f"Run {rec.run_id}: reported token counts disagree. Its counts are omitted from "
+                "token summaries, comparisons and cost estimates. Check the original response.",
+                rec.run_id,
+            )
         if api_status_mismatch(rec):
             report.add(
                 "error",

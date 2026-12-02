@@ -739,6 +739,26 @@ class ApiReported(StrictModel):
         """Whether the provider supplied any field, including a measured zero."""
         return any(getattr(self, name) is not None for name in type(self).model_fields)
 
+    @property
+    def usage_problem(self) -> Literal["inconsistent_usage", "invalid_cached_tokens"] | None:
+        """Check relationships between reported counts without filling in missing values."""
+        inputs, outputs = self.input_tokens, self.output_tokens
+        cached, reasoning = self.cached_input_tokens, self.reasoning_tokens
+        total = self.total_tokens
+        if outputs is not None and reasoning is not None and reasoning > outputs:
+            return "inconsistent_usage"
+        if total is not None:
+            if inputs is not None and outputs is not None and inputs + outputs != total:
+                return "inconsistent_usage"
+            # Each subtotal is a lower bound when its corresponding full count is absent.
+            min_inputs = inputs if inputs is not None else (cached or 0)
+            min_outputs = outputs if outputs is not None else (reasoning or 0)
+            if min_inputs + min_outputs > total:
+                return "inconsistent_usage"
+        if inputs is not None and cached is not None and cached > inputs:
+            return "invalid_cached_tokens"
+        return None
+
     @model_serializer(mode="wrap")
     def _serialize(self, handler: Any) -> dict[str, Any]:
         # Only what the API returned is written, so a value added later (`refusal`) does

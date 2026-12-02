@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 import pandas as pd
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 from mblab.agreement import TaskAgreement, summarize_agreement
 from mblab.formatting import confidence_label, exact_percentage
@@ -31,7 +31,7 @@ from mblab.stats import (
     stratified_newcombe,
     wilson_interval,
 )
-from mblab.study import Study, read_unrecorded_log
+from mblab.study import Study
 from mblab.validate import OrderAdherence, ValidationReport, order_adherence, validate_study
 
 LabelClass = Literal[
@@ -1645,6 +1645,11 @@ def build_limitations(analysis: Analysis) -> list[Limitation]:
     return out
 
 
+def _held_token_count(value: JsonValue) -> int | None:
+    """A readable held entry may contain invalid counts or diagnostic text."""
+    return value if type(value) is int and value >= 0 else None
+
+
 def _api_data_limitations(analysis: Analysis) -> list[Limitation]:
     inc = analysis.included
     out: list[Limitation] = []
@@ -1652,8 +1657,8 @@ def _api_data_limitations(analysis: Analysis) -> list[Limitation]:
     if unrecorded:
         usage = []
         for label in ("input", "output"):
-            counts = [e.get(f"{label}_tokens") for e in unrecorded]
-            valid = [value for value in counts if type(value) is int and value >= 0]
+            counts = (entry[f"{label}_tokens"] for entry in unrecorded)
+            valid = [value for value in counts if value is not None]
             total = f"{sum(valid):,} tokens" if valid else "unknown"
             usage.append(
                 f"{label} {total} ({len(valid)}/{len(unrecorded)} attempts with valid counts)"
@@ -1815,8 +1820,13 @@ def analyze(study: Study, settings: AnalysisSettings | None = None) -> Analysis:
     conditions = summarize_conditions(definition, study.plan, results, settings, primary)
     environment = describe_environment(study, results)
     if definition.execution_method == "official_api":
-        # Readable entries only; damaged lines are reported by validation (Study.load).
-        environment["api_unrecorded"] = read_unrecorded_log(study.root)[0]
+        environment["api_unrecorded"] = [
+            {
+                "input_tokens": _held_token_count(entry.get("input_tokens")),
+                "output_tokens": _held_token_count(entry.get("output_tokens")),
+            }
+            for entry in study.unrecorded_entries
+        ]
     labels = summarize_labels(definition, results)
     analysis = Analysis(
         definition=definition,

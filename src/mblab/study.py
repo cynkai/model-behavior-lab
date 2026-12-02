@@ -484,6 +484,14 @@ class Study:
     grades: list[ManualGrade]
     load_errors: list[LineError] = field(default_factory=list)
     unrecorded_attempts: dict[str, int] = field(default_factory=dict)
+    _unrecorded_entries: list[dict[str, Any]] | None = field(default=None, repr=False)
+
+    @property
+    def unrecorded_entries(self) -> list[dict[str, Any]]:
+        """Readable held attempts from the same snapshot as the retry counts and line errors."""
+        if self._unrecorded_entries is None:  # directly constructed studies have no disk snapshot
+            return read_unrecorded_log(self.root)[0]
+        return self._unrecorded_entries
 
     @staticmethod
     def paths(root: Path) -> dict[str, Path]:
@@ -514,7 +522,14 @@ class Study:
         attempts, unrecorded_errors = read_unrecorded_log(root)
         errors = record_errors + grade_errors + unrecorded_errors
         return cls(
-            root, definition, plan, records, grades, errors, Counter(a["run_id"] for a in attempts)
+            root,
+            definition,
+            plan,
+            records,
+            grades,
+            load_errors=errors,
+            unrecorded_attempts=Counter(a["run_id"] for a in attempts),
+            _unrecorded_entries=attempts,
         )
 
     @property

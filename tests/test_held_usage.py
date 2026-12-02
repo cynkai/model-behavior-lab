@@ -105,3 +105,33 @@ def test_invalid_held_counts_do_not_crash_or_change_retry_prevention(
     held = held_runs(loaded)
     assert held.run_ids == frozenset(run.run_id for run in runs[:2])
     assert next_to_send(loaded, held) == runs[3]
+
+
+def test_analysis_json_limits_held_entries_to_valid_token_counts(held_study: Path) -> None:
+    rows = [
+        {
+            "run_id": "unplanned-one",
+            "response_id": "private-response-id",
+            "status": "private-status",
+            "reason": "private error text",
+            "detail": {"extra": "private extra field"},
+            "input_tokens": 0,
+            "output_tokens": 2**53 + 1,
+        },
+        {"run_id": "unplanned-two", "input_tokens": "private invalid count", "output_tokens": True},
+    ]
+    ledger = held_study / "api-unrecorded.jsonl"
+    ledger.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+    original = ledger.read_bytes()
+    output = held_study / "analysis.json"
+
+    result = CliRunner().invoke(app, ["analyze", "-s", str(held_study), "--json", str(output)])
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(output.read_bytes())
+    assert payload["environment"]["api_unrecorded"] == [
+        {"input_tokens": 0, "output_tokens": 2**53 + 1},
+        {"input_tokens": None, "output_tokens": None},
+    ]
+    assert "private" not in json.dumps(payload)
+    assert ledger.read_bytes() == original

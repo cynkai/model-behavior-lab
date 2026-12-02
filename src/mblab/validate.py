@@ -11,6 +11,7 @@ Severity levels:
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Final, Literal, TypedDict
@@ -26,10 +27,13 @@ from mblab.records import (
 )
 from mblab.schema import ManualGrade, RunRecord
 from mblab.scoring import grading_material_sha256, usable_manual_grades
-from mblab.study import RECORDS_FILE, Study
+from mblab.study import RECORDS_FILE, UNRECORDED_FILE, Study
 
 Severity = Literal["error", "warning", "info"]
 _MAX_LISTED = 8
+_HELD_FIELDS: Final = frozenset(
+    {"run_id", "response_id", "status", "reason", "received_at", "input_tokens", "output_tokens"}
+)
 
 
 @dataclass(frozen=True)
@@ -219,7 +223,7 @@ def _squash(text: str) -> str:
 
 
 def _check_private_fields(
-    report: ValidationReport, run_id: str, fields: tuple[tuple[str, str | None], ...]
+    report: ValidationReport, run_id: str, fields: Iterable[tuple[str, str | None]]
 ) -> None:
     for field_name, value in fields:
         for finding in scan_text(value, field_name):
@@ -228,7 +232,7 @@ def _check_private_fields(
                 "possible_personal_data",
                 f"Run {run_id}: possible {finding.kind} in {finding.field}. "
                 "Remove personal data before sharing this study.",
-                run_id,
+                redact_text(run_id),
             )
 
 
@@ -275,11 +279,37 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
                 ("protocol_deviation", rec.protocol_deviation),
             ),
         )
+        if rec.api_reported is not None:
+            _check_private_fields(
+                report,
+                rec.run_id,
+                (
+                    (f"api_reported.{key}", value)
+                    for key, value in rec.api_reported
+                    if isinstance(value, str)
+                ),
+            )
     for grade in study.grades:
         _check_private_fields(
             report,
             grade.run_id,
             (("grade.grader_id", grade.grader_id), ("grade.notes", grade.notes)),
+        )
+
+    for entry in study.unrecorded_entries:
+        _check_private_fields(
+            report,
+            entry["run_id"],
+            (
+                (
+                    f"{UNRECORDED_FILE}.{key}"
+                    if key in _HELD_FIELDS
+                    else f"{UNRECORDED_FILE} (additional field)",
+                    value,
+                )
+                for key, value in entry.items()
+                if isinstance(value, str)
+            ),
         )
 
     if not definition.documented_facts:

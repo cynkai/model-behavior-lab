@@ -556,7 +556,7 @@ scoring method is reported with the same advice, or to check the spelling.
 
 **Checking a shared report.** The report's *Reproduction* section hashes the parsed
 definition and run plan, plus the raw record and grade files. For official-API studies
-it also hashes `api-unrecorded.jsonl`, which tracks billed-but-unrecorded responses.
+it also hashes `api-unrecorded.jsonl`, which tracks attempts that may have been billed.
 The section gives the code version, git commit, and commands to repeat the analysis,
 including any options that differ from the pre-registered ones. The commit comes from the git
 checkout the code runs from, or from pip's record of a `git+https://…` install; when
@@ -631,12 +631,12 @@ thinking indicator) are rejected in API records.
 | Response time | Client-side timer around the SDK call | Includes network and provider queueing; final attempt only |
 
 **Execution.** Runs are sent one at a time in plan order, at least `--min-interval`
-seconds apart (default 1 s), with the SDK's own retries switched off. Rate-limit,
-connection, and server errors are retried twice with exponential backoff; the record
+seconds apart (default 1 s), with the SDK's own retries switched off. Rate limits,
+failures to establish a connection, and server errors are retried up to twice with exponential backoff. The record
 then notes the failed attempts, and its timestamp and latency refer to the final attempt.
 Other errors (rejected parameters, authentication, `insufficient_quota`) stop the run at
-once. A failed request writes no record, each successful one is appended immediately,
-and runs with a record are skipped — so running the command again resumes. The key is
+once. Each successful response is appended immediately. Resuming skips recorded and
+held runs. Ctrl+C during pacing or retry backoff leaves the next request pending. The key is
 read from `OPENAI_API_KEY` only, passed to the SDK, never printed or written, and
 scrubbed from error messages. If `OPENAI_BASE_URL` is set, the CLI warns that requests
 go to that host.
@@ -670,11 +670,15 @@ totals, including copies without usage.
 For performance and blind grading, IDs are compared among placed records without
 protocol deviations. If an ID occurs more than once in this group, every copy is
 omitted. A missing or blank ID alone does not establish duplication. `mblab cost` estimates token costs with a supplied rate card under the
-coverage rules below. A billed response
-that cannot be turned into a record (for example an unexpected status) is listed in
-`api-unrecorded.jsonl` with its id and token counts, reported as a limitation, and its
-run is held back from resending unless `--resend-unrecorded` is given. Ctrl+C waits
-until a received response is written. Only one command writes to a study at a time,
+coverage rules below.
+
+Ctrl+C during an SDK request leaves its outcome unknown. The runner logs the attempt
+in `api-unrecorded.jsonl` and exits with code 130. It also logs a hold if a returned
+response cannot be converted or saved, retaining usable ID, status and token counts.
+If the record write failed during a flush, the response can appear in both ledgers.
+The report uses eligible records for condition totals. Even with `--resend-unrecorded`,
+a readable record prevents a second send. If the hold write also fails, check provider
+activity and both ledgers before resuming. Only one command writes to a study at a time,
 and `run-api` reads the study again under that lock, so a run recorded meanwhile is
 skipped instead of being sent (and billed) twice.
 
@@ -733,10 +737,11 @@ hash and contain the full run matrix. Cost coverage uses the tasks in the regist
 plan. Renaming or removing a task from the working definition does not remove usage
 for its registered runs.
 Eligible records include protocol deviations and error responses even when outcome analysis excludes
-them. Repeating a nonblank response ID across placed records excludes each copy. Held
-responses in `api-unrecorded.jsonl`, unreadable lines, unplaced records, and records
-outside the official-API scope are counted and never priced. Their costs cannot be
-recovered from the provisional subtotal.
+them. Repeating a nonblank response ID across placed records excludes each copy.
+The estimator counts entries in `api-unrecorded.jsonl` separately. When a write error
+leaves the same response in both ledgers, only its eligible record contributes to
+the subtotal. Unreadable lines, unplaced records and records outside the official-API
+scope have no price in the estimate.
 
 The result reports priced/recorded counts and provisional subtotals by condition and
 for the study. Coverage gaps and their reasons remain visible. Underlying charges

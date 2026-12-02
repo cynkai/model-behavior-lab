@@ -393,7 +393,7 @@ my-study/
   records.jsonl         # one observed run per line
   records.jsonl.bak     # the previous records.jsonl, kept whenever a record is replaced
   grades.jsonl          # manual grades, if a task is graded by hand
-  api-unrecorded.jsonl  # official_api studies: billed responses that could not be recorded
+  api-unrecorded.jsonl  # official_api studies: possibly billed attempts to review
   grading/              # blind sheet (for graders) and its key (not for graders)
   reports/              # report.md (and the JSON from `mblab analyze --json`)
   exports/              # entry template, results.csv / results.json
@@ -620,14 +620,17 @@ mblab report -s api-study
   Latency comes from a client-side timer (`client_timer`).
 - **Safety.** The key is read from `OPENAI_API_KEY` only, passed straight to the SDK,
   and never printed or written to any file. Requests use `store=false`, are paced
-  (`--min-interval`, default 1 s), and run in plan order. Each record is saved as soon as
-  its response arrives; errors write nothing, so re-running resumes where it stopped.
+  (`--min-interval`, default 1 s), and run in plan order. The runner saves each response
+  before sending the next request. Ctrl+C during pacing or retry backoff leaves the next
+  request pending.
   `run-api` refuses to send if `experiment.yaml` changed after the plan.
-- **Held runs.** A request that may have been billed without giving a record (a timeout
-  or dropped connection after it was sent, or a response that cannot be turned into a
-  record, such as one with an unexpected status) is logged in `api-unrecorded.jsonl`
-  with its ID, status, token counts and diagnostic reason. The run is *held back*: `run-api`
-  skips it so it is not paid for twice. `mblab status`, `mblab next`, and the dashboard
+- **Held runs.** Ctrl+C during an SDK request, a read timeout or a dropped connection can
+  leave the provider's outcome unknown. The runner logs the attempt in `api-unrecorded.jsonl`
+  and skips that run on resume. If a response arrives but cannot be converted or saved,
+  the log also keeps its usable response ID, status and token counts. After a write error,
+  check both ledgers. A readable record can already exist and always prevents resending.
+  If the hold itself could not be saved, check provider activity and both ledgers before
+  resuming. `mblab status`, `mblab next`, and the dashboard
   list held runs and point at the run `run-api` sends next. If the API study fails
   its preflight, all three show the reason. Progress and the registered plan remain
   available for inspection, and `next --copy` exits with code 2 before copying a prompt.

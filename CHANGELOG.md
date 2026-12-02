@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Resuming official API collection
+
+- `mblab run-api` holds a run when Ctrl+C interrupts its SDK request. Resuming skips
+  the possibly billed attempt. An interrupt during pacing or retry backoff leaves
+  the next request pending.
+- If a returned response cannot be converted or saved, collection stops and the
+  hold retains usable response metadata. After a write error, a readable record
+  prevents resending even with `--resend-unrecorded`. If neither write can be
+  confirmed, the CLI identifies the ledgers to check against provider activity.
+
 ### API response status and token usage
 
 - `mblab validate` warns when reported token counts contradict one another.

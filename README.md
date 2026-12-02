@@ -682,7 +682,8 @@ Reasoning tokens are already included in output tokens.
 
 Cost estimation first verifies the original registered plan. If the plan is damaged,
 restore the original `plan.json` before estimating costs. Eligible records matched
-to the plan include protocol deviations and error responses.
+to the plan include protocol deviations and error responses. A task renamed or
+removed from the working definition still contributes its registered usage.
 Held responses, unreadable lines, unplaced records, and records outside the scope are
 counted and excluded from pricing. All records sharing a reported response ID are
 excluded. Missing or invalid usage and unmatched rates remain unknown, distinct from a

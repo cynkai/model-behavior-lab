@@ -148,16 +148,29 @@ def test_cost_rejects_corrupt_registration(
     assert {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in before} == before
 
 
+@pytest.mark.parametrize("edit", ["prompt", "removed_task", "renamed_task"])
 def test_cost_preserves_usage_after_working_definition_edits(
     priced_study: tuple[Path, Path],
+    edit: Literal["prompt", "removed_task", "renamed_task"],
 ) -> None:
-    # Given: task wording changes without altering registered historical usage.
+    # Given: the current task changes without altering registered historical usage.
     study, rates = priced_study
+    record = json.loads((study / "records.jsonl").read_text(encoding="utf-8").splitlines()[0])
     path = study / "experiment.yaml"
     definition = yaml.safe_load(path.read_text(encoding="utf-8"))
     definition["title"] = "Working revision"
-    definition["tasks"][0]["prompt"] = "Revised task wording"
+    task = next(task for task in definition["tasks"] if task["id"] == record["task_id"])
+    match edit:
+        case "prompt":
+            task["prompt"] = "Revised task wording"
+        case "removed_task":
+            definition["tasks"].remove(task)
+        case "renamed_task":
+            task["id"] = "renamed-task"
+        case unreachable:
+            assert_never(unreachable)
     path.write_text(yaml.safe_dump(definition), encoding="utf-8")
+    before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in [*study.iterdir(), rates]}
 
     # When: cost uses the intact registration with the revised working definition.
     result = CliRunner().invoke(app, ["cost", "-s", str(study), "--rates", str(rates), "--json"])
@@ -170,3 +183,5 @@ def test_cost_preserves_usage_after_working_definition_edits(
         "estimated_usd": "0.0023",
         "unpriced_reasons": {"unknown_rate": 1},
     }
+    assert json.loads(result.output)["unplaced_records"] == 0
+    assert {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in before} == before

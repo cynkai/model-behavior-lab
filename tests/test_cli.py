@@ -178,6 +178,35 @@ def test_record_interactive(planned):
     assert again.exit_code == 2 and "already has a record" in again.output
 
 
+@pytest.mark.parametrize(
+    ("invalid", "message"),
+    [
+        ("NaN", "finite, nonnegative"),
+        ("inf", "finite, nonnegative"),
+        ("-0.5", "finite, nonnegative"),
+        ("1e20", "too large"),
+        ("1e11", "too large"),
+        ("1,050", "ambiguous"),
+    ],
+)
+def test_record_reprompts_for_invalid_stopwatch_without_losing_response(planned, invalid, message):
+    response = "Calculation\nANSWER: 265"
+    result = run(
+        "record",
+        "-s",
+        planned,
+        "--no-copy-prompt",
+        input=_record_input(response, f"{invalid}\n0,5"),
+    )
+
+    assert result.exit_code == 0, result.output
+    assert message in result.output
+    assert result.output.count("Stopwatch seconds (blank if not measured)") == 2
+    (record,) = Study.load(planned).records
+    assert record.response_text == response
+    assert record.latency_seconds == 0.5 and record.latency_method == "manual_stopwatch"
+
+
 def test_record_from_file_with_no_latency(planned, tmp_path):
     response = tmp_path / "resp.txt"
     response.write_text("ANSWER: 633", encoding="utf-8")

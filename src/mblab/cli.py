@@ -14,6 +14,7 @@ from collections import Counter
 from collections.abc import Callable
 from contextlib import nullcontext
 from datetime import datetime, timedelta
+from math import isfinite
 from pathlib import Path
 from typing import Annotated, Any, TypeVar
 from urllib.parse import urlsplit
@@ -259,14 +260,29 @@ def _choose(question: str, choices: list[str], default: str | None) -> str:
         err_console.print(f"[red]Choose one of: {', '.join(choices)}[/]")
 
 
-def _optional_float(text: str, what: str) -> float | None:
-    text = text.strip()
-    if not text:
-        return None
-    try:
-        return parse_decimal(text, what)
-    except ValueError as exc:
-        raise StudyError(str(exc)) from None
+def _prompt_stopwatch() -> tuple[float | None, datetime]:
+    """Read the optional measurement and derive a default send time."""
+    while True:
+        text = typer.prompt(
+            "Stopwatch seconds (blank if not measured)", default="", show_default=False
+        ).strip()
+        now = datetime.now().astimezone().replace(microsecond=0)
+        if not text:
+            return None, now
+        try:
+            seconds = parse_decimal(text, "stopwatch seconds")
+        except ValueError as exc:
+            err_console.print(str(exc), style="red", markup=False)
+            continue
+        if not isfinite(seconds) or seconds < 0:
+            err_console.print("Enter finite, nonnegative stopwatch seconds.", style="red")
+            continue
+        try:
+            return seconds, now - timedelta(seconds=round(seconds))
+        except OverflowError:
+            err_console.print(
+                "Stopwatch seconds are too large to estimate the send time.", style="red"
+            )
 
 
 # -- commands: setup ---------------------------------------------------------------------
@@ -684,13 +700,7 @@ def record(
             default="",
             show_default=False,
         )
-    latency = _optional_float(
-        typer.prompt("Stopwatch seconds (blank if not measured)", default="", show_default=False),
-        "stopwatch seconds",
-    )
-    sent_default = datetime.now().astimezone().replace(microsecond=0)
-    if latency is not None:
-        sent_default -= timedelta(seconds=round(latency))
+    latency, sent_default = _prompt_stopwatch()
     sent_text = typer.prompt("Time sent (ISO 8601)", default=sent_default.isoformat())
     try:
         sent_at = datetime.fromisoformat(sent_text.strip())

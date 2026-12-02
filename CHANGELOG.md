@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Recording and historical API costs
+
+- `mblab record` asks for the stopwatch reading again if the value is invalid or
+  would put the suggested send time outside the supported range. It keeps the
+  response already entered.
+- `mblab cost` uses the registered plan's task list to place historical API
+  observations, including tasks renamed or removed from the working definition.
+
 ### Numeric answer parsing
 
 - Tuple and list scoring accepts mixed comma spacing such as `(37,130, 7)`

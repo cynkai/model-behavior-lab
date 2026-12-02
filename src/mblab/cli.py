@@ -823,8 +823,8 @@ def run_api(
     resend_unrecorded: Annotated[
         bool,
         typer.Option(
-            help="Also send runs whose earlier, billed response could not be recorded "
-            "(listed in api-unrecorded.jsonl). They are billed again."
+            help="Also send runs held in api-unrecorded.jsonl after an earlier attempt that "
+            "may have been billed. Sending a new request may incur another charge."
         ),
     ] = False,
 ) -> None:
@@ -840,12 +840,12 @@ def run_api(
     held = s.unrecorded_attempts.keys() - s.recorded_run_ids()
     if held:
         err_console.print(
-            f"[yellow]warning:[/] {len(held)} run(s) already returned a billed response that could "
-            f"not be recorded (see {api_runner.UNRECORDED_FILE}): {', '.join(sorted(held))}. "
+            f"[yellow]warning:[/] {len(held)} run(s) have a possibly billed attempt without "
+            f"a saved record (see {api_runner.UNRECORDED_FILE}): {escape(', '.join(sorted(held)))}. "
             + (
                 "They will be sent again (--resend-unrecorded)."
                 if resend_unrecorded
-                else "They are held back; pass --resend-unrecorded to pay for them again."
+                else "They are held back. Use --resend-unrecorded to send a new request."
             )
         )
     all_pending = api_runner.pending_runs(
@@ -914,10 +914,12 @@ def run_api(
             on_retry=on_retry,
             resend_unrecorded=resend_unrecorded,
         )
-    except KeyboardInterrupt:
+    except KeyboardInterrupt as exc:
         err_console.print(
-            "Interrupted. Every response received so far was written first; run the command "
-            "again to resume."
+            str(exc)
+            if isinstance(exc, api_runner.InterruptedRequest)
+            else "Interrupted. Use `mblab status` to review collection progress before resuming.",
+            markup=False,
         )
         raise typer.Exit(130) from None
     console.print(f"Recorded {len(result.recorded)} run(s) to {s.records_path}.")
@@ -926,12 +928,12 @@ def run_api(
             f"Skipped {len(result.skipped)} run(s) that another command recorded or held back "
             "after this one started: " + ", ".join(r.run_id for r in result.skipped)
         )
-    _print_validation_summary(validate_study(Study.load(study)))
     if result.stopped_at is not None:
         raise StudyError(
-            f"stopped at run {result.stopped_at.run_id} (no record written for it): "
-            f"{result.stop_reason}. Run the command again to resume."
+            f"stopped at run {result.stopped_at.run_id}: {result.stop_reason}. "
+            "Run the command again to resume."
         )
+    _print_validation_summary(validate_study(Study.load(study)))
 
 
 @app.command()
@@ -1275,7 +1277,7 @@ def cost_cmd(
     console.print(
         f"Outside these totals: {result['unplaced_records']} unplaced record(s), "
         f"{result['unreadable_records']} unreadable record line(s), "
-        f"{result['unrecorded_attempts']} unrecorded attempt(s), "
+        f"{result['unrecorded_attempts']} attempt(s) logged for follow-up, "
         f"{result['unreadable_unrecorded_attempts']} unreadable attempt line(s)."
     )
     console.print(f"Rate card SHA-256: {result['rate_card_sha256']}", markup=False)

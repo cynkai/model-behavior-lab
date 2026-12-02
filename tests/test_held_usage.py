@@ -58,7 +58,7 @@ def test_unknown_held_usage_is_reported_without_zero_totals(
     # Then unknown usage is visible even if no records were saved.
     assert result.exit_code == 0, result.output
     text = output.read_text()
-    assert "1 held attempt(s) without a saved record" in text
+    assert "1 attempt(s) for follow-up" in text
     assert "input unknown (0/1 attempts with valid counts)" in text
     assert "output unknown (0/1 attempts with valid counts)" in text
     assert "held-private-id" not in text

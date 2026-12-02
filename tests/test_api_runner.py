@@ -702,11 +702,16 @@ def test_cli_run_asks_first_then_sends(api_study, fake):
     assert FAKE_KEY not in ok.output
 
 
-def test_cli_run_reports_a_stop(api_study, fake):
+def test_cli_run_reports_a_stop(api_study, fake, monkeypatch):
     fake.client.script = [BadRequestError("model not found")]
+    monkeypatch.setattr(
+        "mblab.cli.validate_study", lambda _: pytest.fail("Validation would mask the stop reason")
+    )
     result = runner.invoke(app, ["run-api", "-s", str(api_study), "-y"], env=ENV)
     assert result.exit_code == 2
-    assert "no record written for it" in result.output and "resume" in result.output
+    assert "Recorded 0 run(s)" in result.output
+    assert "model not found" in result.output and "resume" in result.output
+    assert not Study.load(api_study).records
 
 
 def test_cli_manual_entry_is_refused_for_api_studies(api_study):
@@ -762,12 +767,69 @@ def test_unrecorded_responses_appear_in_limitations(api_study, fake):
     _send(api_study, fake, limit=2)  # the held run is skipped, the next one is recorded
     study = Study.load(api_study)
     a = analyze(study)
-    assert any("held attempt(s) without a saved record" in lim.text for lim in a.limitations)
+    assert any("attempt(s) for follow-up" in lim.text for lim in a.limitations)
     # The log changes the report, so the report names its hash and asks for the file.
     text = render_report(a, study, now=FIXED_NOW)
     digest = hashlib.sha256((api_study / api_runner.UNRECORDED_FILE).read_bytes()).hexdigest()
     assert f"| api-unrecorded.jsonl SHA-256 | `{digest}` |" in text
     assert "and `api-unrecorded.jsonl` if present" in text
+
+
+@pytest.mark.parametrize("write_state", ["absent", "partial", "readable"])
+def test_failed_write_after_response_stops_batch_and_prevents_resend(
+    api_study, fake, monkeypatch, write_state
+):
+    _send(api_study, fake, limit=1)
+    study = Study.load(api_study)
+    previous = study.records_path.read_bytes()
+    run = study.require_plan().runs[1]
+    append = api_runner.append_jsonl
+
+    def failed_append(path, records):
+        if write_state == "readable":
+            append(path, records)
+        elif write_state == "partial":
+            with path.open("ab") as handle:
+                handle.write(b'{"run_id":')
+        raise OSError("synthetic file write error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(api_runner, "append_jsonl", failed_append)
+        result = _send(api_study, fake, limit=2)
+
+    assert result.stopped_at == run
+    assert len(fake.client.calls) == 2
+    assert result.recorded == []
+    assert study.records_path.read_bytes().startswith(previous)
+    (entry,) = api_runner.read_unrecorded(api_study)
+    assert entry["run_id"] == run.run_id
+    assert (entry["input_tokens"], entry["output_tokens"]) == (100, 300)
+
+    if write_state == "partial":
+        with pytest.raises(StudyError, match="unreadable"):
+            _send(api_study, fake, limit=1)
+        assert len(fake.client.calls) == 2
+        return
+
+    loaded = Study.load(api_study)
+    assert api_runner.next_to_send(loaded, api_runner.held_runs(loaded)).sequence == 3
+    resent = _send(api_study, fake, limit=1, resend_unrecorded=True)
+    assert [out.run.sequence for out in resent.recorded] == [2 if write_state == "absent" else 3]
+
+
+def test_double_write_failure_requires_reconciling_before_resuming(api_study, fake, monkeypatch):
+    def failed_append(*args, **kwargs):
+        raise OSError("synthetic storage failure")
+
+    monkeypatch.setattr(api_runner, "append_jsonl", failed_append)
+    monkeypatch.setattr(api_runner, "append_json_object", failed_append)
+
+    with pytest.raises(StudyError) as failure:
+        _send(api_study, fake, limit=2)
+
+    assert len(fake.client.calls) == 1
+    assert "provider" in str(failure.value) and "charge" in str(failure.value)
+    assert not (api_study / api_runner.UNRECORDED_FILE).exists()
 
 
 def test_ctrl_c_waits_until_the_record_is_written(api_study, fake, monkeypatch):

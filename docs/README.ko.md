@@ -345,7 +345,7 @@ my-study/
   records.jsonl         # 관측한 실행 하나당 한 줄
   records.jsonl.bak     # 기록을 교체할 때마다 남기는 직전 records.jsonl
   grades.jsonl          # 수동 채점 과제가 있을 때의 점수
-  api-unrecorded.jsonl  # official_api 실험: 청구됐지만 기록하지 못한 응답
+  api-unrecorded.jsonl  # official_api 실험: 과금 가능성이 있어 확인이 필요한 시도
   grading/              # 블라인드 채점지(채점자용)와 키(채점자에게 주지 않음)
   reports/              # report.md(그리고 `mblab analyze --json`의 JSON)
   exports/              # 입력용 CSV, results.csv / results.json
@@ -540,12 +540,14 @@ mblab report -s api-study
   `token_usage_problem`을 함께 남깁니다.
 - **안전.** 키는 `OPENAI_API_KEY`에서만 읽어 SDK에 바로 넘기고, 출력하거나 파일에 쓰지
   않습니다. 요청은 `store=false`, 간격 제한(`--min-interval`, 기본 1초), 계획 순서로
-  보냅니다. 응답이 오는 즉시 기록을 저장하고, 오류가 나면 아무것도 쓰지 않으므로 다시
-  실행하면 멈춘 곳부터 이어집니다. 계획 이후 `experiment.yaml`이 바뀌면 전송을 거부합니다.
-- **보류된 실행.** 과금됐을 수 있는데 기록이 남지 않은 요청(전송 후 시간 초과나 연결
-  끊김, 또는 예상하지 못한 상태처럼 기록으로 만들 수 없는 응답)은 응답 ID, 상태, 토큰 수,
-  진단 사유를 `api-unrecorded.jsonl`에 남기고, 그 실행을 *보류*합니다. `run-api`는 보류된
-  실행을 건너뛰어 두 번 과금되지 않게 합니다. `mblab status`, `mblab next`, 대시보드는
+  보냅니다. 각 응답을 저장한 뒤 다음 요청을 보냅니다. 전송 간격이나 재시도 대기 중에
+  Ctrl+C를 누르면 다음 요청은 대기 상태로 남습니다. 계획 이후 `experiment.yaml`이 바뀌면 전송을 거부합니다.
+- **보류된 실행.** SDK 요청 도중 Ctrl+C를 누르거나 응답을 기다리다 연결이 끊기면 서버의
+  처리 여부를 알 수 없습니다. 이때 `api-unrecorded.jsonl`에 사유를 남기고 기본 재개 시
+  해당 실행을 건너뜁니다. 응답 변환이나 저장에 실패하면 확인 가능한 응답 ID, 상태, 토큰
+  수도 남깁니다. 저장 오류 뒤에는 두 파일을 확인하세요. `records.jsonl`에 읽을 수 있는
+  실행 기록이 있으면 재전송 옵션을 줘도 건너뜁니다. 보류 기록까지 저장하지 못했다면 재개
+  전에 API 제공자의 사용 내역과 두 파일을 확인하세요. `mblab status`, `mblab next`, 대시보드는
   보류된 실행을 보여 주고 `run-api`가 다음에 보낼 실행을 가리킵니다. 전송 전 검사에서
   문제가 발견되면 각 도구가 이유를 표시합니다. 진행 현황과 등록된 계획은 계속 조회할 수
   있고, `next --copy`는 프롬프트를 복사하기 전에 종료 코드 2를 반환합니다.

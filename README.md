@@ -613,6 +613,10 @@ mblab report -s api-study
   `api_reported` — exactly as returned; a value the API did not return stays empty.
   A run with any reported field counts toward API coverage, even when the response
   status is missing. A reported zero counts as a measurement.
+  When reported token counts conflict, such as 900 reasoning tokens within only
+  20 output tokens, the response remains eligible for task scoring. Token summaries
+  and cost estimates omit its usage. Per-run exports keep the reported counts and
+  identify the conflict in `token_usage_problem`.
   Latency comes from a client-side timer (`client_timer`).
 - **Safety.** The key is read from `OPENAI_API_KEY` only, passed straight to the SDK,
   and never printed or written to any file. Requests use `store=false`, are paced
@@ -622,14 +626,16 @@ mblab report -s api-study
 - **Held runs.** A request that may have been billed without giving a record (a timeout
   or dropped connection after it was sent, or a response that cannot be turned into a
   record, such as one with an unexpected status) is logged in `api-unrecorded.jsonl`
-  with its id and token counts, never its text, and its run is *held back*: `run-api`
+  with its ID, status, token counts and diagnostic reason. The run is *held back*: `run-api`
   skips it so it is not paid for twice. `mblab status`, `mblab next`, and the dashboard
   list held runs and point at the run `run-api` sends next. If the API study fails
   its preflight, all three show the reason. Progress and the registered plan remain
   available for inspection, and `next --copy` exits with code 2 before copying a prompt.
   `mblab run-api --resend-unrecorded` sends a new request and may incur another charge.
   The report lists held attempts even when no response was saved. It shows how many attempts
-  supplied input and output token counts separately. The runner checks the registered plan
+  supplied input and output token counts separately. In `mblab analyze --json`,
+  `environment.api_unrecorded` contains only those two counts for each readable
+  attempt. Missing or invalid counts are null. The runner checks the registered plan
   again before the first request. An additional held attempt since the preview needs
   a fresh preview and resend. Share `api-unrecorded.jsonl` with the
   study.
@@ -775,6 +781,8 @@ The full write-up is [docs/methodology.md](docs/methodology.md).
   unregistered. It scans recorded prompts, responses, model labels and their locations,
   thinking text, recorder IDs, notes, protocol deviations, grader IDs and grading notes
   for patterns such as e-mail addresses, phone numbers, card numbers and API keys.
+  It also scans API-reported strings, including refusals and errors, and top-level
+  text fields in `api-unrecorded.jsonl`.
   Validation messages mask detected values. Review the original files and generated
   report before sharing.
 - No API key is needed for UI studies. Official-API studies read the key from

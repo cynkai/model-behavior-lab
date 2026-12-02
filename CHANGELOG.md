@@ -4,6 +4,12 @@
 
 ### API response status and token usage
 
+- `mblab validate` warns when reported token counts contradict one another.
+  Token medians, comparisons and totals omit those counts. Task scores remain
+  eligible, and per-run exports retain the counts alongside `token_usage_problem`.
+- The pre-sharing check also scans text reported by the API and text fields in
+  the held-attempt ledger. In `mblab analyze --json`, each held attempt now
+  contains only its input and output token counts. Missing or invalid counts are null.
 - JSON imports check the recorded outcome against the API's reported status. For
   example, a response marked `failed` by the provider can only be recorded as
   `error`. An import also needs at least one non-null API field.

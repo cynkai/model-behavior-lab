@@ -7,7 +7,9 @@ import yaml
 
 from mblab.agreement import summarize_agreement
 from mblab.analysis import analyze, build_results
+from mblab.api_trend import summarize_api_trend
 from mblab.costs import estimate_costs
+from mblab.exchange import import_file
 from mblab.grading import export_blind_sheet
 from mblab.plan import generate_plan
 from mblab.rates import RateCard, TokenRates
@@ -184,3 +186,74 @@ def test_partial_api_values_have_consistent_coverage_without_status(tmp_path):
     assert not any(study.records[i].run_id in warnings[0] for i in range(5))
     assert "private-response-id" not in str(analysis.to_dict())
     assert "private-refusal" not in str(analysis.to_dict())
+
+
+@pytest.mark.parametrize(
+    ("provider", "accepted"),
+    [
+        ("completed", {"completed", "refused"}),
+        ("incomplete", {"incomplete"}),
+        ("failed", {"error"}),
+        ("in_progress", set()),
+        ("", set()),
+        (None, {"completed", "refused", "incomplete", "error"}),
+    ],
+)
+def test_api_import_accepts_only_compatible_record_outcomes(tmp_path, provider, accepted):
+    outcomes = ["completed", "refused", "incomplete", "error"]
+    study = study_with_ids(tmp_path, [None] * len(outcomes))
+    for record, outcome in zip(study.records, outcomes, strict=True):
+        record.api_reported.status = provider
+        record.response_status = outcome
+    path = tmp_path / "responses.jsonl"
+    path.write_text("\n".join(r.model_dump_json() for r in study.records), encoding="utf-8")
+
+    result = import_file(study, path)
+
+    assert {record.response_status for record in result.records} == accepted
+    assert len(result.errors) == len(outcomes) - len(accepted)
+
+
+def test_api_import_requires_at_least_one_reported_field(tmp_path):
+    study = study_with_ids(tmp_path, [None, None])
+    empty, measured = study.records
+    empty.api_reported = ApiReported()
+    measured.api_reported = ApiReported(output_tokens=0)
+    path = tmp_path / "responses.jsonl"
+    path.write_text("\n".join(r.model_dump_json() for r in study.records), encoding="utf-8")
+
+    result = import_file(study, path)
+
+    assert result.records == [measured]
+    assert len(result.errors) == 1 and empty.run_id in result.errors[0]
+
+
+def test_stored_status_conflict_is_invalid_for_performance_and_grading(tmp_path):
+    study = study_with_ids(tmp_path, ["resp_unique", "resp_valid"], manual=True)
+    invalid, valid = study.records
+    invalid.api_reported.status = "failed"
+    invalid.api_reported.error = "private provider error"
+
+    analysis = analyze(study)
+
+    assert analysis.coverage.invalid_rows == 1
+    assert analysis.coverage.readable_rows == 2
+    assert list(analysis.results.run_id) == [valid.run_id]
+    assert [r.run_id for r in included_completions(study)] == [valid.run_id]
+    assert analysis.grading_agreement[0].eligible_runs == 1
+    errors = [e for e in analysis.validation.errors if e.code == "api_status_mismatch"]
+    assert len(errors) == 1 and invalid.run_id in errors[0].message
+    assert invalid.api_reported.error not in errors[0].message
+    with pytest.raises(StudyError, match="api_status_mismatch"):
+        summarize_api_trend(study)
+
+
+def test_status_conflict_on_duplicate_row_counts_only_once_as_invalid(tmp_path):
+    study = study_with_ids(tmp_path, ["resp_same", "resp_same"])
+    study.records[0].api_reported.status = "failed"
+
+    analysis = analyze(study)
+
+    assert analysis.coverage.invalid_rows == sum(map(len, analysis.left_out.values())) == 2
+    assert analysis.included.empty
+    assert analysis.api.usage_n.sum() == 0

@@ -922,7 +922,29 @@ def test_token_totals_include_excluded_runs(api_study, fake):
 
     write_jsonl(study.records_path, [first, *study.records[1:]])
     a = analyze(Study.load(api_study))
-    assert int(a.api["input_tokens_sum"].fillna(0).sum()) == 200
+    assert a.api["input_tokens_sum"].sum() == 200
+
+
+def test_cli_and_report_display_usage_when_every_outcome_is_invalid(api_study, fake):
+    _send(api_study, fake, limit=1)
+    study = Study.load(api_study)
+    (record,) = study.records
+    record.api_reported.status = "failed"
+    record.api_reported.input_tokens = 2**53 + 1
+    record.api_reported.total_tokens = (
+        record.api_reported.input_tokens + record.api_reported.output_tokens
+    )
+    write_jsonl(study.records_path, [record])
+
+    result = _cli("analyze", "-s", api_study)
+    assert result.exit_code == 0, result.output
+    assert "9,007,199,254,740,993" in result.output
+    path = api_study / "report.md"
+    generated = _cli("report", "-s", api_study, "--out", path)
+    assert generated.exit_code == 0, generated.output
+    text = path.read_text(encoding="utf-8")
+    assert "9,007,199,254,740,993 / 300 (n=1)" in text
+    assert "### 6.2 Condition comparison" not in text
 
 
 def test_api_studies_take_no_manual_entry(api_study, fake, tmp_path):

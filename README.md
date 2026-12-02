@@ -430,8 +430,11 @@ Everything is a local file. There is no database and no server-side component.
   twice, says how many in the limitations, and the report opens with a banner while
   validation finds errors. In API studies, included runs sharing a nonempty response
   ID are also omitted from analysis and blind grading. Usage totals omit every
-  placed row with a shared ID, including protocol deviations. `official_api`
-  studies take no hand-entered rows.
+  placed row with a shared ID, including protocol deviations. API imports check
+  that the recorded outcome agrees with any status the provider supplied.
+  Conflicting outcomes already on disk are flagged by `mblab validate` and omitted
+  from performance analysis and grading. Their eligible usage still counts.
+  `official_api` studies take no hand-entered rows.
 - **Confounders and run order.** Tool use and usage-limit notices are asked fresh for
   every run, never copied from the previous one. Values outside a confounder's
   `recommended` ones are listed per condition in the limitations (also when every run has

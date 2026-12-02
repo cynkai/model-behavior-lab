@@ -147,7 +147,9 @@ def position_text(iv: Interval | None) -> str:
     return f"{iv.estimate:.2f} [{iv.low:.2f}, {iv.high:.2f}]"
 
 
-def tokens(value: float | None) -> str:
+def tokens(value: int | float | None) -> str:
+    if isinstance(value, int):
+        return f"{value:,d}"
     return "—" if _missing(value) else f"{value:,.0f}"
 
 

@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from mblab.csvcells import read_csv_sheet, sheet_text, to_cell
 from mblab.import_json import parse_import_json
-from mblab.records import build_record, identity_conflicts, parse_decimal
+from mblab.records import api_status_mismatch, build_record, identity_conflicts, parse_decimal
 from mblab.schema import PlannedRun, RunPlan, RunRecord
 from mblab.study import (
     DEFINITION_FILE,
@@ -435,11 +435,13 @@ def _plan_problem(record: RunRecord, run: PlannedRun | None, is_api: bool) -> st
         return f"{name} is {getattr(record, name)!r} but the plan says {getattr(run, name)!r}" + (
             " (a record from another study or a pilot?)" if name == "experiment_id" else ""
         )
-    if is_api and record.api_reported is None:
+    if is_api and (record.api_reported is None or not record.api_reported.has_values):
         return (
             "no values reported by the API; records of an official_api study come from "
             "`mblab run-api`"
         )
+    if api_status_mismatch(record):
+        return "response_status is incompatible with api_reported.status for a synchronous API run"
     return None
 
 

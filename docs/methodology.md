@@ -616,6 +616,10 @@ status, echoed reasoning effort, service tier, incomplete reason, error, and tok
 (or *refused* if the only content is a refusal), `incomplete` → incomplete,
 `failed` → error; any other status stops the run without a record. A completed response
 with empty text is recorded as returned and scored as a format failure.
+JSON imports require at least one non-null API field. If the provider status is
+present, the recorded outcome must follow the same mapping. Older records can omit
+the status. For stored conflicts, `mblab validate` reports `api_status_mismatch`
+and the run is ineligible for performance analysis and blind grading.
 `api_reported` is rejected in UI records, and client-display fields (displayed label,
 thinking indicator) are rejected in API records.
 
@@ -653,8 +657,9 @@ read timeout or a dropped connection can come after the API accepted (and billed
 request, so such a run is not retried automatically: it is logged in
 `api-unrecorded.jsonl` and held back like a response that could not be recorded.
 Reports list token totals per condition for placed records with both counts,
-including protocol deviations. A repeated nonempty response ID among these placed
-records makes each copy ineligible for token totals, including copies without usage.
+including protocol deviations and records with conflicting statuses. If a nonempty
+response ID occurs on several placed records, every copy is ineligible for token
+totals, including copies without usage.
 For performance and blind grading, IDs are compared among placed records without
 protocol deviations. If an ID occurs more than once in this group, every copy is
 omitted. A missing or blank ID alone does not establish duplication. `mblab cost` estimates token costs with a supplied rate card under the

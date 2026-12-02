@@ -10,7 +10,7 @@ from decimal import Decimal, InvalidOperation
 from math import inf, isfinite
 from typing import TYPE_CHECKING, Any
 
-from mblab.schema import ExperimentDefinition, PlannedRun, RunPlan, RunRecord
+from mblab.schema import ExperimentDefinition, PlannedRun, ResponseStatus, RunPlan, RunRecord
 
 if TYPE_CHECKING:
     from mblab.study import Study
@@ -204,6 +204,32 @@ def api_response_id(record: RunRecord) -> str:
     return (usage.response_id or "").strip() if usage is not None else ""
 
 
+def api_response_status(
+    provider_status: str | None, *, refusal_only: bool
+) -> ResponseStatus | None:
+    """Map the synchronous runner's terminal statuses to recorded outcomes."""
+    match provider_status:
+        case "completed":
+            return "refused" if refusal_only else "completed"
+        case "incomplete":
+            return "incomplete"
+        case "failed":
+            return "error"
+        case _:
+            return None
+
+
+def api_status_mismatch(record: RunRecord) -> bool:
+    """Check an explicit provider status. Older records may omit status or refusal content."""
+    reported = record.api_reported
+    if reported is None or reported.status is None:
+        return False
+    expected = api_response_status(
+        reported.status, refusal_only=record.response_status == "refused"
+    )
+    return expected != record.response_status
+
+
 def duplicate_api_response_runs(
     study: Study, *, include_excluded: bool = False, unplaced: set[str] | None = None
 ) -> set[str]:
@@ -235,13 +261,22 @@ def duplicate_api_response_runs(
 def analysis_exclusions(study: Study) -> dict[str, list[str]]:
     """Records withheld from scientific summaries, grouped by observable reason."""
     out = unplaced_records(study)
-    duplicates = duplicate_api_response_runs(
-        study, unplaced={run_id for ids in out.values() for run_id in ids}
-    )
+    if study.definition.execution_method != "official_api":
+        return out
+    unplaced = {run_id for ids in out.values() for run_id in ids}
+    duplicates = duplicate_api_response_runs(study, unplaced=unplaced)
     if duplicates:
         out["duplicate API response ID among included records"] = [
             record.run_id for record in study.records if record.run_id in duplicates
         ]
+    already_omitted = unplaced | duplicates
+    mismatches = [
+        record.run_id
+        for record in study.records
+        if record.run_id not in already_omitted and api_status_mismatch(record)
+    ]
+    if mismatches:
+        out["record outcome conflicts with API status"] = mismatches
     return out
 
 

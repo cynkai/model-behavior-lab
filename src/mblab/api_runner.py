@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from mblab import install_hint
-from mblab.records import build_record
+from mblab.records import api_response_status, build_record
 from mblab.schema import ApiReported, ExperimentDefinition, PlannedRun, RunPlan, RunRecord
 from mblab.study import (
     LOCK_FILE,
@@ -327,13 +327,8 @@ def response_fields(response: Any) -> dict[str, Any]:
     text = _get(response, "output_text") or ""
     refusal = _refusal(response)
     error = _get(response, "error")
-    if status == "completed":
-        response_status = "refused" if refusal and not text.strip() else "completed"
-    elif status == "incomplete":
-        response_status = "incomplete"
-    elif status == "failed":
-        response_status = "error"
-    else:
+    response_status = api_response_status(status, refusal_only=bool(refusal) and not text.strip())
+    if response_status is None:
         raise ValueError(f"the API returned an unexpected response status {status!r}")
     reported = ApiReported(
         response_id=_get(response, "id"),

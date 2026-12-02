@@ -18,6 +18,7 @@ from typing import Final, Literal, TypedDict
 from mblab.plan import diff_snapshots, plan_integrity_errors, planned_prompt, undefined_plan_runs
 from mblab.privacy import redact_text, scan_text
 from mblab.records import (
+    api_status_mismatch,
     duplicate_api_response_runs,
     identity_conflicts,
     included_completions,
@@ -244,6 +245,14 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
         report.add("error", "unreadable_line", f"{err.file} line {err.line}: {err.message}")
 
     for rec in study.records:
+        if api_status_mismatch(rec):
+            report.add(
+                "error",
+                "api_status_mismatch",
+                f"Run {rec.run_id}: response_status is incompatible with api_reported.status "
+                "for a synchronous API run. Check the original response before scoring or grading.",
+                rec.run_id,
+            )
         _check_private_fields(
             report,
             rec.run_id,

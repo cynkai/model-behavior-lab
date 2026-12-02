@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from typing import TypedDict
@@ -145,7 +145,8 @@ def estimate_costs(study: Study, card: RateCard) -> CostEstimate:
         raise StudyError(
             "invalid registered plan; restore the original plan before estimating historical costs"
         )
-    left_out = {run_id for ids in unplaced_records(study).values() for run_id in ids}
+    historical = replace(study, definition=original)
+    left_out = {run_id for ids in unplaced_records(historical).values() for run_id in ids}
     placed = [record for record in study.records if record.run_id not in left_out]
     response_ids = Counter(api_response_id(record) for record in placed)
     subtotals = {condition_id: _Subtotal() for condition_id in current_conditions}

@@ -716,7 +716,9 @@ at the supplied rates costs zero.
 The requested effort for each condition comes from the study definition and is checked
 against the frozen plan. Restore the planned settings if an edit has reassigned a
 condition to a different effort. The saved registration must still match its original
-hash and contain the full run matrix. Coverage follows records that can be placed in the plan.
+hash and contain the full run matrix. Cost coverage uses the tasks in the registered
+plan. Renaming or removing a task from the working definition does not remove usage
+for its registered runs.
 Eligible records include protocol deviations and error responses even when outcome analysis excludes
 them. Repeating a nonblank response ID across placed records excludes each copy. Held
 responses in `api-unrecorded.jsonl`, unreadable lines, unplaced records, and records

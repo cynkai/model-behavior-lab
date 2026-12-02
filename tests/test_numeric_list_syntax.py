@@ -14,6 +14,11 @@ from mblab.scoring import score_automatic
         ("It prints (37,130).", [37, 130]),
         ("The result (in minutes) is [37,130].", [37, 130]),
         ("(37, 130)", [37, 130]),
+        ("(37,130, 7)", [37, 130, 7]),
+        ("[37,130, 7]", [37, 130, 7]),
+        ("(37 ,130, 7)", [37, 130, 7]),
+        ("[37,130 , 7]", [37, 130, 7]),
+        ("(37,130, 7)", [37130, 7]),
         ("(1, 2,3)", [1, 2, 3]),
         ("(1,000, 2,000)", [1000, 2000]),
         ("[1,000, 2,000]", [1000, 2000]),
@@ -38,7 +43,10 @@ def test_list_syntax_preserves_each_numeric_value(answer: str, expected: list[fl
     assert result.correct is True
 
 
-@pytest.mark.parametrize("answer", ["(130,37)", "(37,131)", "(37,130,7)", "(37,130) plus 7"])
+@pytest.mark.parametrize(
+    "answer",
+    ["(130,37)", "(37,131)", "(37,130,7)", "(37,130) plus 7", "7 before [37,130]"],
+)
 def test_other_values_orders_and_extra_numbers_do_not_pass(answer: str) -> None:
     task = Task(
         id="N",

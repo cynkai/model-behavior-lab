@@ -53,7 +53,7 @@ GRADES_FILE = "grades.jsonl"
 GRADING_DIR = "grading"
 REPORTS_DIR = "reports"
 EXPORTS_DIR = "exports"
-#: Billed API responses that arrived but could not be recorded (official_api studies).
+#: Possibly billed official API attempts that need follow-up.
 UNRECORDED_FILE = "api-unrecorded.jsonl"
 STUDY_INPUT_FILES = (DEFINITION_FILE, PLAN_FILE, RECORDS_FILE, GRADES_FILE, UNRECORDED_FILE)
 #: Held while any command writes to the study.
@@ -462,6 +462,11 @@ def _parse_unrecorded(text: str) -> dict[str, Any]:
     if not isinstance(data, dict) or not isinstance(data.get("run_id"), str):
         raise ValueError("expected an object with a run_id")
     return data
+
+
+def held_token_count(value: object) -> int | None:
+    """Keep a known token count when writing or summarizing a held attempt."""
+    return value if type(value) is int and value >= 0 else None
 
 
 def read_unrecorded_log(root: Path) -> tuple[list[dict[str, Any]], list[LineError]]:

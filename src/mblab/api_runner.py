@@ -11,9 +11,8 @@ Rules this module keeps (see docs/methodology.md §12):
   ``min_interval`` seconds. A run that already has a record is skipped, and each
   record is appended as soon as its response arrives, so an interrupted run is
   resumed by running the command again.
-* A record holds values copied from the plan or returned by the API, nothing
-  else. A request that ends in an exception (rate limit, network, a rejected
-  parameter) writes no record: the run stays pending.
+* A request with an unknown outcome, or a response that cannot be recorded,
+  is held for review before sending that run again.
 """
 
 from __future__ import annotations
@@ -30,6 +29,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from pydantic_core import PydanticSerializationError
+
 from mblab import install_hint
 from mblab.records import api_response_status, build_record
 from mblab.schema import ApiReported, ExperimentDefinition, PlannedRun, RunPlan, RunRecord
@@ -41,6 +42,7 @@ from mblab.study import (
     StudyError,
     append_json_object,
     append_jsonl,
+    held_token_count,
     read_unrecorded_log,
     write_lock,
 )
@@ -109,8 +111,7 @@ def pending_runs(
     limit: int | None = None,
     held: set[str] | frozenset[str] = frozenset(),
 ) -> list[PlannedRun]:
-    """Runs without a record, in plan order. ``held`` runs (a billed response is on file
-    in the unrecorded log) are left out so they are not paid for twice by accident."""
+    """Runs without a record, in plan order, excluding the supplied held IDs."""
     runs = [
         r
         for r in sorted(plan.runs, key=lambda r: r.sequence)
@@ -119,7 +120,7 @@ def pending_runs(
     return runs if limit is None else runs[:limit]
 
 
-# -- billed responses that could not be recorded ------------------------------------
+# -- possibly billed attempts -------------------------------------------------------
 
 
 def read_unrecorded(root: Path) -> list[dict[str, Any]]:
@@ -129,14 +130,14 @@ def read_unrecorded(root: Path) -> list[dict[str, Any]]:
     if errors:
         lines = ", ".join(str(e.line) for e in errors)
         raise StudyError(
-            f"{UNRECORDED_FILE} has unreadable line(s) ({lines}). It lists responses that were "
-            "already billed, so fix it before sending anything"
+            f"{UNRECORDED_FILE} has unreadable line(s) ({lines}). It lists attempts that may "
+            "have been billed, so fix it before sending anything"
         )
     return entries
 
 
 def unrecorded_run_ids(root: Path, recorded: set[str]) -> set[str]:
-    """Runs with a billed-but-unrecorded response and still no record."""
+    """Runs with a possibly billed attempt and still no record."""
     return {e["run_id"] for e in read_unrecorded(root) if e.get("run_id") not in recorded}
 
 
@@ -144,7 +145,7 @@ def unrecorded_run_ids(root: Path, recorded: set[str]) -> set[str]:
 class HeldRuns:
     """Planned runs that `run-api` holds back, for showing them (status, next, dashboard).
 
-    A run is held while the unrecorded log lists a billed response for it and it has no
+    A run is held while the unrecorded log lists an attempt for it and it has no
     record. Held IDs and unreadable log lines belong to the same loaded study
     snapshot as the records. The runner reloads the study before sending.
     """
@@ -188,21 +189,39 @@ def next_to_send(study: Study, held: HeldRuns) -> PlannedRun | None:
     return pending[0] if pending else None
 
 
+def _held_text(value: object) -> str | None:
+    """Keep only text that can be written to the UTF-8 ledger."""
+    if not isinstance(value, str):
+        return None
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return None
+    return value
+
+
 def _log_unrecorded(root: Path, run: PlannedRun, response: Any, reason: str) -> None:
-    """Keep a trace of a billed response that could not become a record.
+    """Keep a trace of an attempt whose outcome or record could not be confirmed.
 
     Only identifiers, the status, token counts, and the reason are kept; no text.
     """
     entry = {
         "run_id": run.run_id,
         "received_at": datetime.now().astimezone().isoformat(),
-        "response_id": _get(response, "id"),
-        "status": _get(response, "status"),
-        "input_tokens": _get(response, "usage", "input_tokens"),
-        "output_tokens": _get(response, "usage", "output_tokens"),
-        "reason": reason,
+        "response_id": _held_text(_get(response, "id")),
+        "status": _held_text(_get(response, "status")),
+        "input_tokens": held_token_count(_get(response, "usage", "input_tokens")),
+        "output_tokens": held_token_count(_get(response, "usage", "output_tokens")),
+        "reason": reason.encode("utf-8", "backslashreplace").decode("utf-8"),
     }
-    append_json_object(root / UNRECORDED_FILE, entry)
+    try:
+        append_json_object(root / UNRECORDED_FILE, entry)
+    except (OSError, UnicodeError):
+        raise StudyError(
+            f"Could not confirm the hold for {run.run_id} in {UNRECORDED_FILE}. Check provider "
+            f"activity, records.jsonl and {UNRECORDED_FILE} before sending again. A retry may "
+            "incur another charge."
+        ) from None
 
 
 # -- safety around sending ------------------------------------------------------------
@@ -215,7 +234,7 @@ def study_lock(root: Path) -> contextlib.AbstractContextManager[None]:
 
 @contextlib.contextmanager
 def defer_interrupt() -> Iterator[None]:
-    """Hold Ctrl+C until a received (and billed) response has been written."""
+    """Finish the current record or hold write before delivering Ctrl+C."""
     if threading.current_thread() is not threading.main_thread():
         yield
         return
@@ -312,9 +331,15 @@ def _refusal(response: Any) -> str | None:
         for item in (_get(response, "output") or [])
         if getattr(item, "type", None) == "message"
         for content in (getattr(item, "content", None) or [])
-        if getattr(content, "type", None) == "refusal" and getattr(content, "refusal", None)
+        if getattr(content, "type", None) == "refusal"
     ]
-    return "\n".join(parts) if parts else None
+    if any(not isinstance(part, str) for part in parts):
+        raise ValueError("invalid API refusal text")
+    return "\n".join(part for part in parts if part) or None
+
+
+class _UnexpectedResponseStatus(ValueError):
+    """The synchronous request did not return a supported terminal status."""
 
 
 def response_fields(response: Any) -> dict[str, Any]:
@@ -324,30 +349,37 @@ def response_fields(response: Any) -> dict[str, Any]:
     instead of guessing what it means.
     """
     status = _get(response, "status")
-    text = _get(response, "output_text") or ""
+    text = response.output_text  # the SDK returns "" when there are no text blocks
+    if not isinstance(text, str):
+        raise ValueError("invalid API output text")
     refusal = _refusal(response)
     error = _get(response, "error")
     response_status = api_response_status(status, refusal_only=bool(refusal) and not text.strip())
     if response_status is None:
-        raise ValueError(f"the API returned an unexpected response status {status!r}")
-    reported = ApiReported(
-        response_id=_get(response, "id"),
-        refusal=redact(refusal) if refusal else None,
-        model=_get(response, "model"),
-        status=status,
-        reasoning_effort=_get(response, "reasoning", "effort"),
-        service_tier=_get(response, "service_tier"),
-        incomplete_reason=_get(response, "incomplete_details", "reason"),
-        error=(
-            redact(f"{_get(error, 'code') or 'error'}: {_get(error, 'message') or ''}".strip())
-            if error is not None
-            else None
-        ),
-        input_tokens=_get(response, "usage", "input_tokens"),
-        cached_input_tokens=_get(response, "usage", "input_tokens_details", "cached_tokens"),
-        output_tokens=_get(response, "usage", "output_tokens"),
-        reasoning_tokens=_get(response, "usage", "output_tokens_details", "reasoning_tokens"),
-        total_tokens=_get(response, "usage", "total_tokens"),
+        raise _UnexpectedResponseStatus("the API returned an unexpected response status")
+    reported = ApiReported.model_validate(
+        {
+            "response_id": _get(response, "id"),
+            "refusal": redact(refusal) if refusal else None,
+            "model": _get(response, "model"),
+            "status": status,
+            "reasoning_effort": _get(response, "reasoning", "effort"),
+            "service_tier": _get(response, "service_tier"),
+            "incomplete_reason": _get(response, "incomplete_details", "reason"),
+            "error": (
+                redact(f"{_get(error, 'code') or 'error'}: {_get(error, 'message') or ''}".strip())
+                if error is not None
+                else None
+            ),
+            "input_tokens": _get(response, "usage", "input_tokens"),
+            "cached_input_tokens": _get(response, "usage", "input_tokens_details", "cached_tokens"),
+            "output_tokens": _get(response, "usage", "output_tokens"),
+            "reasoning_tokens": _get(
+                response, "usage", "output_tokens_details", "reasoning_tokens"
+            ),
+            "total_tokens": _get(response, "usage", "total_tokens"),
+        },
+        strict=True,
     )
     return {
         "response_status": response_status,
@@ -373,6 +405,10 @@ class ApiRunResult:
     skipped: list[PlannedRun] = field(default_factory=list)
     stopped_at: PlannedRun | None = None
     stop_reason: str | None = None
+
+
+class InterruptedRequest(KeyboardInterrupt):
+    """The operator interrupted an SDK request whose billing outcome is unknown."""
 
 
 def _registered_selection(plan: RunPlan, runs: list[PlannedRun]) -> list[PlannedRun]:
@@ -443,10 +479,26 @@ def send_runs(
                 started = time.perf_counter()
                 try:
                     response = client.responses.create(**request)
+                except KeyboardInterrupt:
+                    with defer_interrupt():
+                        try:
+                            _log_unrecorded(
+                                study.root, run, None, "possibly billed: interrupted during request"
+                            )
+                        except StudyError as exc:
+                            raise InterruptedRequest(
+                                f"Interrupted at run {run.run_id}. {exc}"
+                            ) from None
+                        raise InterruptedRequest(
+                            f"Interrupted during run {run.run_id}. The request may have been billed. "
+                            f"It is listed in {UNRECORDED_FILE} and will be skipped on resume. "
+                            "Use --resend-unrecorded only if you intend to send another request."
+                        ) from None
                 except sdk.OpenAIError as exc:
                     message = redact(f"{type(exc).__name__}: {exc}")
                     if _possibly_billed(exc, sdk):
-                        _log_unrecorded(study.root, run, None, f"possibly billed: {message}")
+                        with defer_interrupt():
+                            _log_unrecorded(study.root, run, None, f"possibly billed: {message}")
                         result.stopped_at = run
                         result.stop_reason = (
                             f"{message}. The request may have reached the API and been billed, "
@@ -463,10 +515,10 @@ def send_runs(
                         continue
                     result.stopped_at, result.stop_reason = run, message
                     return result
-                elapsed = time.perf_counter() - started
                 break
             # The response is billed from here on: finish writing it before Ctrl+C acts.
             with defer_interrupt():
+                elapsed = time.perf_counter() - started
                 try:
                     fields = response_fields(response)
                     notes = None
@@ -487,16 +539,32 @@ def send_runs(
                         notes=notes,
                         **fields,
                     )
-                except ValueError as exc:  # includes pydantic's ValidationError
-                    reason = redact(f"response not recorded: {exc}")
+                except (AttributeError, TypeError, ValueError) as exc:
+                    # An SDK getter or schema error can quote arbitrary response content.
+                    detail = (
+                        str(exc)
+                        if isinstance(exc, _UnexpectedResponseStatus)
+                        else "invalid response fields"
+                    )
+                    reason = f"response not recorded: {detail}"
                     _log_unrecorded(study.root, run, response, reason)
                     result.stopped_at = run
                     result.stop_reason = (
-                        f"{reason}. The billed response is listed in {UNRECORDED_FILE} and the "
+                        f"{reason}. The attempt is listed in {UNRECORDED_FILE} and the "
                         "run is held back from resending (use --resend-unrecorded to send it again)"
                     )
                     return result
-                append_jsonl(study.records_path, [record])
+                try:
+                    append_jsonl(study.records_path, [record])
+                except (OSError, UnicodeError, PydanticSerializationError) as exc:
+                    reason = f"could not confirm the write to {study.records_path.name} ({type(exc).__name__})"
+                    _log_unrecorded(study.root, run, response, reason)
+                    result.stopped_at = run
+                    result.stop_reason = (
+                        f"{reason}. The response is logged in {UNRECORDED_FILE}. Check both "
+                        "ledgers before resending; the write may have reached the records file."
+                    )
+                    return result
                 recorded.add(run.run_id)
                 study.records.append(record)
             outcome = RunOutcome(run, record, len(failures))

@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 import pandas as pd
-from pydantic import JsonValue, ValidationError
+from pydantic import ValidationError
 
 from mblab.agreement import TaskAgreement, summarize_agreement
 from mblab.formatting import confidence_label, exact_percentage
@@ -31,7 +31,7 @@ from mblab.stats import (
     stratified_newcombe,
     wilson_interval,
 )
-from mblab.study import Study
+from mblab.study import Study, held_token_count
 from mblab.validate import OrderAdherence, ValidationReport, order_adherence, validate_study
 
 LabelClass = Literal[
@@ -1645,11 +1645,6 @@ def build_limitations(analysis: Analysis) -> list[Limitation]:
     return out
 
 
-def _held_token_count(value: JsonValue) -> int | None:
-    """A readable held entry may contain invalid counts or diagnostic text."""
-    return value if type(value) is int and value >= 0 else None
-
-
 def _api_data_limitations(analysis: Analysis) -> list[Limitation]:
     inc = analysis.included
     out: list[Limitation] = []
@@ -1666,10 +1661,10 @@ def _api_data_limitations(analysis: Analysis) -> list[Limitation]:
         out.append(
             Limitation(
                 "data",
-                f"api-unrecorded.jsonl lists {len(unrecorded)} held attempt(s) without a saved "
-                f"record. Reported usage was {' and '.join(usage)}. "
-                "These attempts may have been billed. The per-condition token totals cover "
-                "recorded responses, including protocol deviations.",
+                f"api-unrecorded.jsonl lists {len(unrecorded)} attempt(s) for follow-up. "
+                f"Reported usage was {' and '.join(usage)}. These attempts may have been billed. "
+                "Per-condition totals use the records ledger. After a write error, the same "
+                "response may appear in both ledgers.",
             )
         )
     missing = len(inc) - int(inc["api_has_values"].sum())
@@ -1822,8 +1817,8 @@ def analyze(study: Study, settings: AnalysisSettings | None = None) -> Analysis:
     if definition.execution_method == "official_api":
         environment["api_unrecorded"] = [
             {
-                "input_tokens": _held_token_count(entry.get("input_tokens")),
-                "output_tokens": _held_token_count(entry.get("output_tokens")),
+                "input_tokens": held_token_count(entry.get("input_tokens")),
+                "output_tokens": held_token_count(entry.get("output_tokens")),
             }
             for entry in study.unrecorded_entries
         ]

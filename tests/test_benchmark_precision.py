@@ -29,6 +29,8 @@ def benchmark() -> Benchmark:
         ("-.23", Decimal("-.23"), False),
         ("+23.", 23, True),
         ("2.3e1 orders (23.)", 23, True),
+        ("+2,300.0e-2", 23, True),
+        ("−1,234.5e+2", Decimal("-123450"), False),
         ("23e23", 2300000000000000000000000, False),
         ("1e-400", Decimal("1e-400"), False),
         ("23.5 orders", Decimal("23.5"), False),
@@ -56,6 +58,9 @@ def test_count_preserves_exact_numeric_value(
         "23 or 23.00000000000000000001",
         "9007199254740992 or 9007199254740993",
         "1e99999999999999999999",
+        "0.5,123",
+        "1e2,000",
+        "2.3e1,000",
     ],
 )
 def test_distinct_precise_numbers_are_ambiguous(benchmark: Benchmark, text: str) -> None:

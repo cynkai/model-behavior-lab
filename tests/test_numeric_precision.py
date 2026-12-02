@@ -30,6 +30,9 @@ def numeric_task(expected: float | list[float], tolerance: float = 0) -> Task:
         ("23e23", 23, False),
         ("2.3E+1", 23, True),
         ("5e-1", 0.5, True),
+        ("-1,234.5", -1234.5, True),
+        ("+1,234.5e-2", 12.345, True),
+        ("−1,234e+2", -123400, True),
         ("1e400", 1, False),
         ("1e-400", 0, False),
         ("9" * 5000, 9, False),
@@ -69,6 +72,10 @@ def test_decimal_tolerance_boundaries(answer: str, correct: bool) -> None:
         (".5, -.5", [0.5, -0.5], True),
         (".5, -.5", [5, 5], False),
         ("2.3e1, +5.", [23, 5], True),
+        ("0.5,123", [0.5, 123], True),
+        ("1e2,000", [100, 0], True),
+        ("2.3e1,000", [23, 0], True),
+        ("-1,234.5e-2,+1,000.25", [-12.345, 1000.25], True),
         ("5, 23", [23, 5], False),
         ("1e-400, 5.000000000000000001", [0, 5], False),
     ],
@@ -83,7 +90,16 @@ def test_ordered_lists_use_exact_tokens(
     assert result.status == "scored" and result.correct is correct
 
 
-@pytest.mark.parametrize("answer", ["5 or 5.000000000000000001", "1e99999999999999999999"])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "5 or 5.000000000000000001",
+        "1e99999999999999999999",
+        "0.5,123",
+        "1e2,000",
+        "2.3e1,000",
+    ],
+)
 def test_unusable_numbers_are_format_failures(answer: str) -> None:
     task = numeric_task(5)
     result = score_automatic(task, f"ANSWER: {answer}")

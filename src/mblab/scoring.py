@@ -47,8 +47,9 @@ ScoreSource = Literal["automatic", "manual", "none"]
 
 _EDGE_MARKDOWN = "*_~`"
 _EDGE_PUNCTUATION = " \t\"'“”‘’.,;:!?"
-_NUMBER_RE = re.compile(r"[+−-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+−-]?\d+)?")
-_THOUSANDS_RE = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
+_NUMBER = r"[+−-]?(?:{integer}(?:\.\d*)?|\.\d+)(?:[eE][+−-]?\d+)?"
+_NUMBER_RE = re.compile(_NUMBER.format(integer=r"\d+"))
+_GROUPED_NUMBER_RE = re.compile(_NUMBER.format(integer=r"(?:\d{1,3}(?:,\d{3}(?!\d))+|\d+)"))
 _ISO_DATE_RE = re.compile(r"(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)")
 AUTOMATIC_RULES = (ExactMatchScoring, RegexScoring, NumericScoring, DateScoring, SequenceScoring)
 
@@ -136,21 +137,23 @@ def parse_single_number(text: str) -> tuple[float | None, str]:
 
 def _parse_decimals(text: str) -> list[Decimal] | None:
     """Keep complete numeric tokens exact; an unsupported exponent invalidates the answer."""
-    cleaned = _THOUSANDS_RE.sub("", text)
     try:
-        return [Decimal(m.replace("−", "-")) for m in _NUMBER_RE.findall(cleaned)]
+        return [
+            Decimal(number.replace(",", "").replace("−", "-"))
+            for number in _GROUPED_NUMBER_RE.findall(text)
+        ]
     except InvalidOperation:
         return None
 
 
 def _parse_list_decimals(text: str, count: int) -> list[Decimal] | None:
-    """Keep a matching grouped list, or read an explicitly delimited compact tuple."""
+    """Keep a matching grouped list, or read an explicitly delimited tuple."""
     values = _parse_decimals(text)
     if values is None or len(values) == count:
         return values
     number = _NUMBER_RE.pattern
-    compact = rf"\s*({number}(?:,{number})+)\s*"
-    enclosure = re.search(rf"\({compact}\)|\[{compact}\]", text)
+    items = rf"\s*({number}(?:\s*,\s*{number})+)\s*"
+    enclosure = re.search(rf"\({items}\)|\[{items}\]", text)
     if enclosure is None:
         return values
     if _NUMBER_RE.search(text, 0, enclosure.start()) or _NUMBER_RE.search(text, enclosure.end()):

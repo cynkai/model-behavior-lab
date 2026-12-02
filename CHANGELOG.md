@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Study report scope
+
+- Analysis and reports compare the effective confidence level, minimum group size,
+  and equivalence fraction with the saved registration. The exploratory label also
+  covers edits made in `experiment.yaml`.
+- API interpretation uses the study's own task set. The evaluation method explains
+  how pending manual grades affect the task-success denominator.
+
 ### Recording and historical API costs
 
 - `mblab record` asks for the stopwatch reading again if the value is invalid or

@@ -375,8 +375,9 @@ def _method(a: Analysis) -> list[str]:
     blinding = (
         "All tasks are scored automatically using the rules above, without condition information."
         if n_manual == 0
-        else f"{n_manual} task(s) are graded by hand from a blind sheet without condition "
-        "metadata (response style can still hint at the condition)."
+        else f"{n_manual} task(s) use manual grading with the rubric listed above. Blind sheets "
+        "hide condition metadata (response style can still hint at the condition). The analysis "
+        "also accepts unblinded grades."
     )
     conf = confidence_label(s.confidence)
     return [
@@ -389,7 +390,8 @@ def _method(a: Analysis) -> list[str]:
         "- **Accuracy** — correct answers among scored responses. A response without a usable "
         "answer line is a *format failure* and counts as incorrect; format failures are also "
         "reported separately.",
-        "- **Task success rate** — correct answers among all included runs; errors, refusals, and "
+        "- **Task success rate** — correct answers among included runs. Responses awaiting "
+        "manual grading are excluded from this denominator. Errors, refusals, and "
         "incomplete responses count as failures.",
         "- **Response time** — summarised per measurement method and never pooled across methods.",
         *(
@@ -849,7 +851,7 @@ def _interpretation(a: Analysis) -> list[str]:
         )
     if _is_api(a):
         out += [
-            "- Differences between effort levels describe this sample: these six tasks, this "
+            "- Differences between effort levels describe this sample: the observed tasks, this "
             "model id, this account, and these dates. Reported token counts are the provider's "
             "figures, recorded as returned.",
             "- Confidence would improve with more repetitions and tasks, other model ids, and "

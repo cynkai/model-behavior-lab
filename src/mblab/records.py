@@ -32,6 +32,11 @@ _UNIT_SECONDS = {"h": 3600, "시": 3600, "m": 60, "분": 60, "s": 1, "초": 1}
 _GROUPED_THOUSANDS = re.compile(r"\d{1,3}(?:,\d{3})+")
 
 
+def observed_api_text(value: str | None) -> str | None:
+    """Retain exact nonblank API text for summaries without changing raw evidence."""
+    return value if value and value.strip() else None
+
+
 def observed_client_version(value: str, method: ExecutionMethod) -> str | None:
     """Normalize missing labels and manual whitespace, retaining exact known SDK labels."""
     label = value.strip()

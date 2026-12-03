@@ -1109,7 +1109,7 @@ def _print_api_table(a: Analysis) -> None:
         "effort sent",
         "API values",
         "model id(s) reported",
-        "echoed effort ≠ sent",
+        "echo missing / mismatch",
         "incomplete",
         "reasoning tokens median [Q1–Q3]",
         "input / output tokens (usage n)",
@@ -1121,7 +1121,7 @@ def _print_api_table(a: Analysis) -> None:
             str(r.requested_effort),
             f"{r.n_api_values}/{r.n_included}",
             ", ".join(f"{k} ({v})" for k, v in sorted(r.models.items())) or "—",
-            str(r.n_effort_mismatch),
+            f"{r.n_effort_missing} / {r.n_effort_mismatch}",
             ", ".join(f"{k} ({v})" for k, v in sorted(r.incomplete_reasons.items())) or "—",
             f"{tokens(r.reasoning_tokens_median)} [{tokens(r.reasoning_tokens_q1)}–"
             f"{tokens(r.reasoning_tokens_q3)}]",

@@ -23,6 +23,7 @@ from mblab.plan import diff_snapshots
 from mblab.records import (
     analysis_exclusions,
     duplicate_api_response_runs,
+    observed_api_text,
     observed_client_version,
     unplaced_records,
 )
@@ -708,6 +709,10 @@ def summarize_labels(definition: ExperimentDefinition, results: pd.DataFrame) ->
     return pd.DataFrame(rows, columns=["condition_id", *LABEL_CLASSES])
 
 
+def _api_text_counts(values: pd.Series) -> Counter[str]:
+    return Counter(label for value in values.dropna() if (label := observed_api_text(value)))
+
+
 def summarize_api(study: Study, results: pd.DataFrame) -> pd.DataFrame:
     """Per condition: what the API reported (official_api studies only).
 
@@ -721,6 +726,7 @@ def summarize_api(study: Study, results: pd.DataFrame) -> pd.DataFrame:
         "n_included",
         "n_api_values",
         "models",
+        "n_effort_missing",
         "n_effort_mismatch",
         "incomplete_reasons",
         "reasoning_tokens_n",
@@ -751,7 +757,8 @@ def summarize_api(study: Study, results: pd.DataFrame) -> pd.DataFrame:
     for cond in definition.conditions:
         sub = inc[inc["condition_id"] == cond.id] if not inc.empty else inc
         requested = definition.option(cond.model_selection).reasoning_effort
-        echoed = sub["api_reasoning_effort"].dropna() if not sub.empty else pd.Series(dtype=object)
+        echoes = _api_text_counts(sub["api_reasoning_effort"])
+        n_echoed = echoes.total()
         usable_tokens = sub[sub["token_usage_problem"].isna()]
         reasoning = describe(usable_tokens["api_reasoning_tokens"].dropna().tolist())
         output = describe(usable_tokens["api_output_tokens"].dropna().tolist())
@@ -762,11 +769,10 @@ def summarize_api(study: Study, results: pd.DataFrame) -> pd.DataFrame:
                 "requested_effort": requested,
                 "n_included": len(sub),
                 "n_api_values": int(sub["api_has_values"].sum()) if not sub.empty else 0,
-                "models": dict(Counter(sub["api_model"].dropna())) if not sub.empty else {},
-                "n_effort_mismatch": int((echoed != requested).sum()),
-                "incomplete_reasons": (
-                    dict(Counter(sub["api_incomplete_reason"].dropna())) if not sub.empty else {}
-                ),
+                "models": dict(_api_text_counts(sub["api_model"])),
+                "n_effort_missing": len(sub) - n_echoed,
+                "n_effort_mismatch": n_echoed - echoes[requested],
+                "incomplete_reasons": dict(_api_text_counts(sub["api_incomplete_reason"])),
                 "reasoning_tokens_n": reasoning["n"],
                 "reasoning_tokens_median": reasoning["median"],
                 "reasoning_tokens_q1": reasoning["q1"],
@@ -1701,7 +1707,7 @@ def _api_data_limitations(analysis: Analysis) -> list[Limitation]:
                 "records.jsonl. Exported rows identify the conflict in token_usage_problem.",
             )
         )
-    reasons = Counter(inc["api_incomplete_reason"].dropna())
+    reasons = _api_text_counts(inc["api_incomplete_reason"])
     if reasons:
         listing = ", ".join(f"{k}: {v}" for k, v in sorted(reasons.items()))
         out.append(
@@ -1711,7 +1717,7 @@ def _api_data_limitations(analysis: Analysis) -> list[Limitation]:
                 "max_output_tokens is a result of the pre-registered limit, not of the task alone.",
             )
         )
-    models = Counter(inc["api_model"].dropna())
+    models = _api_text_counts(inc["api_model"])
     if len(models) > 1:
         out.append(
             Limitation(

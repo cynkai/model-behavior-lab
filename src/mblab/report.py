@@ -599,7 +599,7 @@ def _api_results(a: Analysis) -> list[str]:
             f"`{r.requested_effort}`",
             f"{r.n_api_values}/{r.n_included}",
             _counts(r.models),
-            r.n_effort_mismatch,
+            f"{r.n_effort_missing} / {r.n_effort_mismatch}",
             _counts(r.incomplete_reasons),
             f"{tokens(r.reasoning_tokens_median)} [{tokens(r.reasoning_tokens_q1)}–"
             f"{tokens(r.reasoning_tokens_q3)}] (n={r.reasoning_tokens_n})",
@@ -617,7 +617,7 @@ def _api_results(a: Analysis) -> list[str]:
                 "Effort sent",
                 "Runs with API values",
                 "Model id(s) reported",
-                "Echoed effort ≠ sent",
+                "Effort echo missing / mismatch",
                 "Incomplete (reason)",
                 "Reasoning tokens: median [Q1–Q3]",
                 "Median output tokens",

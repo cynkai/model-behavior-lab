@@ -23,6 +23,7 @@ from mblab.records import (
     duplicate_api_response_runs,
     identity_conflicts,
     included_completions,
+    observed_api_text,
     observed_client_version,
     unplaced_records,
 )
@@ -621,14 +622,17 @@ def _check_api_records(study: Study, report: ValidationReport) -> None:
         if reported is None or not reported.has_values:
             no_values.append(rec.run_id)
             continue
-        if reported.model:
-            models[reported.model] += 1
-        if reported.service_tier:
-            tiers[reported.service_tier] += 1
-        if rec.model_selection in option_ids and reported.reasoning_effort is not None:
+        model = observed_api_text(reported.model)
+        tier = observed_api_text(reported.service_tier)
+        effort = observed_api_text(reported.reasoning_effort)
+        if model is not None:
+            models[model] += 1
+        if tier is not None:
+            tiers[tier] += 1
+        if rec.model_selection in option_ids and effort is not None:
             requested = definition.option(rec.model_selection).reasoning_effort
-            if reported.reasoning_effort != requested:
-                mismatch.append(f"{rec.run_id} ({requested} → {reported.reasoning_effort})")
+            if effort != requested:
+                mismatch.append(f"{rec.run_id} ({requested} → {effort})")
     if no_values:
         report.add(
             "warning",

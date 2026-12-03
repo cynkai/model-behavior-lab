@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Client versions and API-reported labels
+
+- Validation and reports flag a client-version change only when at least two known
+  versions were observed. Manual version counts combine labels that differ only in
+  surrounding whitespace and group missing versions under `unknown`.
+- API summaries distinguish a missing reasoning-effort echo from one that differs
+  from the request. Blank model IDs, service tiers and incomplete reasons no longer
+  count as distinct values. Cost summaries group blank rate identifiers with missing
+  ones. Per-run exports retain the original text.
+
 ### Resuming official API collection
 
 - `mblab run-api` holds a run when Ctrl+C interrupts its SDK request. Resuming skips

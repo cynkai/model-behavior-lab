@@ -137,6 +137,62 @@ def test_recording_form_saves_a_record(monkeypatch, study_dir):
     assert any(md_text("Saved B:T1:r1.") == s.value for s in at.success)
 
 
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "2026-11-20T10:00:00.1234569+09:00",
+        "2026-11-20T10:00:00+09:60",
+        "2026-11-20T10:00:00",
+    ],
+)
+def test_recording_form_recovers_from_invalid_send_time(monkeypatch, study_dir, invalid):
+    # Given a response and an invalid explicit timestamp in the recording form.
+    at = _goto(_app(monkeypatch, study_dir), "Run plan & recording")
+    label = "Time sent (ISO 8601; blank = now minus stopwatch seconds)"
+    {w.label: w for w in at.text_input}[label].input(invalid)
+    response = "Calculation\nANSWER: 265"
+    at.text_area[0].input(response)
+    _answer_per_run_confounders(at)
+    # When submitting, then the form is recoverable and no observation was saved.
+    at.button[0].click().run()
+    assert not at.exception, at.exception
+    assert at.error
+    assert not (study_dir / "records.jsonl").exists()
+    assert at.text_area[0].value == response
+    # When correcting only the timestamp, then the original response is saved exactly.
+    {w.label: w for w in at.text_input}[label].input("2026-11-20T10:00:00.123456000+09:00")
+    at.button[0].click().run()
+    assert not at.exception, at.exception
+    (record,) = Study.load(study_dir).records
+    assert record.response_text == response
+    assert record.timestamp.isoformat() == "2026-11-20T10:00:00.123456+09:00"
+
+
+@pytest.mark.parametrize("invalid", ["1e20", "1e11", "inf", "NaN", "-0.5"])
+def test_recording_form_recovers_from_unusable_stopwatch(monkeypatch, study_dir, invalid):
+    # Given an inferred send time and a duration that cannot safely estimate it.
+    at = _goto(_app(monkeypatch, study_dir), "Run plan & recording")
+    label = "Stopwatch seconds (blank = not measured)"
+    {w.label: w for w in at.text_input}[label].input(invalid)
+    response = "Calculation\nANSWER: 265"
+    at.text_area[0].input(response)
+    _answer_per_run_confounders(at)
+    # When submitting, then there is a form error instead of a crash or saved record.
+    at.button[0].click().run()
+    assert not at.exception, at.exception
+    assert at.error
+    assert not (study_dir / "records.jsonl").exists()
+    assert at.text_area[0].value == response
+    # When correcting the measurement, then estimation and saving work normally.
+    {w.label: w for w in at.text_input}[label].input("0,5")
+    at.button[0].click().run()
+    assert not at.exception, at.exception
+    (record,) = Study.load(study_dir).records
+    assert record.response_text == response
+    assert record.latency_seconds == 0.5
+    assert record.timestamp.utcoffset() is not None
+
+
 def test_recording_is_disabled_for_demo_studies(monkeypatch, tmp_path):
     create_demo_study(tmp_path / "demo")
     at = _goto(_app(monkeypatch, tmp_path / "demo"), "Run plan & recording")

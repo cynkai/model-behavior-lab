@@ -207,6 +207,32 @@ def test_record_reprompts_for_invalid_stopwatch_without_losing_response(planned,
     assert record.latency_seconds == 0.5 and record.latency_method == "manual_stopwatch"
 
 
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "2026-11-20T10:00:00.1234569+09:00",
+        "2026-11-20T10:00:00+09:60",
+        "2026-11-20T10:00:00",
+        "0001-01-01T00:00:00+00:00:30",
+        "not a timestamp",
+    ],
+)
+def test_record_reprompts_for_invalid_send_time_without_losing_response(planned, invalid):
+    # Given a completed response and an invalid time followed by an exact correction.
+    response = "Calculation\nANSWER: 265"
+    corrected = "2026-11-20T10:00:00.654321000+09:00"
+    answers = _record_input(response).replace(
+        "2026-11-20T10:00:00+09:00", f"{invalid}\n{corrected}"
+    )
+    # When recording through the interactive CLI.
+    result = run("record", "-s", planned, "--no-copy-prompt", input=answers)
+    # Then only the corrected timestamp is stored and the response remains intact.
+    assert result.exit_code == 0, result.output
+    (record,) = Study.load(planned).records
+    assert record.response_text == response
+    assert record.timestamp.isoformat() == "2026-11-20T10:00:00.654321+09:00"
+
+
 def test_record_from_file_with_no_latency(planned, tmp_path):
     response = tmp_path / "resp.txt"
     response.write_text("ANSWER: 633", encoding="utf-8")

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Observation timestamps
+
+- CSV and native JSON imports reject ISO timestamps with meaningful precision beyond
+  microseconds or an invalid UTC offset such as `+09:60`. If any row fails, the batch
+  leaves the study's records intact.
+- Run records preserve the instant for historical time zones and explicit offsets
+  with seconds by storing the equivalent UTC timestamp.
+- Manual recording in the CLI and dashboard lets the operator correct an invalid
+  send time while retaining the response they have already entered. The dashboard
+  also keeps the form open if a stopwatch reading is too large to estimate a send time.
+
 ### Client versions and API-reported labels
 
 - Validation and reports flag a client-version change only when at least two known

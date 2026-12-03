@@ -555,6 +555,7 @@ def _api_values_section(a: Analysis) -> None:
                         f"{k} ({v})" for k, v in sorted(r.models.items())
                     )
                     or "—",
+                    "missing echoed effort": r.n_effort_missing,
                     "echoed effort ≠ sent": r.n_effort_mismatch,
                     "incomplete": ", ".join(
                         f"{k} ({v})" for k, v in sorted(r.incomplete_reasons.items())

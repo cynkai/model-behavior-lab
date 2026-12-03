@@ -326,7 +326,8 @@ mblab trend -s my-study --json
 ```
 
 Version labels are trimmed and remain case-sensitive. Missing labels and any spelling
-of `unknown` ignoring case share the unknown group. Each label includes all its
+of `unknown` ignoring case share the unknown group. Validation and reports flag a
+version change when at least two known versions occur. Each label includes all its
 observations, including returns to an earlier version. Each group shows observed
 counts, first and last sent times in UTC, and separate accuracy and task success
 denominators by condition. Distinct scored task counts accompany the rates, with
@@ -659,6 +660,10 @@ service tiers, and accuracy and task success by requested reasoning effort. Miss
 have their own group. JSON includes per-task coverage and counts of missing or mismatched
 reasoning-effort echoes. Overlapping collection windows can help explain why reading these
 groups as successive releases would be misleading. [Methodology](docs/methodology.md#api-reported-model-ids)
+
+`mblab analyze`, reports and the dashboard also show missing and mismatched effort
+echoes separately. For example, if the requested effort was `high`, a blank echo counts
+as missing and `low` counts as a mismatch. Per-run exports preserve the returned text.
 
 ### Token cost estimates
 

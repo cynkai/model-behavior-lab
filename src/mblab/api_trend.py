@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from typing import TypedDict
 
 from mblab.cohorts import Cohort, CohortCondition, CohortWindow, StudyTotals, collect_cohorts
+from mblab.records import observed_api_text, observed_client_version
 from mblab.schema import RunRecord
 from mblab.study import Study
 
@@ -36,21 +37,13 @@ class ApiTrend(StudyTotals):
     overlapping_models: list[list[str]]
 
 
-def _nonblank(value: str | None) -> str | None:
-    """Keep identifiers exactly as returned when there is an observable value."""
-    return value if value and value.strip() else None
-
-
 def _returned_model(record: RunRecord) -> str | None:
     reported = record.api_reported
-    return _nonblank(reported.model) if reported is not None else None
+    return observed_api_text(reported.model) if reported is not None else None
 
 
 def _sdk_version(record: RunRecord) -> str | None:
-    label = record.client_version
-    if label.strip().lower() in {"unknown", "openai-python unknown"}:
-        return None
-    return _nonblank(label)
+    return observed_client_version(record.client_version, "official_api")
 
 
 def _composition(values: Iterable[str | None]) -> Composition:
@@ -69,7 +62,7 @@ def _model_cohort(cohort: Cohort, efforts: dict[str, str]) -> ModelCohort:
     mismatched: Counter[str] = Counter()
     for record in cohort.records:
         reported = record.api_reported
-        echo = _nonblank(reported.reasoning_effort) if reported is not None else None
+        echo = observed_api_text(reported.reasoning_effort) if reported is not None else None
         if echo is None:
             missing[record.condition_id] += 1
         elif echo != efforts[record.condition_id]:
@@ -80,7 +73,9 @@ def _model_cohort(cohort: Cohort, efforts: dict[str, str]) -> ModelCohort:
         **cohort.window,
         "sdk_versions": _composition(_sdk_version(record) for record in cohort.records),
         "service_tiers": _composition(
-            _nonblank(record.api_reported.service_tier) if record.api_reported is not None else None
+            observed_api_text(record.api_reported.service_tier)
+            if record.api_reported is not None
+            else None
             for record in cohort.records
         ),
         "conditions": [

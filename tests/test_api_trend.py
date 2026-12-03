@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from mblab.analysis import analyze
 from mblab.api_trend import summarize_api_trend
 from mblab.plan import generate_plan
 from mblab.schema import ApiReported, ManualScoring, RunRecord
@@ -230,3 +231,98 @@ def test_registration_and_validation_gates_apply_to_api_trends(
         summarize_api_trend(api_study)
 
     assert "private-" not in str(caught.value)
+
+
+@pytest.mark.parametrize("blank", [None, "", " \t", "\u2003"])
+def test_blank_api_text_has_consistent_summary_meaning(api_study: Study, blank: str | None) -> None:
+    # Given one observed value and one blank, with raw API-value coverage on both runs.
+    api_study.records = [
+        _record(
+            api_study,
+            "L:T1:r1",
+            ApiReported(model="model", service_tier="default", reasoning_effort="low"),
+        ),
+        _record(
+            api_study,
+            "L:T1:r2",
+            ApiReported(
+                response_id="response-blank",
+                model=blank,
+                service_tier=blank,
+                reasoning_effort=blank,
+                incomplete_reason=blank,
+            ),
+        ),
+    ]
+    # When validating and analyzing the same local observations as api-trend.
+    analysis = analyze(api_study)
+    trend = summarize_api_trend(api_study)
+    # Then blanks are missing metadata, not additional values or effort mismatches.
+    low = analysis.api.set_index("condition_id").loc["L"]
+    assert low["models"] == {"model": 1}
+    assert low["n_effort_missing"] == 1
+    assert low["n_effort_mismatch"] == 0
+    assert low["incomplete_reasons"] == {}
+    assert low["n_api_values"] == 2
+    assert not {"api_model_changed", "api_service_tier_changed", "api_effort_mismatch"} & {
+        issue.code for issue in analysis.validation.warnings
+    }
+    unknown = trend["models"][-1]
+    assert unknown["returned_model"] is None
+    assert unknown["conditions"][0]["missing_echoed_effort"] == 1
+    assert unknown["conditions"][0]["mismatched_echoed_effort"] == 0
+    raw = next(
+        row
+        for row in json.loads(analysis.results.to_json(orient="records"))
+        if row["run_id"] == "L:T1:r2"
+    )
+    assert raw["api_model"] == blank
+    assert raw["api_service_tier"] == blank
+    assert raw["api_reasoning_effort"] == blank
+    assert raw["api_incomplete_reason"] == blank
+
+
+def test_nonblank_api_text_is_preserved_in_analysis(api_study: Study) -> None:
+    # Given padded nonblank values that differ from the exact requested effort.
+    api_study.records = [
+        _record(
+            api_study,
+            "L:T1:r1",
+            ApiReported(
+                model=" model ",
+                service_tier=" default ",
+                reasoning_effort=" low ",
+                incomplete_reason=" max_output_tokens ",
+            ),
+        ),
+    ]
+    # When producing the standard analysis.
+    analysis = analyze(api_study)
+    # Then nonblank strings keep their exact identity and genuine mismatches remain.
+    low = analysis.api.set_index("condition_id").loc["L"]
+    assert low["models"] == {" model ": 1}
+    assert low["n_effort_missing"] == 0
+    assert low["incomplete_reasons"] == {" max_output_tokens ": 1}
+    assert low["n_effort_mismatch"] == 1
+    assert "api_effort_mismatch" in {issue.code for issue in analysis.validation.warnings}
+
+
+@pytest.mark.parametrize(
+    "efforts, missing, mismatch",
+    [((), 0, 0), (("low",), 0, 0), ((None, "", " \t", "high", "low"), 3, 1)],
+)
+def test_analysis_separates_missing_and_mismatched_api_effort(
+    api_study: Study, efforts: tuple[str | None, ...], missing: int, mismatch: int
+) -> None:
+    # Given included responses with matching, absent or mismatched effort echoes.
+    runs = [run for run in api_study.require_plan().runs if run.condition_id == "L"]
+    api_study.records = [
+        _record(api_study, run.run_id, ApiReported(model="m", reasoning_effort=effort))
+        for run, effort in zip(runs, efforts, strict=False)
+    ]
+    # When summarizing API metadata for each registered condition.
+    analysis = analyze(api_study)
+    # Then missing echoes never count as mismatches, including an empty condition.
+    low = analysis.api.set_index("condition_id").loc["L"]
+    assert low["n_effort_missing"] == missing
+    assert low["n_effort_mismatch"] == mismatch

@@ -282,12 +282,16 @@ def test_unmatched_rates_identify_exact_pairs_in_stable_order(api_study, card):
         record(api_study, 1, model=None),
         record(api_study, 2, model="z"),
         record(api_study, 3, service_tier=None),
+        record(api_study, 4, model="  "),
+        record(api_study, 5, service_tier=""),
+        record(api_study, 6, model=" z "),
     ]
     payload = estimate_costs(api_study, card)
     # Then only exact returned identities and counts are exposed.
     assert payload["unmatched_rates"] == [
-        {"model": None, "service_tier": "default", "runs": 1},
-        {"model": "returned-model", "service_tier": None, "runs": 1},
+        {"model": None, "service_tier": "default", "runs": 2},
+        {"model": " z ", "service_tier": "default", "runs": 1},
+        {"model": "returned-model", "service_tier": None, "runs": 2},
         {"model": "z", "service_tier": "default", "runs": 2},
     ]
 

@@ -385,6 +385,10 @@ trimmed and labels remain case-sensitive. Missing labels and `unknown` in any ca
 share one unknown cohort. Each label gathers all its observations, including later
 returns to that version. A valid plan with no included records returns an empty cohort list.
 
+The environment summary and cross-study comparisons use the same version grouping.
+A change requires at least two known labels. The number of missing labels remains
+visible under `unknown` in version counts and in per-run validation warnings.
+
 Each cohort reports its included run count and first and last sent timestamps in UTC.
 Per-condition summaries retain independent accuracy and task success denominators.
 Accuracy uses scored completed responses, counting format failures as incorrect.
@@ -703,6 +707,13 @@ echoes, and scored task coverage. The study-wide counts include planned and reco
 runs because a pending run has no returned model. SDK and tier counts describe the
 collection conditions for each group. All computations use local records.
 
+Aggregate model IDs, service tiers, effort echoes and incomplete reasons use exact
+nonblank API text. Empty and whitespace-only values supply no label. In analysis
+JSON, `n_effort_missing` counts included runs without a nonblank echo, and
+`n_effort_mismatch` counts included runs with an echo different from the request.
+The SDK version counts group blank labels, `unknown`, and `openai-python unknown`
+as missing, ignoring case and surrounding whitespace for these placeholders.
+
 ### Token cost estimates
 
 `mblab cost -s STUDY --rates rates.json [--json]` is read-only and accepts official-API
@@ -727,6 +738,7 @@ when the two input rates are equal or input tokens are zero. Other missing or in
 usage remains unknown, as do missing reported model/tier values and unmatched rates.
 A reported total must equal input plus output, and reasoning tokens must fit within output.
 The output lists missing model/tier rate pairs and the number of affected records.
+In `unmatched_rates`, a blank or absent identifier is grouped under JSON `null`.
 A subtotal is null if none of its runs could be priced and is zero if measured usage
 at the supplied rates costs zero.
 

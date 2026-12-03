@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from mblab.plan import plan_integrity_errors
 from mblab.rates import RateCard
-from mblab.records import api_response_id, unplaced_records
+from mblab.records import api_response_id, observed_api_text, unplaced_records
 from mblab.schema import ExperimentDefinition, RunRecord
 from mblab.study import RECORDS_FILE, Study, StudyError, read_unrecorded_log
 
@@ -93,9 +93,10 @@ def _price(record: RunRecord, card: RateCard) -> Fraction | str:
     problem = usage.usage_problem
     if problem == "inconsistent_usage":
         return problem
-    if usage.model is None or usage.service_tier is None:
+    model, tier = observed_api_text(usage.model), observed_api_text(usage.service_tier)
+    if model is None or tier is None:
         return "unknown_rate"
-    rate = card.rates.get((usage.model, usage.service_tier))
+    rate = card.rates.get((model, tier))
     if rate is None:
         return "unknown_rate"
     cached = usage.cached_input_tokens
@@ -163,7 +164,7 @@ def estimate_costs(study: Study, card: RateCard) -> CostEstimate:
             else _price(record, card)
         )
         if result == "unknown_rate" and usage is not None:
-            unmatched[(usage.model, usage.service_tier)] += 1
+            unmatched[(observed_api_text(usage.model), observed_api_text(usage.service_tier))] += 1
         subtotals[record.condition_id].add(result)
         total.add(result)
     conditions: list[ConditionPayload] = [

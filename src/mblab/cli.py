@@ -13,8 +13,7 @@ import tempfile
 from collections import Counter
 from collections.abc import Callable
 from contextlib import nullcontext
-from datetime import datetime, timedelta
-from math import isfinite
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, TypeVar
 from urllib.parse import urlsplit
@@ -115,6 +114,7 @@ from mblab.study import (
     write_output_bytes,
 )
 from mblab.task_pack import TaskPack, definition_with_pack, load_task_pack
+from mblab.timestamps import estimate_sent_time, parse_aware_iso_time
 from mblab.trend import summarize_trend
 from mblab.validate import ValidationReport, validate_study, validation_summary
 
@@ -271,18 +271,9 @@ def _prompt_stopwatch() -> tuple[float | None, datetime]:
             return None, now
         try:
             seconds = parse_decimal(text, "stopwatch seconds")
+            return seconds, estimate_sent_time(seconds, now)
         except ValueError as exc:
             err_console.print(str(exc), style="red", markup=False)
-            continue
-        if not isfinite(seconds) or seconds < 0:
-            err_console.print("Enter finite, nonnegative stopwatch seconds.", style="red")
-            continue
-        try:
-            return seconds, now - timedelta(seconds=round(seconds))
-        except OverflowError:
-            err_console.print(
-                "Stopwatch seconds are too large to estimate the send time.", style="red"
-            )
 
 
 # -- commands: setup ---------------------------------------------------------------------
@@ -701,11 +692,13 @@ def record(
             show_default=False,
         )
     latency, sent_default = _prompt_stopwatch()
-    sent_text = typer.prompt("Time sent (ISO 8601)", default=sent_default.isoformat())
-    try:
-        sent_at = datetime.fromisoformat(sent_text.strip())
-    except ValueError:
-        raise StudyError(f"time sent {sent_text!r} is not ISO 8601") from None
+    while True:
+        sent_text = typer.prompt("Time sent (ISO 8601)", default=sent_default.isoformat())
+        try:
+            sent_at = parse_aware_iso_time(sent_text)
+            break
+        except ValueError as exc:
+            err_console.print(str(exc), style="red", markup=False)
     client_version = typer.prompt(
         "Client (app) version", default=(prev.client_version if prev else "unknown")
     )

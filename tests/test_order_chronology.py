@@ -30,6 +30,13 @@ def folded(minute: int, fold: int) -> datetime:
         ((folded(30, 0), datetime(2026, 11, 1, 5, 30, tzinfo=UTC)), None),
         (
             (
+                datetime(1910, 1, 2, 0, 9, 21, tzinfo=ZoneInfo("Europe/Paris")),
+                datetime(1910, 1, 2, 0, 0, 0, 1, tzinfo=UTC),
+            ),
+            OrderAdherence(1.0, 0, 1),
+        ),
+        (
+            (
                 datetime.min.replace(tzinfo=timezone(timedelta(hours=1))),
                 datetime.min.replace(tzinfo=UTC),
                 datetime.max.replace(tzinfo=timezone(-timedelta(hours=1))),

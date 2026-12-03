@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import os
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
 
@@ -72,6 +72,7 @@ from mblab.report import scoring_text
 from mblab.schema import RunPlan
 from mblab.stats import Interval
 from mblab.study import UNRECORDED_FILE, Study, StudyError, format_validation_error
+from mblab.timestamps import estimate_sent_time, parse_aware_iso_time
 
 SCOPE = (
     "These pages describe what the client displayed and how responses behaved in this sample. "
@@ -423,11 +424,9 @@ def _record_form(study: Study, a: Analysis, run_id: str, exists: bool) -> None:
     try:
         latency = parse_decimal(latency_text, "stopwatch seconds") if latency_text.strip() else None
         if sent_text.strip():
-            sent = datetime.fromisoformat(sent_text.strip())
+            sent = parse_aware_iso_time(sent_text)
         else:
-            sent = datetime.now().astimezone().replace(microsecond=0) - timedelta(
-                seconds=round(latency or 0)
-            )
+            sent = estimate_sent_time(latency, datetime.now().astimezone())
         record = build_record(
             run,
             d,

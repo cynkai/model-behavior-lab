@@ -43,6 +43,7 @@ from mblab.study import (
     rewrite_jsonl_lines,
     write_lock,
 )
+from mblab.timestamps import parse_iso_time
 
 PLAN_COLUMNS = [
     "run_id",
@@ -162,12 +163,7 @@ def parse_timezone(value: str | None) -> tzinfo | None:
 
 
 def parse_timestamp(value: str, default_tz: tzinfo | None) -> datetime:
-    try:
-        stamp = datetime.fromisoformat(value.strip())
-    except ValueError as exc:
-        raise ValueError(
-            f"timestamp {value!r} is not ISO 8601 (e.g. 2026-11-20T14:03:00+09:00)"
-        ) from exc
+    stamp = parse_iso_time(value)
     if stamp.tzinfo is not None:
         return stamp
     if default_tz is None:

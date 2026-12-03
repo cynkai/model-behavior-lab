@@ -29,7 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import (
@@ -45,6 +45,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from mblab import __version__
+from mblab.timestamps import record_time_input, storable_time
 
 #: The newest file format (``schema_version``) this version reads and writes.
 SCHEMA_VERSION = 1
@@ -824,6 +825,18 @@ class RunRecord(VersionedModel):
 
     # Reported by the official API (official_api records only).
     api_reported: ApiReported | None = None
+
+    @field_validator("timestamp", "recorded_at", mode="before")
+    @classmethod
+    def _timestamp_text(cls, value: object) -> object:
+        """Guard ISO precision before Pydantic discards unsupported fractional digits."""
+        return record_time_input(value) if isinstance(value, str) else value
+
+    @field_validator("timestamp", "recorded_at")
+    @classmethod
+    def _timestamp_offset(cls, value: datetime | None) -> datetime | None:
+        """Use UTC only for offsets that Pydantic JSON would round to whole minutes."""
+        return storable_time(value) if value is not None else None
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: Any) -> dict[str, Any]:

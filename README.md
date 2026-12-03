@@ -197,6 +197,11 @@ For CSV timestamps without a UTC offset, pass `--default-tz +09:00` or use a nam
 such as `--default-tz Asia/Seoul`. If a clock change repeats or skips a local time in a
 named zone, check the recorded time and put the explicit UTC offset in that row.
 
+Run records store send and recording times to the microsecond. An ISO timestamp
+ending in `.123456000Z` fits exactly. One ending in `.123456001Z` needs more
+precision and the import will identify the row so you can check the source. An offset
+with seconds, such as `+00:09:21`, is stored as the equivalent UTC time.
+
 ### Reusing local task packs
 
 Export a study's tasks, edit the pack if needed, and start a new study with them:

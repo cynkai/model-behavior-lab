@@ -144,6 +144,13 @@ by its UTC offset. Anything below 100% is
 reported, below 90% as a warning, and the report states the share next to "randomized
 order" and lists it among the limitations.
 
+Send and recording times in a run record have microsecond resolution. Recording and
+import reject ISO timestamps with nonzero digits beyond that resolution, since
+truncation can turn two distinct sends into a tie. A UTC offset with a fractional
+minute is converted to UTC before storage so it cannot shift a run in the ordering.
+If an older record already contains a truncated time, consult the original observation
+to recover the missing precision.
+
 **Confounders.** Each confounder in `experiment.yaml` can declare `recommended` values
 (memory `disabled`, tools `none`, notices `none`) and `per_run: true` for what can change
 with every response. A value outside the recommended ones is listed among the

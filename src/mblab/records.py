@@ -8,9 +8,16 @@ from collections.abc import Iterator
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from math import inf, isfinite
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, assert_never
 
-from mblab.schema import ExperimentDefinition, PlannedRun, ResponseStatus, RunPlan, RunRecord
+from mblab.schema import (
+    ExecutionMethod,
+    ExperimentDefinition,
+    PlannedRun,
+    ResponseStatus,
+    RunPlan,
+    RunRecord,
+)
 
 if TYPE_CHECKING:
     from mblab.study import Study
@@ -23,6 +30,20 @@ _DURATION_PART = re.compile(
 _UNIT_SECONDS = {"h": 3600, "시": 3600, "m": 60, "분": 60, "s": 1, "초": 1}
 #: "1,050" could be 1050 (thousands separator) or 1.050 (decimal comma).
 _GROUPED_THOUSANDS = re.compile(r"\d{1,3}(?:,\d{3})+")
+
+
+def observed_client_version(value: str, method: ExecutionMethod) -> str | None:
+    """Normalize missing labels and manual whitespace, retaining exact known SDK labels."""
+    label = value.strip()
+    if not label or label.lower() == "unknown":
+        return None
+    match method:
+        case "manual_ui":
+            return label
+        case "official_api":
+            return None if label.lower() == "openai-python unknown" else value
+        case unreachable:
+            assert_never(unreachable)
 
 
 def _decimal_text(text: str, what: str) -> str:

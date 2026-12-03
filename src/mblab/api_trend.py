@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from typing import TypedDict
 
 from mblab.cohorts import Cohort, CohortCondition, CohortWindow, StudyTotals, collect_cohorts
+from mblab.records import observed_client_version
 from mblab.schema import RunRecord
 from mblab.study import Study
 
@@ -47,10 +48,7 @@ def _returned_model(record: RunRecord) -> str | None:
 
 
 def _sdk_version(record: RunRecord) -> str | None:
-    label = record.client_version
-    if label.strip().lower() in {"unknown", "openai-python unknown"}:
-        return None
-    return _nonblank(label)
+    return observed_client_version(record.client_version, "official_api")
 
 
 def _composition(values: Iterable[str | None]) -> Composition:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from mblab.cohorts import CohortCondition, CohortWindow, StudyTotals, collect_cohorts
+from mblab.records import observed_client_version
 from mblab.schema import RunRecord
 from mblab.study import Study
 
@@ -18,8 +19,7 @@ class Trend(StudyTotals):
 
 
 def _client_version(record: RunRecord) -> str | None:
-    label = record.client_version.strip()
-    return label if label and label.lower() != "unknown" else None
+    return observed_client_version(record.client_version, "manual_ui")
 
 
 def summarize_trend(study: Study) -> Trend:

@@ -9,6 +9,7 @@ template defined here, so the wording can be reviewed in one place.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Literal
@@ -19,8 +20,13 @@ from pydantic import ValidationError
 from mblab.agreement import TaskAgreement, summarize_agreement
 from mblab.formatting import confidence_label, exact_percentage
 from mblab.plan import diff_snapshots
-from mblab.records import analysis_exclusions, duplicate_api_response_runs, unplaced_records
-from mblab.schema import AnalysisPlan, ExperimentDefinition, RunPlan, RunRecord
+from mblab.records import (
+    analysis_exclusions,
+    duplicate_api_response_runs,
+    observed_client_version,
+    unplaced_records,
+)
+from mblab.schema import AnalysisPlan, ExecutionMethod, ExperimentDefinition, RunPlan, RunRecord
 from mblab.scoring import score_record
 from mblab.stats import (
     Interval,
@@ -1329,6 +1335,12 @@ def hypothesis_tallies(analysis: Analysis) -> list[HypothesisTally]:
 # -- environment, limitations, claims ----------------------------------------------------
 
 
+def client_version_counts(versions: Iterable[str], method: ExecutionMethod) -> dict[str, int]:
+    """Count observed versions and retain the number of records without one."""
+    counts = Counter(observed_client_version(version, method) or "unknown" for version in versions)
+    return dict(sorted(counts.items()))
+
+
 def describe_environment(study: Study, results: pd.DataFrame) -> dict[str, Any]:
     definition = study.definition
     env: dict[str, Any] = {
@@ -1346,7 +1358,9 @@ def describe_environment(study: Study, results: pd.DataFrame) -> dict[str, Any]:
     }
     if results.empty:
         return env
-    env["client_versions"] = dict(Counter(results["client_version"]))
+    env["client_versions"] = client_version_counts(
+        results["client_version"], definition.execution_method
+    )
     # Keep the recorded offset and use its spelling to break ties at the same instant.
     stamps = sorted(results["timestamp"], key=lambda stamp: (datetime.fromisoformat(stamp), stamp))
     env["first_run"], env["last_run"] = stamps[0], stamps[-1]
@@ -1546,12 +1560,17 @@ def build_limitations(analysis: Analysis) -> list[Limitation]:
     pending = int((inc["score_status"] == "pending_manual").sum())
     if pending:
         out.append(Limitation("data", f"{pending} response(s) still await manual grading."))
-    if len(set(inc["client_version"])) > 1:
+    versions = {
+        version
+        for value in inc["client_version"]
+        if (version := observed_client_version(value, d.execution_method)) is not None
+    }
+    if len(versions) > 1:
         out.append(
             Limitation(
                 "data",
                 "The client version changed during the experiment: "
-                + ", ".join(sorted(set(inc["client_version"])))
+                + ", ".join(sorted(versions))
                 + ".",
             )
         )

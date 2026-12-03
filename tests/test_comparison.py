@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from mblab.analysis import analyze
 from mblab.comparison import compare_studies
 from mblab.plan import generate_plan
 from mblab.schema import ExperimentDefinition, RunPlan
@@ -115,6 +116,29 @@ def test_returns_null_rates_when_neither_study_has_observations(
             assert condition[side]["success_denominator"] == 0
             assert condition[side]["scored_tasks"] == 0
     json.dumps(result, allow_nan=False)
+
+
+def test_client_version_counts_group_missing_labels_and_preserve_raw_observations(
+    tmp_path: Path, definition: ExperimentDefinition, plan: RunPlan
+) -> None:
+    labels = [" v1 ", "v1", " UNKNOWN ", "  ", "excluded-version"]
+    records = [
+        make_record(
+            definition,
+            plan,
+            run.run_id,
+            client_version=label,
+            protocol_deviation="wrong setting" if label == "excluded-version" else None,
+        )
+        for run, label in zip(plan.runs, labels, strict=False)
+    ]
+    study = Study(tmp_path, definition, plan, records, [])
+    summary = analyze(study)
+    result = compare_studies(study, replace(study, root=tmp_path / "other"))
+
+    assert summary.environment["client_versions"] == {"v1": 2, "unknown": 2, "excluded-version": 1}
+    assert result["left"]["client_versions"] == {"v1": 2, "unknown": 2}
+    assert summary.results["client_version"].tolist() == labels
 
 
 def test_omits_pending_manual_grades_from_both_denominators(manual_study: Path) -> None:

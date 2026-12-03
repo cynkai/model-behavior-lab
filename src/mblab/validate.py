@@ -23,6 +23,7 @@ from mblab.records import (
     duplicate_api_response_runs,
     identity_conflicts,
     included_completions,
+    observed_client_version,
     unplaced_records,
 )
 from mblab.schema import ManualGrade, RunRecord
@@ -455,7 +456,7 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
                 rec.run_id,
             )
 
-        if rec.client_version.strip().lower() == "unknown":
+        if observed_client_version(rec.client_version, study.definition.execution_method) is None:
             report.add(
                 "warning", "unknown_client_version", f"Run {rec.run_id}: client version unknown."
             )
@@ -533,12 +534,16 @@ def _check_dataset_level(study: Study, report: ValidationReport) -> None:
             "Synthetic records found in a study that is not marked demo: true.",
         )
 
-    versions = Counter(r.client_version for r in records)
+    method = study.definition.execution_method
+    versions = Counter(observed_client_version(record.client_version, method) for record in records)
+    versions.pop(None, None)
     if len(versions) > 1:
         ordered = sorted(records, key=lambda r: _instant(r.timestamp))
         first_seen: dict[str, datetime] = {}
         for rec in ordered:
-            first_seen.setdefault(rec.client_version, rec.timestamp)
+            version = observed_client_version(rec.client_version, method)
+            if version is not None:
+                first_seen.setdefault(version, rec.timestamp)
         listing = ", ".join(
             f"{v} (from {first_seen[v].date().isoformat()}, {versions[v]} runs)" for v in first_seen
         )

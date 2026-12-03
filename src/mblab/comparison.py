@@ -6,7 +6,12 @@ from collections import Counter
 from datetime import datetime
 from typing import TypedDict
 
-from mblab.analysis import AnalysisSettings, build_results, summarize_conditions
+from mblab.analysis import (
+    AnalysisSettings,
+    build_results,
+    client_version_counts,
+    summarize_conditions,
+)
 from mblab.comparison_protocol import check_comparable, utc_send_time
 from mblab.study import Study
 from mblab.validate import ValidationReport
@@ -101,7 +106,9 @@ def summarize_study(
         "platform": definition.platform,
         "first_recorded_at": min(timestamps).isoformat() if timestamps else None,
         "last_recorded_at": max(timestamps).isoformat() if timestamps else None,
-        "client_versions": dict(sorted(Counter(included["client_version"]).items())),
+        "client_versions": client_version_counts(
+            included["client_version"], definition.execution_method
+        ),
         "warnings": dict(sorted(Counter(issue.code for issue in validation.warnings).items())),
         "planned_runs": sum(item["planned_runs"] for item in counts.values()),
         "recorded_runs": sum(item["recorded_runs"] for item in counts.values()),

@@ -23,6 +23,8 @@ htmlcov/
 studies/
 demo-study/
 my-study/
+# `mblab pilot` writes <study>-pilot/ next to the study (e.g. my-study-pilot/).
+*-pilot/
 *.local.*
 
 # OS / editors

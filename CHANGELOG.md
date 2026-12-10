@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Repository hygiene
+
+- `.gitignore` covers `<study>-pilot/` directories, so a pilot created next to
+  `my-study/` as the protocol describes is not committed by accident.
+
 ### Personal data and secret scan
 
 - `mblab validate` also flags Korean landline numbers written with separators,

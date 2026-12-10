@@ -4,6 +4,11 @@
 
 ### Observation timestamps
 
+- Timestamps with a fraction on the hour or minute, such as `2026-07-01T12.5` or
+  `12:30,5`, are rejected with a message asking for seconds. Python 3.13 and earlier
+  read such a fraction as part of a second (`T12.5` became `12:00:00.5`, not 12:30),
+  and Python 3.14 refused it, so the same input gave different results by version.
+- CI tests Python 3.14.
 - CSV and native JSON imports reject ISO timestamps with meaningful precision beyond
   microseconds or an invalid UTC offset such as `+09:60`. If any row fails, the batch
   leaves the study's records intact.

@@ -52,8 +52,6 @@ def test_parser_rejects_invalid_offset_when_components_would_be_normalized(offse
         "2026W273T120000.123456000+01:02:03.400000000",
         "2026-07-01 12:00:00",
         "2026-07-01",
-        "2026-07-01T12.123456000+09",
-        "2026-07-01T12:00,123456000-01:02:03",
     ],
 )
 def test_parser_preserves_exact_supported_values_when_extra_fraction_digits_are_zero(
@@ -63,6 +61,28 @@ def test_parser_preserves_exact_supported_values_when_extra_fraction_digits_are_
     expected = datetime.fromisoformat(value.strip())
     # When parsing, then the date, time and offset remain intact.
     assert parse_iso_time(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "2026-07-01T12.5",
+        "2026-07-01T12.123456000+09",
+        "2026-07-01T12:30,5Z",
+        "2026-07-01T12:00,123456000-01:02:03",
+        "20260701T1230.5+0900",
+        "2026-07-01T12:00:00+09.5",
+        "2026-07-01T12:00:00-09:30,5",
+    ],
+)
+def test_parser_rejects_fraction_of_an_hour_or_minute(value: str) -> None:
+    # Given a fraction on the hour or minute, which Python 3.13 and earlier read as
+    # a fraction of a second (T12.5 became 12:00:00.5 instead of 12:30).
+    # When parsing, then it is refused on every Python version.
+    with pytest.raises(TimestampInputError, match="fraction of an hour or minute"):
+        parse_iso_time(value)
+    with pytest.raises(TimestampInputError, match="fraction of an hour or minute"):
+        record_time_input(value)
 
 
 @pytest.mark.parametrize("sign", ["+", "-"])

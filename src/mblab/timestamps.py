@@ -33,7 +33,12 @@ def _checked_iso_parts(value: str) -> re.Match[str] | None:
     if matched is None:
         return None
     for component in (matched["clock"], matched["offset"] or ""):
-        whole, _, fraction = component.replace(",", ".").partition(".")
+        whole, separator, fraction = component.replace(",", ".").partition(".")
+        # ISO 8601 lets a fraction follow the hour or minute (T12.5 is 12:30). CPython 3.13
+        # and earlier read it as a fraction of a second instead, and 3.14 rejects it, so
+        # refuse it everywhere rather than store a different time.
+        if separator and len(whole.lstrip("+-\u2212").replace(":", "")) < 6:
+            raise TimestampInputError(value, "has a fraction of an hour or minute; give seconds")
         if fraction[6:].strip("0"):
             raise TimestampInputError(value, "has precision finer than one microsecond")
         if whole.startswith(("+", "-", "\u2212")):

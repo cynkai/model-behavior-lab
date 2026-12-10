@@ -793,7 +793,8 @@ The full write-up is [docs/methodology.md](docs/methodology.md).
   It checks readable records and grades even if the plan is missing or a run is
   unregistered. It scans recorded prompts, responses, model labels and their locations,
   thinking text, recorder IDs, notes, protocol deviations, grader IDs and grading notes
-  for patterns such as e-mail addresses, phone numbers, card numbers and API keys.
+  for patterns such as e-mail addresses, phone numbers, registration and card numbers,
+  private keys, and API keys or tokens.
   It also scans API-reported strings, including refusals and errors, and top-level
   text fields in `api-unrecorded.jsonl`.
   Validation messages mask detected values. Review the original files and generated

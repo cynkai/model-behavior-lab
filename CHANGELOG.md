@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Performance
+
+- Bootstrap intervals draw their resampling indices in bulk from the same
+  Mersenne Twister state `random.Random` uses, instead of one Python call per
+  draw. Seeded intervals are bit-for-bit unchanged. On a synthetic 4,796-run
+  study `mblab report` went from 19.5 s to 6.4 s.
+
 ### Personal data and secret scan
 
 - `mblab validate` also flags Korean landline numbers written with separators,

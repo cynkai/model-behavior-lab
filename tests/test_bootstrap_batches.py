@@ -90,14 +90,14 @@ def test_sample_allocations_fit_budget_or_one_row(
     monkeypatch: pytest.MonkeyPatch, budget: int, size: int
 ) -> None:
     monkeypatch.setattr(stats, "_BOOTSTRAP_ELEMENTS", budget)
-    original = np.fromiter
+    original = stats._random_doubles
     counts: list[int] = []
 
-    def tracked(iterable, dtype, count):
+    def tracked(rng: random.Random, count: int) -> NDArray[np.float64]:
         counts.append(count)
-        return original(iterable, dtype=dtype, count=count)
+        return original(rng, count)
 
-    monkeypatch.setattr(np, "fromiter", tracked)
+    monkeypatch.setattr(stats, "_random_doubles", tracked)
     stats._bootstrap_samples(np.arange(size, dtype=float), random.Random(5), 11, median=True)
     assert len(counts) > 1
     assert sum(counts) == size * 11
@@ -134,14 +134,14 @@ def test_public_bootstraps_allocate_bounded_batches(
     monkeypatch: pytest.MonkeyPatch, call: Callable[[], stats.Interval | None]
 ) -> None:
     monkeypatch.setattr(stats, "_BOOTSTRAP_ELEMENTS", 13)
-    original = np.fromiter
+    original = stats._random_doubles
     counts: list[int] = []
 
-    def tracked(iterable, dtype, count):
+    def tracked(rng: random.Random, count: int) -> NDArray[np.float64]:
         counts.append(count)
-        return original(iterable, dtype=dtype, count=count)
+        return original(rng, count)
 
-    monkeypatch.setattr(np, "fromiter", tracked)
+    monkeypatch.setattr(stats, "_random_doubles", tracked)
     assert call() is not None
     assert len(counts) > 3
     assert max(counts) <= 13

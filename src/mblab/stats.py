@@ -111,6 +111,29 @@ def stratified_newcombe(
     return Interval(diff, max(-1.0, low), min(1.0, high))
 
 
+def _random_doubles(rng: random.Random, count: int) -> NDArray[np.float64]:
+    """Return the next ``count`` values of ``rng.random()`` and advance ``rng`` past them.
+
+    ``random.Random`` is MT19937 and builds each double from two 32-bit outputs as
+    ``((a >> 5) * 2**26 + (b >> 6)) / 2**53``. numpy's MT19937 takes the same state,
+    so the identical sequence is produced in bulk instead of one Python call per draw.
+    """
+    if count == 0:
+        return np.empty(0)
+    version, internal, gauss_next = rng.getstate()
+    bit_generator = np.random.MT19937()
+    bit_generator.state = {
+        "bit_generator": "MT19937",
+        "state": {"key": np.array(internal[:-1], dtype=np.uint32), "pos": internal[-1]},
+    }
+    words = bit_generator.random_raw(2 * count).reshape(count, 2)
+    high = (words[:, 0] >> np.uint64(5)).astype(np.float64)
+    low = (words[:, 1] >> np.uint64(6)).astype(np.float64)
+    state = bit_generator.state["state"]
+    rng.setstate((version, (*(int(k) for k in state["key"]), int(state["pos"])), gauss_next))
+    return (high * 67108864.0 + low) * (1.0 / 9007199254740992.0)
+
+
 def _bootstrap_samples(
     values: NDArray[np.float64], rng: random.Random, resamples: int, *, median: bool
 ) -> NDArray[np.float64]:
@@ -121,9 +144,8 @@ def _bootstrap_samples(
     for start in range(0, resamples, batch_rows):
         rows = min(batch_rows, resamples - start)
         count = rows * values.size
-        indices = np.fromiter(
-            (int(rng.random() * values.size) for _ in range(count)), dtype=np.intp, count=count
-        ).reshape(rows, values.size)
+        indices = (_random_doubles(rng, count) * values.size).astype(np.intp)
+        indices = indices.reshape(rows, values.size)
         reduced[start : start + rows] = reducer(values[indices], axis=1)
     return reduced
 

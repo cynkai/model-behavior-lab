@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Personal data and secret scan
+
+- `mblab validate` also flags Korean landline numbers written with separators,
+  foreign registration numbers, PEM private keys, JSON Web Tokens, Stripe keys,
+  GitHub refresh tokens, GitLab, Hugging Face and npm tokens, Google OAuth access
+  tokens and Slack webhook URLs. Diagnostics that quote recorded text redact the same
+  spans. Plain digit runs and public keys are still not flagged.
+
 ### Observation timestamps
 
 - CSV and native JSON imports reject ISO timestamps with meaningful precision beyond

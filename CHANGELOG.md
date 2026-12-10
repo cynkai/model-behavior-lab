@@ -9,6 +9,11 @@
   draw. Seeded intervals are bit-for-bit unchanged. On a synthetic 4,796-run
   study `mblab report` went from 19.5 s to 6.4 s.
 
+### Repository hygiene
+
+- `.gitignore` covers `<study>-pilot/` directories, so a pilot created next to
+  `my-study/` as the protocol describes is not committed by accident.
+
 ### Personal data and secret scan
 
 - `mblab validate` also flags Korean landline numbers written with separators,

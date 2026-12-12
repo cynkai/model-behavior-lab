@@ -455,6 +455,13 @@ Everything is a local file. There is no database and no server-side component.
   and `mblab run-api` checks it before preview and again before sending. In reports and
   `mblab analyze --json FILE`, a planned run is missing when no readable row bears
   its ID. A duplicate or invalid row can be present without contributing an outcome.
+- **Keep the registered selections.** Changing a condition's default or per-message
+  selection, a picker label or a reasoning effort in `experiment.yaml` pauses
+  collection. Analysis and scored exports leave out records for the affected
+  conditions. A change to the study identity, service, platform, execution method
+  or API request settings affects all conditions. Run `mblab validate` and restore
+  the registered settings to include the records again. The original files stay intact.
+  Use a separate study to collect data under new settings.
 - **Records must fit the plan.** Imports refuse a record whose run is not planned or
   whose experiment, condition, selections, task, or repetition differ from the plan, so
   pilot records (run ids `pilot:…`) or another study's file cannot slip in. Analysis

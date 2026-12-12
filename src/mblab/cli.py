@@ -74,7 +74,7 @@ from mblab.manifest import (
     create_manifest,
 )
 from mblab.pilot import PILOT_BANNER, create_pilot_study, summarize_labels
-from mblab.plan import generate_plan
+from mblab.plan import generate_plan, registered_definition
 from mblab.privacy import redact_text
 from mblab.provenance import code_version
 from mblab.rates import load_rate_card
@@ -506,11 +506,12 @@ def status(study: StudyOpt = Path(".")) -> None:
     s = Study.load(study)
     plan_ = s.require_plan()
     definition = s.definition
+    registered = registered_definition(plan_) or definition
     console.print(
         Text.assemble(
             (definition.title, "bold"),
-            f" — {definition.experiment_id} v{definition.experiment_version}"
-            f" ({definition.execution_method}, {definition.platform})",
+            f" — {registered.experiment_id} v{registered.experiment_version}"
+            f" ({registered.execution_method}, {registered.platform})",
         )
     )
     if s.is_synthetic():
@@ -531,11 +532,11 @@ def status(study: StudyOpt = Path(".")) -> None:
     table = Table(
         "condition", "default", "per-message", "recorded", "excluded", *(["held"] if api else [])
     )
-    for cond in definition.conditions:
+    for cond in registered.conditions:
         table.add_row(
             Text(cond.id),
-            Text(definition.option_label(cond.model_selection)),
-            Text(definition.option_label(cond.message_override)),
+            Text(registered.option_label(cond.model_selection)),
+            Text(registered.option_label(cond.message_override)),
             f"{recorded[cond.id]}/{planned[cond.id]}",
             str(excluded[cond.id]),
             *([str(held_by_condition[cond.id])] if api else []),
@@ -1111,7 +1112,7 @@ def _print_api_table(a: Analysis) -> None:
     for r in a.api.itertuples():
         table.add_row(
             r.condition_id,
-            str(r.requested_effort),
+            r.requested_effort or "—",
             f"{r.n_api_values}/{r.n_included}",
             ", ".join(f"{k} ({v})" for k, v in sorted(r.models.items())) or "—",
             f"{r.n_effort_missing} / {r.n_effort_mismatch}",

@@ -43,7 +43,7 @@ from mblab import __version__
 from mblab.definition_yaml import parse_yaml_mapping, read_yaml_text
 from mblab.errors import StudyError
 from mblab.import_json import parse_import_json
-from mblab.plan import plan_integrity_errors, undefined_plan_runs
+from mblab.plan import incompatible_conditions, plan_integrity_errors, undefined_plan_runs
 from mblab.schema import ExperimentDefinition, ManualGrade, RunPlan, RunRecord
 
 DEFINITION_FILE = "experiment.yaml"
@@ -566,6 +566,13 @@ class Study:
             raise StudyError(
                 "Registered conditions or tasks are missing from experiment.yaml. "
                 "See `mblab validate` for the affected runs."
+            )
+        changed = incompatible_conditions(plan, self.definition)
+        if changed:
+            raise StudyError(
+                "Study or condition settings changed after plan.json was generated "
+                f"({', '.join(sorted(changed))}). Please restore the planned definition "
+                "before collecting observations."
             )
         return plan
 

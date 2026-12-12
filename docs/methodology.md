@@ -80,7 +80,16 @@ basis. Generated text follows fixed wording rules:
   changed path (for example `tasks[T5].scoring.expected`), and lists the records
   collected under a changed definition. Prompts are compared with the prompt in the
   snapshot, not with the current file. Reports name the changed paths among the
-  limitations as a possible post-hoc change; every run is scored with the current file.
+  limitations as a possible post-hoc change. Each eligible run is scored with the
+  current file.
+- A condition ID identifies the registered default and per-message selections,
+  including the picker labels and any requested reasoning efforts. Removing a
+  condition or changing these settings makes its records ineligible until restored.
+  Changing the experiment ID or version, service, platform, execution method, API
+  model or output limit affects every condition. Coverage still counts the records
+  as present. Collection stops to avoid mixing protocols. Edits to titles, observed
+  label aliases or scoring rules remain visible in the definition comparison and
+  do not change which selection was used.
 - Records must belong to the plan. Imports refuse a record whose run is not planned or
   whose experiment, condition, selections, task, or repetition differ from its plan
   entry, and analysis leaves out any such record already in `records.jsonl`, as well as

@@ -22,7 +22,7 @@ from pydantic import ValidationError
 
 from mblab.agreement import TaskAgreement, summarize_agreement
 from mblab.formatting import confidence_label, exact_percentage
-from mblab.plan import diff_snapshots
+from mblab.plan import diff_snapshots, registered_definition
 from mblab.records import (
     analysis_exclusions,
     duplicate_api_response_runs,
@@ -576,8 +576,17 @@ def summarize_conditions(
     latency_method: str | None,
 ) -> pd.DataFrame:
     planned = Counter(r.condition_id for r in plan.runs) if plan else Counter()
+    registered = registered_definition(plan) or definition
+    selections = {
+        c.id: (
+            registered.option_label(c.model_selection),
+            registered.option_label(c.message_override),
+        )
+        for c in registered.conditions
+    }
     rows = []
     for cond in definition.conditions:
+        default, override = selections.get(cond.id, ("—", "—"))
         all_rows = results[results["condition_id"] == cond.id]
         inc = all_rows[~all_rows["excluded"]]
         scored = _scored(inc)
@@ -605,8 +614,8 @@ def summarize_conditions(
                 "condition_id": cond.id,
                 "label": cond.label or cond.display(),
                 "role": cond.role,
-                "model_selection": definition.option_label(cond.model_selection),
-                "message_override": definition.option_label(cond.message_override),
+                "model_selection": default,
+                "message_override": override,
                 "n_planned": planned[cond.id],
                 "n_recorded": len(all_rows),
                 "n_excluded": int(all_rows["excluded"].sum()),
@@ -784,6 +793,10 @@ def summarize_api(study: Study, results: pd.DataFrame) -> pd.DataFrame:
     definition = study.definition
     if definition.execution_method != "official_api":
         return pd.DataFrame(columns=columns)
+    registered = registered_definition(study.plan) or definition
+    efforts = {
+        c.id: registered.option(c.model_selection).reasoning_effort for c in registered.conditions
+    }
     unplaced = {run_id for ids in unplaced_records(study).values() for run_id in ids}
     omitted = unplaced | duplicate_api_response_runs(
         study, include_excluded=True, unplaced=unplaced
@@ -799,7 +812,7 @@ def summarize_api(study: Study, results: pd.DataFrame) -> pd.DataFrame:
     rows = []
     for cond in definition.conditions:
         sub = inc[inc["condition_id"] == cond.id] if not inc.empty else inc
-        requested = definition.option(cond.model_selection).reasoning_effort
+        requested = efforts.get(cond.id)
         echoes = _api_text_counts(sub["api_reasoning_effort"])
         n_echoed = echoes.total()
         usable_tokens = sub[sub["token_usage_problem"].isna()]

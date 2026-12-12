@@ -10,6 +10,7 @@ from decimal import Decimal, InvalidOperation
 from math import inf, isfinite
 from typing import TYPE_CHECKING, Any, assert_never
 
+from mblab.plan import incompatible_conditions
 from mblab.schema import (
     Confounder,
     ExecutionMethod,
@@ -214,10 +215,12 @@ def unplaced_records(study: Study) -> dict[str, list[str]]:
     A record is left out of every number if its run is not planned (or its task is no
     longer defined), if it disagrees with its plan entry on the experiment, condition,
     selections, task, or repetition (a record from another study or a pilot, or an
-    edited condition), or if the run has more than one record (no copy is preferred
+    edited condition), if the working settings no longer describe the registered
+    condition, or if the run has more than one record (no copy is preferred
     over another). `mblab validate` reports each of these as an error.
     """
     plan_runs = study.plan.by_run_id() if study.plan else {}
+    incompatible = incompatible_conditions(study.plan, study.definition)
     task_ids = {t.id for t in study.definition.tasks}
     copies = Counter(r.run_id for r in study.records)
     out: dict[str, list[str]] = {}
@@ -229,6 +232,8 @@ def unplaced_records(study: Study) -> dict[str, list[str]]:
             reason = "several records for one run"
         elif identity_conflicts(rec, run):
             reason = "identity differs from the plan"
+        elif run.condition_id in incompatible:
+            reason = "condition settings differ from the registered plan"
         else:
             continue
         out.setdefault(reason, []).append(rec.run_id)

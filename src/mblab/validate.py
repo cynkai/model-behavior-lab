@@ -16,7 +16,14 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Final, Literal, TypedDict
 
-from mblab.plan import diff_snapshots, plan_integrity_errors, planned_prompt, undefined_plan_runs
+from mblab.plan import (
+    diff_snapshots,
+    incompatible_conditions,
+    plan_integrity_errors,
+    planned_prompt,
+    registered_definition,
+    undefined_plan_runs,
+)
 from mblab.privacy import redact_text, scan_text
 from mblab.records import (
     api_status_mismatch,
@@ -362,6 +369,16 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
     # -- records ------------------------------------------------------------------
     planned = plan.by_run_id()
     seen = Counter(r.run_id for r in study.records)
+    changed = incompatible_conditions(plan, definition)
+    affected = {run.condition_id for run in plan.runs if run.run_id in seen} & changed
+    if affected:
+        report.add(
+            "error",
+            "condition_definition_mismatch",
+            "Study or selection settings differ from registration for conditions "
+            f"{_listed(sorted(affected))}. Analysis leaves out their records. "
+            "Restore the planned definition in experiment.yaml to include them.",
+        )
     for run_id, count in seen.items():
         if count > 1:
             report.add(
@@ -585,7 +602,7 @@ def _check_dataset_level(study: Study, report: ValidationReport) -> None:
 
 def _check_api_records(study: Study, report: ValidationReport) -> None:
     """official_api studies: API-reported values are present and consistent with the request."""
-    definition = study.definition
+    definition = registered_definition(study.plan) or study.definition
     if definition.execution_method != "official_api":
         return
     duplicates = duplicate_api_response_runs(study)

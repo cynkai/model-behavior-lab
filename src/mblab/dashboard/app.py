@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import os
 import sys
+from collections import Counter
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
@@ -68,6 +69,7 @@ from mblab.formatting import (
     tokens,
 )
 from mblab.pilot import PILOT_BANNER
+from mblab.plan import registered_definition
 from mblab.provenance import code_version
 from mblab.records import build_record, condition_instructions, next_pending, parse_decimal
 from mblab.report import scoring_text
@@ -136,10 +138,12 @@ def _banner(a: Analysis) -> None:
 
 def page_overview(study: Study, a: Analysis) -> None:
     d = a.definition
+    registered = registered_definition(a.plan) or d
     st.title(md_text(d.title))
     st.caption(
-        f"`{d.experiment_id}` v{md_text(d.experiment_version)} · service: {md_text(d.service)} "
-        f"· platform: {md_text(d.platform)} · method: {d.execution_method}"
+        f"`{registered.experiment_id}` v{md_text(registered.experiment_version)} "
+        f"· service: {md_text(registered.service)} · platform: {md_text(registered.platform)} "
+        f"· method: {registered.execution_method}"
     )
     _banner(a)
     coverage = a.coverage
@@ -172,24 +176,21 @@ def page_overview(study: Study, a: Analysis) -> None:
             "the service."
         )
     st.subheader("Collection progress")
-    progress = a.conditions[
+    planned = Counter(run.condition_id for run in a.plan.runs) if a.plan else Counter()
+    recorded = Counter(a.results["condition_id"])
+    excluded = Counter(a.results.loc[a.results["excluded"], "condition_id"])
+    progress = pd.DataFrame(
         [
-            "condition_id",
-            "model_selection",
-            "message_override",
-            "n_planned",
-            "n_recorded",
-            "n_excluded",
+            {
+                "condition": cond.id,
+                "default": registered.option_label(cond.model_selection),
+                "per-message": registered.option_label(cond.message_override),
+                "planned": planned[cond.id],
+                "included + protocol exclusions": recorded[cond.id],
+                "excluded": excluded[cond.id],
+            }
+            for cond in registered.conditions
         ]
-    ].rename(
-        columns={
-            "condition_id": "condition",
-            "model_selection": "default",
-            "message_override": "per-message",
-            "n_planned": "planned",
-            "n_recorded": "included + protocol exclusions",
-            "n_excluded": "excluded",
-        }
     )
     _table(progress)
     env = a.environment
@@ -235,6 +236,7 @@ def page_record(study: Study, a: Analysis) -> None:
         return
     api = d.execution_method == "official_api"
     api_blocked = False
+    plan_labels = d
     try:
         if api:
             api_runner.check_api_study(study)
@@ -250,6 +252,7 @@ def page_record(study: Study, a: Analysis) -> None:
             return
         st.error(f"API collection is blocked. {md_text(exc)}")
         api_blocked = True
+        plan_labels = registered_definition(plan) or d
     record_status = {r.run_id: "excluded" if r.excluded else "recorded" for r in study.records}
     for ids in a.left_out.values():
         record_status.update(dict.fromkeys(ids, "invalid record"))
@@ -262,8 +265,8 @@ def page_record(study: Study, a: Analysis) -> None:
                 "#": run.sequence,
                 "run": run.run_id,
                 "block": run.block,
-                "default": d.option_label(run.model_selection),
-                "per-message": d.option_label(run.message_override),
+                "default": plan_labels.option_label(run.model_selection),
+                "per-message": plan_labels.option_label(run.message_override),
                 "task": run.task_id,
                 "status": record_status.get(
                     run.run_id, "held back" if run.run_id in held_ids else missing_status
@@ -555,7 +558,7 @@ def _api_values_section(a: Analysis) -> None:
             [
                 {
                     "condition": r.condition_id,
-                    "effort sent": r.requested_effort,
+                    "effort sent": r.requested_effort or "—",
                     "runs with API values": f"{r.n_api_values}/{r.n_included}",
                     "model id(s) reported": ", ".join(
                         f"{k} ({v})" for k, v in sorted(r.models.items())

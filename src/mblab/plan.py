@@ -73,6 +73,53 @@ def plan_integrity_errors(plan: RunPlan) -> list[str]:
     return errors
 
 
+def registered_definition(plan: RunPlan | None) -> ExperimentDefinition | None:
+    """Read historical settings only from a snapshot matching its registered hash."""
+    if plan is None:
+        return None
+    try:
+        original = ExperimentDefinition.model_validate(plan.definition_snapshot)
+    except ValidationError:
+        return None
+    return original if original.sha256() == plan.definition_sha256 else None
+
+
+def incompatible_conditions(plan: RunPlan | None, current: ExperimentDefinition) -> set[str]:
+    """Registered assignments that cannot be interpreted under the working settings."""
+    if plan is None or plan.definition_sha256 == current.sha256():
+        return set()
+    original = registered_definition(plan)
+    if original is None:
+        # The registration itself is invalid. Validation reports the specific damage.
+        return {run.condition_id for run in plan.runs}
+    if (
+        original.experiment_id != current.experiment_id
+        or original.experiment_version != current.experiment_version
+        or original.service != current.service
+        or original.platform != current.platform
+        or original.execution_method != current.execution_method
+        or original.api != current.api
+    ):
+        return {c.id for c in original.conditions}
+
+    # Selection labels identify settings in the client. Observed aliases, condition
+    # descriptions and scoring rules may be edited without changing what was selected.
+    options = {o.id: (o.label, o.reasoning_effort) for o in current.selection_options}
+    changed = {
+        o.id
+        for o in original.selection_options
+        if options.get(o.id) != (o.label, o.reasoning_effort)
+    }
+    assignments = {c.id: (c.model_selection, c.message_override) for c in current.conditions}
+    return {
+        c.id
+        for c in original.conditions
+        if assignments.get(c.id) != (c.model_selection, c.message_override)
+        or c.model_selection in changed
+        or c.message_override in changed
+    }
+
+
 def undefined_plan_runs(plan: RunPlan, definition: ExperimentDefinition) -> list[str]:
     """Run IDs whose condition or task no longer exists in the working definition."""
     conditions = {condition.id for condition in definition.conditions}

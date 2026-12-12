@@ -11,6 +11,7 @@ from math import inf, isfinite
 from typing import TYPE_CHECKING, Any, assert_never
 
 from mblab.schema import (
+    Confounder,
     ExecutionMethod,
     ExperimentDefinition,
     PlannedRun,
@@ -132,6 +133,16 @@ PLAN_IDENTITY_FIELDS = (
 def identity_conflicts(record: RunRecord, run: PlannedRun) -> list[str]:
     """The identity fields in which ``record`` differs from its plan entry."""
     return [name for name in PLAN_IDENTITY_FIELDS if getattr(record, name) != getattr(run, name)]
+
+
+def invalid_confounders(
+    record: RunRecord, rules: dict[str, Confounder]
+) -> Iterator[tuple[str, Confounder | None]]:
+    """Yield invalid entries with their rule, or None for an undeclared key."""
+    for key, value in record.confounders.items():
+        rule = rules.get(key)
+        if rule is None or value not in rule.allowed_values:
+            yield key, rule
 
 
 def plan_fields(run: PlannedRun) -> dict[str, Any]:

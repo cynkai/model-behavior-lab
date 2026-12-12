@@ -518,6 +518,14 @@ Everything is a local file. There is no database and no server-side component.
   are supported, and entry imports preserve embedded CR, LF, and CRLF exactly. An invalid sheet
   leaves existing records and grades intact. A row containing only notes still needs a
   timestamp. JSON imports and grading keys require each object key to appear once.
+- **Importing observations.** Use an entry sheet from `mblab template` or the
+  original observation records in `records.jsonl`. The scored CSV from `mblab export`
+  omits collection metadata such as the recorder and cannot be imported as an entry
+  sheet. In a custom CSV, any supplied platform, execution method, experiment version
+  and block must match the plan. Use `confounder.<id>` columns for confounders.
+  Unknown IDs and values outside the study's allowed list stop the entire batch,
+  including JSON imports. Omit unobserved confounders from JSON or leave their
+  CSV cells blank.
 - **No formulas in exported CSV files.** A spreadsheet runs a cell that starts with `=`,
   `+`, `-`, `@`, a tab, or a carriage return as a formula, so a response such as
   `=HYPERLINK(...)` could act when the file is opened. Such text is written with a

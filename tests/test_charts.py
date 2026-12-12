@@ -77,3 +77,18 @@ def test_benchmark_count_chart_needs_a_count():
     columns = ["run_id", "condition_id", "default_selection", "per_message_selection"]
     empty = pd.DataFrame(columns=[*columns, "count_given", "exact_count"])
     assert charts.benchmark_count_chart(empty, 23, "light") is None
+
+
+def test_latency_chart_keeps_zero_second_responses(tmp_path):
+    # The report's median includes 0 s responses, so the chart must plot them too.
+    study = create_demo_study(tmp_path / "demo")
+    a = analyze(study)
+    results = a.results.copy()
+    method = a.primary_latency_method
+    rows = results.index[(~results["excluded"]) & (results["latency_method"] == method)][:3]
+    results.loc[rows, "latency_seconds"] = 0.0
+    chart = charts.latency_chart(results, a.conditions, method, None)
+    spec = chart.to_dict()
+    values = next(iter(spec["datasets"].values()))
+    assert sum(1 for v in values if v["latency_seconds"] == 0) == 3
+    assert spec["layer"][0]["encoding"]["x"]["scale"]["type"] == "symlog"

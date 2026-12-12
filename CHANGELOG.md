@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Fixes
+
+- `mblab dashboard` passes `--server.showEmailPrompt false`, so a first run in a
+  terminal no longer stops at Streamlit's email prompt before serving.
+- The report's note under the condition comparison table counts only comparisons
+  that have an interval. Rows marked "insufficient data" were counted too, so a
+  study with too little data still read "with 18 comparisons some intervals will
+  exclude 0 by chance".
+- The dashboard's response-time chart plots 0 s responses on a symmetric log scale
+  instead of dropping them, so its median tick matches the report's median.
+
 ### Performance
 
 - Bootstrap intervals draw their resampling indices in bulk from the same

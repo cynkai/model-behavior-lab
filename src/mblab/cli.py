@@ -2158,6 +2158,9 @@ def dashboard(
         "false",
         "--client.toolbarMode",
         "minimal",
+        # A first run in a terminal would otherwise wait for an email address before serving.
+        "--server.showEmailPrompt",
+        "false",
         "--server.address",
         address,
     ]

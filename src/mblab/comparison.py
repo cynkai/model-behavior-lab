@@ -83,7 +83,7 @@ def summarize_study(
         n_scored = int(row.n_scored)
         n_correct = int(row.n_correct)
         n_pending = int(row.n_pending_manual)
-        denominator = int(row.n_included) - n_pending
+        denominator = int(row.success_denominator)
         counts[condition_id] = {
             "planned_runs": int(row.n_planned),
             "recorded_runs": int(row.n_recorded),

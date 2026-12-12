@@ -57,6 +57,7 @@ from mblab.formatting import (
     VERDICT_SHORT,
     agreement_cells,
     confidence_label,
+    counted_rate,
     interval_text,
     method_text,
     metric_value,
@@ -1088,7 +1089,7 @@ def _print_condition_table(a: Analysis) -> None:
             f"{row.n_scored}",
             pct(row.accuracy),
             pct_ci(row.accuracy_low, row.accuracy_high),
-            pct(row.success_rate),
+            counted_rate(row.n_correct, row.success_denominator, row.success_rate),
             str(row.n_format_failures),
             f"{seconds(row.latency_median)} (n={row.latency_n})",
             last,
@@ -1323,6 +1324,11 @@ def analyze_cmd(
             _print_api_table(a)
         return
     _print_condition_table(a)
+    pending = int(a.conditions["n_pending_manual"].sum())
+    if pending:
+        console.print(
+            f"Awaiting manual grading: {pending}. These responses contribute to neither rate."
+        )
     if a.definition.execution_method == "official_api":
         _print_api_table(a)
     else:
@@ -1330,16 +1336,12 @@ def analyze_cmd(
         _print_overrides(a)
     _print_comparisons(a)
     console.print(
-        "Accuracy counts format failures as incorrect; success rate also counts errors and "
-        "refusals as failures. Intervals are approximate and assume independent responses."
+        "Accuracy counts format failures as incorrect. Task success also counts errors, refusals "
+        "and incomplete responses as failures. Intervals assume independent responses."
     )
     console.print(
         f"{len(a.limitations)} limitation(s) apply. Full write-up: mblab report -s {study}"
     )
-
-
-def _comparison_rate(correct: int, denominator: int, rate: float | None) -> str:
-    return f"{correct}/{denominator} ({pct(rate)})" if denominator else "— (0/0)"
 
 
 def _load_labeled_study(path: Path, label: str) -> Study:
@@ -1405,8 +1407,8 @@ def compare_cmd(
                 condition["condition_id"],
                 side,
                 f"{counts['recorded_runs']}/{counts['planned_runs']}",
-                _comparison_rate(counts["correct_runs"], counts["scored_runs"], counts["accuracy"]),
-                _comparison_rate(
+                counted_rate(counts["correct_runs"], counts["scored_runs"], counts["accuracy"]),
+                counted_rate(
                     counts["correct_runs"], counts["success_denominator"], counts["success_rate"]
                 ),
                 f"{counts['scored_tasks']}/{result['total_tasks']}",
@@ -1473,8 +1475,8 @@ def replications_cmd(
                 label,
                 str(item["study_index"]),
                 f"{counts['recorded_runs']}/{counts['planned_runs']}",
-                _comparison_rate(counts["correct_runs"], counts["scored_runs"], counts["accuracy"]),
-                _comparison_rate(
+                counted_rate(counts["correct_runs"], counts["scored_runs"], counts["accuracy"]),
+                counted_rate(
                     counts["correct_runs"], counts["success_denominator"], counts["success_rate"]
                 ),
                 f"{counts['scored_tasks']}/{result['total_tasks']}",
@@ -1555,10 +1557,8 @@ def trend_cmd(
                 Text(label),
                 row["condition_id"],
                 str(row["included_runs"]),
-                _comparison_rate(row["correct_runs"], row["scored_runs"], row["accuracy"]),
-                _comparison_rate(
-                    row["correct_runs"], row["success_denominator"], row["success_rate"]
-                ),
+                counted_rate(row["correct_runs"], row["scored_runs"], row["accuracy"]),
+                counted_rate(row["correct_runs"], row["success_denominator"], row["success_rate"]),
                 f"{row['scored_tasks']}/{result['total_tasks']}",
             )
     console.print(windows)
@@ -1641,8 +1641,8 @@ def api_trend_cmd(
                 table.add_row(
                     Text(row["condition_id"]),
                     Text(row["requested_effort"]),
-                    _comparison_rate(row["correct_runs"], row["scored_runs"], row["accuracy"]),
-                    _comparison_rate(
+                    counted_rate(row["correct_runs"], row["scored_runs"], row["accuracy"]),
+                    counted_rate(
                         row["correct_runs"], row["success_denominator"], row["success_rate"]
                     ),
                     f"{row['scored_tasks']}/{result['total_tasks']}",

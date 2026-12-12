@@ -283,6 +283,12 @@ establish grading correctness or reliability.
 Runs with a recorded `protocol_deviation` are excluded from all of these and listed
 separately. Missing runs are reported as missing, never imputed.
 
+The condition summary shows the numerator and denominator for task success. For
+example, one refusal and two responses awaiting grades give `0/1 (0%)` and no
+accuracy estimate. With only the two pending responses, task success is also
+unavailable. Measured response times, displayed labels and API observations can
+already be inspected in the dashboard before the first score is available.
+
 ## 8. Statistics
 
 - **Proportions:** Wilson score interval (behaves sensibly at small n and at 0% / 100%).

@@ -543,7 +543,8 @@ def summarize_conditions(
         n_correct = int(scored["correct"].eq(True).sum())
         acc, acc_lo, acc_hi = _proportion(n_correct, len(scored), settings.confidence)
         n_pending = int((inc["score_status"] == "pending_manual").sum())
-        succ, succ_lo, succ_hi = _proportion(n_correct, len(inc) - n_pending, settings.confidence)
+        success_denominator = len(inc) - n_pending
+        succ, succ_lo, succ_hi = _proportion(n_correct, success_denominator, settings.confidence)
         known_thinking = inc[inc["thinking_indicator"].isin(["shown", "not_shown"])]
         n_shown = int((known_thinking["thinking_indicator"] == "shown").sum())
         think_rate, _, _ = _proportion(n_shown, len(known_thinking), settings.confidence)
@@ -577,6 +578,7 @@ def summarize_conditions(
                 "accuracy": acc,
                 "accuracy_low": acc_lo,
                 "accuracy_high": acc_hi,
+                "success_denominator": success_denominator,
                 "success_rate": succ,
                 "success_low": succ_lo,
                 "success_high": succ_hi,
@@ -1465,7 +1467,7 @@ def build_limitations(analysis: Analysis) -> list[Limitation]:
             "author's prior judgement.",
         ),
     ]
-    if analysis.has_data:
+    if analysis.has_scored_data:
         n_per = analysis.conditions["n_scored"]
         out.append(
             Limitation(

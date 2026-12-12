@@ -357,6 +357,31 @@ def test_analyze_without_records_shows_no_numbers(planned):
     assert "Conditions" not in result.output
 
 
+def test_analyze_distinguishes_pending_grades_from_failed_attempts(manual_study, tmp_path):
+    study = Study.load(manual_study)
+    records = [row for row in study.records if row.condition_id == "A"]
+    pending, failed, excluded = records
+    write_records(
+        manual_study,
+        [
+            pending,
+            failed.model_copy(update={"response_status": "refused"}),
+            excluded.model_copy(update={"protocol_deviation": "used another client"}),
+        ],
+    )
+    dest = tmp_path / "summary.json"
+
+    result = run("analyze", "-s", manual_study, "--json", dest)
+
+    assert result.exit_code == 0, result.output
+    assert "0/1 (0%)" in result.output
+    assert "Awaiting manual grading: 1" in result.output
+    rows = {row["condition_id"]: row for row in json.loads(dest.read_text())["conditions"]}
+    assert rows["A"]["accuracy"] is None
+    assert (rows["A"]["success_denominator"], rows["A"]["success_rate"]) == (1, 0)
+    assert (rows["C"]["success_denominator"], rows["C"]["success_rate"]) == (0, None)
+
+
 @pytest.mark.parametrize("fmt", ["csv", "json"])
 def test_export_keeps_label_evidence_and_explains_omissions(study_dir, definition, plan, fmt):
     first, second, third = plan.runs[:3]

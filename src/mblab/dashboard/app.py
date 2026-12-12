@@ -53,7 +53,9 @@ from mblab.formatting import (
     METRIC_UNITS,
     VERDICT_SHORT,
     agreement_cells,
+    comparison_interval_note,
     confidence_label,
+    counted_rate,
     exact_percentage,
     interval_text,
     md_text,
@@ -477,8 +479,8 @@ def page_conditions(study: Study, a: Analysis) -> None:
     st.title("Condition comparison")
     _banner(a)
     st.caption(SCOPE)
-    if not a.has_scored_data:
-        st.info("No scored responses yet. Charts appear once an included response has a score.")
+    if not a.has_data:
+        st.info(a.coverage.empty_message)
         if a.has_api_usage:
             _api_values_section(a)
         return
@@ -494,7 +496,8 @@ def page_conditions(study: Study, a: Analysis) -> None:
                 "correct / scored": f"{r.n_correct}/{r.n_scored}",
                 "accuracy": pct(r.accuracy),
                 f"{conf} CI": pct_ci(r.accuracy_low, r.accuracy_high),
-                "success rate": pct(r.success_rate),
+                "success rate": counted_rate(r.n_correct, r.success_denominator, r.success_rate),
+                "pending manual grades": r.n_pending_manual,
                 "format failures": r.n_format_failures,
                 "not completed": r.n_not_completed,
                 "SD across repetitions": pct(r.repetition_accuracy_sd),
@@ -502,12 +505,16 @@ def page_conditions(study: Study, a: Analysis) -> None:
             for r in a.conditions.itertuples()
         ]
     )
-    _chart(
-        charts.accuracy_chart(a.conditions, mode, a.settings.confidence),
-        summary,
-        f"Dots: accuracy; lines: {conf} Wilson intervals; right: correct/scored. Format failures "
-        "count as incorrect. Intervals treat responses as independent and describe this task set only.",
-    )
+    if a.has_scored_data:
+        _chart(
+            charts.accuracy_chart(a.conditions, mode, a.settings.confidence),
+            summary,
+            f"Dots: accuracy; lines: {conf} Wilson intervals; right: correct/scored. Format failures "
+            "count as incorrect. Intervals treat responses as independent and describe this task set only.",
+        )
+    else:
+        st.info("No scored responses yet. Accuracy requires an included, scored response.")
+        _table(summary)
     st.subheader("Response time")
     lat_chart = charts.latency_chart(a.results, a.conditions, a.primary_latency_method, mode)
     lat_table = pd.DataFrame(
@@ -673,7 +680,9 @@ def _comparison_sections(a: Analysis, conf: str) -> None:
                 }
             )
         _table(pd.DataFrame(rows))
-        st.caption("Descriptive intervals, not significance tests; some will exclude 0 by chance.")
+        st.caption(
+            comparison_interval_note(int((a.comparisons["status"] != "insufficient_data").sum()))
+        )
 
 
 def page_tasks(study: Study, a: Analysis) -> None:

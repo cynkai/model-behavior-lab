@@ -4,6 +4,11 @@
 
 ### Fixes
 
+- The condition dashboard shows measured response times, displayed labels, API
+  observations and eligible comparisons before the first response is scored.
+  The CLI, dashboard and report show how many outcomes contribute to task
+  success. Responses awaiting a grade are counted separately.
+
 - `mblab dashboard` passes `--server.showEmailPrompt false`, so a first run in a
   terminal no longer stops at Streamlit's email prompt before serving.
 - The report's note under the condition comparison table counts only comparisons

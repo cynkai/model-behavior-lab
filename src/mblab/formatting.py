@@ -65,6 +65,19 @@ def pct(value: float | None) -> str:
     return "—" if _missing(value) else f"{100 * value:.0f}%"
 
 
+def counted_rate(correct: int, denominator: int, rate: float | None) -> str:
+    return f"{correct}/{denominator} ({pct(rate)})" if denominator else "— (0/0)"
+
+
+def comparison_interval_note(n_intervals: int) -> str:
+    head = "These are descriptions of this sample, not significance tests"
+    if n_intervals == 0:
+        return head + "; no comparison had enough data for an interval."
+    if n_intervals == 1:
+        return head + "; even the one interval can exclude 0 by chance."
+    return head + f"; with {n_intervals} intervals some can exclude 0 by chance."
+
+
 def exact_percentage(value: float) -> str:
     """Display a registered fraction as a percentage without rounding its decimal digits."""
     return f"{Decimal(str(value)):%}"

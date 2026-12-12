@@ -49,6 +49,17 @@ def test_wilson_edge_cases():
         wilson_interval(3, 2)
 
 
+@pytest.mark.parametrize("confidence", [0.8, 0.95, 0.995])
+def test_wilson_includes_observed_zero_and_one_exactly(confidence):
+    for n in range(1, 101):
+        zero = wilson_interval(0, n, confidence)
+        one = wilson_interval(n, n, confidence)
+        assert zero.low == zero.estimate == 0.0
+        assert one.high == one.estimate == 1.0
+        assert 0 < zero.high < 1 and 0 < one.low < 1
+        assert zero.high == pytest.approx(1 - one.low)
+
+
 @pytest.mark.parametrize(
     ("k1", "n1", "k2", "n2", "low", "high"),
     [

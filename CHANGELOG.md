@@ -17,6 +17,10 @@
   exclude 0 by chance".
 - The dashboard's response-time chart plots 0 s responses on a symmetric log scale
   instead of dropping them, so its median tick matches the report's median.
+- Bootstrap comparisons preserve finite response-time medians and interval bounds
+  when intermediate arithmetic exceeds the floating-point range. A normalized
+  position too large to represent is reported as unavailable. Very small reference
+  gaps retain the registered equivalence margin when assigning a verdict.
 
 ### Performance
 

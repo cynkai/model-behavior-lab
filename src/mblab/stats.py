@@ -134,13 +134,37 @@ def _random_doubles(rng: random.Random, count: int) -> NDArray[np.float64]:
     return (high * 67108864.0 + low) * (1.0 / 9007199254740992.0)
 
 
+def _median(values: NDArray[np.float64], axis: int | None = None) -> float | NDArray[np.float64]:
+    """Keep NumPy rounding, repairing only overflow in the middle-pair sum."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        result = np.median(values, axis=axis)
+    if np.isfinite(result).all():
+        return result
+    return np.where(np.isfinite(result), result, np.median(values / 2, axis=axis) * 2)
+
+
+def _quantile(values: NDArray[np.float64], probabilities: Sequence[float]) -> NDArray[np.float64]:
+    """Repair overflowing interpolation between finite, opposite-sign endpoints."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        result = np.quantile(values, probabilities)
+    if np.isfinite(result).all() or not np.isfinite(values).all():
+        return result
+    ordered = np.sort(values)
+    indices = (len(ordered) - 1) * np.asarray(probabilities)
+    lower = np.floor(indices).astype(np.intp)
+    upper = np.ceil(indices).astype(np.intp)
+    weight = indices - lower
+    repaired = ordered[lower] * (1 - weight) + ordered[upper] * weight
+    return np.where(np.isfinite(result), result, repaired)
+
+
 def _bootstrap_samples(
     values: NDArray[np.float64], rng: random.Random, resamples: int, *, median: bool
 ) -> NDArray[np.float64]:
     """Reduce batches of draws while retaining the original row-major RNG order."""
     batch_rows = max(1, _BOOTSTRAP_ELEMENTS // values.size)
     reduced = np.empty(resamples)
-    reducer = np.median if median else np.mean
+    reducer = _median if median else np.mean
     for start in range(0, resamples, batch_rows):
         rows = min(batch_rows, resamples - start)
         count = rows * values.size
@@ -168,8 +192,8 @@ def bootstrap_median_diff(
     sampled_b = _bootstrap_samples(xb, rng, resamples, median=True)
     diffs = sampled_a - sampled_b
     alpha = 1 - confidence
-    low, high = np.quantile(diffs, [alpha / 2, 1 - alpha / 2])
-    return Interval(float(np.median(xa) - np.median(xb)), float(low), float(high))
+    low, high = _quantile(diffs, [alpha / 2, 1 - alpha / 2])
+    return Interval(float(_median(xa) - _median(xb)), float(low), float(high))
 
 
 def bootstrap_position(
@@ -188,28 +212,38 @@ def bootstrap_position(
     o", 0.5 halfway, and values outside 0..1 lie beyond a reference. The interval is a
     percentile bootstrap over each group's observations; resamples in which the two
     references coincide are skipped, and no interval is given if more than 5% are.
+    An unrepresentable point position is unavailable; any unrepresentable resampled
+    position withholds the interval rather than censoring the bootstrap distribution.
     """
     xs = [np.asarray(list(v), dtype=float) for v in (c, d, o)]
     if any(x.size == 0 for x in xs):
         return None
-    stat = np.mean if statistic == "mean" else np.median
+    stat = np.mean if statistic == "mean" else _median
     xc, xd, xo = xs
-    gap = stat(xo) - stat(xd)
-    if gap == 0:
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        pc, pd, po = (stat(x) for x in (xc, xd, xo))
+        gap = po - pd
+        estimate = float((pc - pd) / gap)
+    if not np.isfinite([pc, pd, po, gap, estimate]).all() or gap == 0:
         return None
     rng = random.Random(seed)
     resampled = []
     for x in xs:
         resampled.append(_bootstrap_samples(x, rng, resamples, median=statistic != "mean"))
     rc, rd, ro = resampled
-    gaps = ro - rd
-    usable = gaps != 0
-    if usable.sum() < 0.95 * resamples:
-        return Interval(float((stat(xc) - stat(xd)) / gap), math.nan, math.nan)
-    positions = (rc[usable] - rd[usable]) / gaps[usable]
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        gaps = ro - rd
+        usable = gaps != 0
+        positions = (rc[usable] - rd[usable]) / gaps[usable]
+    if (
+        usable.sum() < 0.95 * resamples
+        or not np.isfinite(gaps).all()
+        or not np.isfinite(positions).all()
+    ):
+        return Interval(estimate, math.nan, math.nan)
     alpha = 1 - confidence
-    low, high = np.quantile(positions, [alpha / 2, 1 - alpha / 2])
-    return Interval(float((stat(xc) - stat(xd)) / gap), float(low), float(high))
+    low, high = _quantile(positions, [alpha / 2, 1 - alpha / 2])
+    return Interval(estimate, float(low), float(high))
 
 
 def bootstrap_position_by_stratum(

@@ -30,6 +30,7 @@ from mblab.records import (
 from mblab.schema import ManualGrade, RunRecord
 from mblab.scoring import grading_material_sha256, usable_manual_grades
 from mblab.study import RECORDS_FILE, UNRECORDED_FILE, Study
+from mblab.timestamps import instant_key
 
 Severity = Literal["error", "warning", "info"]
 _MAX_LISTED = 8
@@ -121,7 +122,6 @@ def _listed(items: list[str]) -> str:
 
 #: Below this share of run pairs done in the planned order, the deviation is a warning.
 ORDER_WARNING_BELOW = 0.9
-_EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 @dataclass(frozen=True)
@@ -129,11 +129,6 @@ class OrderAdherence:
     share: float  # run pairs done in the planned order, among pairs with distinct times
     discordant: int
     pairs: int
-
-
-def _instant(timestamp: datetime) -> timedelta:
-    """An exact instant key, including offsets beyond datetime's representable UTC range."""
-    return timestamp - _EPOCH
 
 
 def _inversions(values: list[timedelta]) -> int:
@@ -180,7 +175,7 @@ def order_adherence(study: Study) -> OrderAdherence | None:
         study, include_excluded=True, unplaced=unplaced
     )
     stamps = [
-        _instant(rec.timestamp)
+        instant_key(rec.timestamp)
         for rec in sorted(
             (r for r in study.records if r.run_id not in unavailable),
             key=lambda r: planned[r.run_id].sequence,
@@ -380,7 +375,7 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
     hash_mismatch: list[str] = []
     prompt_mismatch: list[str] = []
     whitespace_only: list[str] = []
-    future_limit = _instant(now or datetime.now(UTC)) + timedelta(days=1)
+    future_limit = instant_key(now or datetime.now(UTC)) + timedelta(days=1)
     for rec in study.records:
         run = planned.get(rec.run_id)
         if run is None:
@@ -461,7 +456,7 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
             report.add(
                 "warning", "unknown_client_version", f"Run {rec.run_id}: client version unknown."
             )
-        if _instant(rec.timestamp) > future_limit:
+        if instant_key(rec.timestamp) > future_limit:
             report.add(
                 "warning",
                 "future_timestamp",
@@ -539,7 +534,7 @@ def _check_dataset_level(study: Study, report: ValidationReport) -> None:
     versions = Counter(observed_client_version(record.client_version, method) for record in records)
     versions.pop(None, None)
     if len(versions) > 1:
-        ordered = sorted(records, key=lambda r: _instant(r.timestamp))
+        ordered = sorted(records, key=lambda r: instant_key(r.timestamp))
         first_seen: dict[str, datetime] = {}
         for rec in ordered:
             version = observed_client_version(rec.client_version, method)

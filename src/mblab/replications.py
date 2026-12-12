@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Sequence
 from pathlib import Path
 from statistics import median
@@ -12,6 +10,7 @@ from typing import Literal, TypedDict
 from mblab.comparison import Counts, StudySummary, summarize_study
 from mblab.comparison_protocol import (
     check_matching_protocol,
+    included_record_overlaps,
     study_directory_identity,
     validate_manual_study,
 )
@@ -89,21 +88,10 @@ def summarize_replications(studies: Sequence[Study]) -> ReplicationSummary:
     for index, study in enumerate(studies[1:], start=2):
         check_matching_protocol(studies[0], study, f"Studies 1/{index}")
 
-    seen_payloads: dict[bytes, int] = {}
-    for index, study in enumerate(studies, start=1):
-        for record in study.records:
-            if record.excluded:
-                continue
-            payload = json.dumps(
-                record.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
-            ).encode("utf-8")
-            digest = hashlib.sha256(payload).digest()
-            if digest in seen_payloads:
-                raise StudyError(
-                    f"Studies {seen_payloads[digest]}/{index}: "
-                    "identical included record payloads overlap."
-                )
-            seen_payloads[digest] = index
+    overlap = next(included_record_overlaps(studies), None)
+    if overlap is not None:
+        first, second = overlap
+        raise StudyError(f"Studies {first}/{second}: identical included record payloads overlap.")
 
     summaries = [
         summarize_study(study, report) for study, report in zip(studies, reports, strict=True)

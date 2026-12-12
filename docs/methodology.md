@@ -383,7 +383,11 @@ and without a rate alongside the statistics.
 
 The command rejects repeat paths and identical complete parsed observation records
 shared by different studies after protocol exclusions. Shared run IDs and identical
-answer text alone are ordinary across repetitions. Edited copies can escape exact
+answer text alone are ordinary across repetitions. For both `compare` and
+`replications`, send and recording timestamps match when they denote the same instant
+to the microsecond, including through a change of UTC offset. Pairwise comparisons
+retain both studies and give the number of matching included observations in
+`overlapping_included_records`. Edited copies can escape exact
 matching. Independence remains unverified, and the distribution reflects the tasks,
 platforms, accounts, and dates represented in the supplied collections.
 

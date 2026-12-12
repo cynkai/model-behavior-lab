@@ -61,6 +61,7 @@ def test_compare_cli_uses_separate_denominators_and_leaves_inputs_intact(tmp_pat
     assert result.exit_code == 0, result.output
     payload = json.loads(result.output)
     assert payload["left"]["platform"] == "ios" and payload["right"]["platform"] == "web"
+    assert payload["overlapping_included_records"] == 0
     condition = next(row for row in payload["conditions"] if row["condition_id"] == "A")
     assert (condition["left"]["accuracy"], condition["left"]["success_rate"]) == (0.5, 0.5)
     assert (condition["right"]["accuracy"], condition["right"]["success_rate"]) == (1.0, 0.5)
@@ -70,7 +71,20 @@ def test_compare_cli_uses_separate_denominators_and_leaves_inputs_intact(tmp_pat
     table = runner.invoke(app, command)
     assert table.exit_code == 0, table.output
     assert "1/2 (50%)" in table.output and "1/1 (100%)" in table.output
+    assert "in common" not in table.output
     assert snapshot() == before
+
+
+def test_compare_flags_shared_observations_and_keeps_both_studies(tmp_path: Path) -> None:
+    left = _study(tmp_path / "first", "ios")
+    right = _study(tmp_path / "second", "ios")
+    record = make_record(left.definition, left.require_plan(), "A:T1:r1")
+    for study in (left, right):
+        write_records(study.root, [record])
+    result = CliRunner().invoke(app, ["compare", str(left.root), str(right.root)])
+    assert result.exit_code == 0, result.output
+    assert "1 identical included record in common" in result.output
+    assert "Left " in result.output and "Right " in result.output
 
 
 def test_compare_load_error_names_the_side(study_dir: Path, tmp_path: Path) -> None:

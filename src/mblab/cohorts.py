@@ -69,7 +69,7 @@ def _outcomes(
         n_scored = int(row.n_scored)
         n_correct = int(row.n_correct)
         n_pending = int(row.n_pending_manual)
-        denominator = int(row.n_included) - n_pending
+        denominator = int(row.success_denominator)
         conditions.append(
             {
                 "condition_id": condition_id,

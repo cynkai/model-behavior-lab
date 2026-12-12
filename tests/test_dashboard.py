@@ -114,7 +114,58 @@ def test_no_charts_without_observations(monkeypatch, study_dir):
         _goto(at, page)
         assert _charts(at) == 0, page
     _goto(at, "Condition comparison")
-    assert any("No scored responses yet" in i.value for i in at.info)
+    assert any("No observations recorded yet" in i.value for i in at.info)
+
+
+@pytest.mark.parametrize("unscored_failure", [False, True])
+def test_conditions_show_pending_manual_measurements(monkeypatch, manual_study, unscored_failure):
+    from mblab.analysis import analyze
+
+    study = Study.load(manual_study)
+    records = []
+    for record in study.records:
+        updates = {}
+        if record.condition_id == "A":
+            if record.repetition == 1:
+                updates = {"latency_seconds": 0.0}
+            elif record.repetition == 2:
+                updates = {
+                    "latency_seconds": None,
+                    "latency_method": "not_measured",
+                    "latency_confidence": None,
+                }
+            else:
+                updates = {"latency_seconds": 999.0, "protocol_deviation": "interrupted"}
+        elif unscored_failure and record.repetition == 3:
+            updates = {"response_status": "error", "response_text": ""}
+        records.append(record.model_copy(update=updates))
+    write_records(study.root, records)
+    analysis = analyze(Study.load(study.root))
+    assert not analysis.has_scored_data
+
+    page = _goto(_app(monkeypatch, manual_study), "Condition comparison")
+
+    assert _charts(page) == 2  # response times and labels, without accuracy
+    assert any("No scored responses yet" in item.value for item in page.info)
+    tables = [item.value for item in page.dataframe]
+    summary = next(table for table in tables if "pending manual grades" in table).set_index(
+        "condition"
+    )
+    assert summary.loc["A", "pending manual grades"] == 2
+    assert summary.loc["A", "success rate"] == "— (0/0)"
+    assert summary.loc["C", "pending manual grades"] == (2 if unscored_failure else 3)
+    assert summary.loc["C", "success rate"] == ("0/1 (0%)" if unscored_failure else "— (0/0)")
+    timing = next(table for table in tables if "method" in table).set_index("condition")
+    assert timing.loc["A", "n"] == 1
+    assert timing.loc["A", "median"] == "0.0 s"
+    assert timing.loc["C", "n"] == 3
+    assert timing.loc["C", "median"] == "10.0 s"
+    assert any(item.value == "Displayed model labels" for item in page.subheader)
+    comparisons = next(table for table in tables if "first" in table)
+    latency = comparisons[comparisons["metric"] == "median response time"]
+    pair = latency[(latency["first"] == "A") & (latency["second"] == "C")].iloc[0]
+    assert pair["n"] == "1/3"
+    assert pair["status"] == "insufficient data"
 
 
 def test_recording_form_saves_a_record(monkeypatch, study_dir):
@@ -231,6 +282,39 @@ def test_conditions_show_token_usage_when_only_record_has_conflicting_status(
     row = values.set_index("condition").loc[run.condition_id]
     assert row["runs with API values"] == "0/0"
     assert row["input / output tokens (usage n)"] == "120 / 17 (n=1)"
+
+
+@pytest.mark.parametrize("status, api_status", [("error", "failed"), ("incomplete", "incomplete")])
+def test_conditions_show_unscored_api_measurements(monkeypatch, api_study, status, api_status):
+    plan = api_study.require_plan()
+    run = plan.runs[0]
+    record = make_record(
+        api_study.definition,
+        plan,
+        run.run_id,
+        response_status=status,
+        response_text="",
+        latency_seconds=0.0,
+        latency_method="client_timer",
+        api_reported={"status": api_status, "input_tokens": 120, "output_tokens": 0},
+    )
+    write_records(api_study.root, [record])
+
+    page = _goto(_app(monkeypatch, api_study.root), "Condition comparison")
+
+    assert _charts(page) == 1  # measured response time, without accuracy or UI labels
+    tables = [item.value for item in page.dataframe]
+    summary = next(table for table in tables if "success rate" in table).set_index("condition")
+    assert summary.loc[run.condition_id, "correct / scored"] == "0/0"
+    assert summary.loc[run.condition_id, "success rate"] == "0/1 (0%)"
+    assert summary.loc[run.condition_id, "not completed"] == 1
+    timing = next(table for table in tables if "method" in table).iloc[0]
+    assert timing["n"] == 1 and timing["median"] == "0.0 s"
+    values = next(table for table in tables if "runs with API values" in table)
+    row = values.set_index("condition").loc[run.condition_id]
+    assert row["runs with API values"] == "1/1"
+    assert row["input / output tokens (usage n)"] == "120 / 0 (n=1)"
+    assert any("no comparison had enough data" in item.value for item in page.caption)
 
 
 def test_every_page_renders_an_api_study(monkeypatch, api_study):

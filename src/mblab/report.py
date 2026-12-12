@@ -26,7 +26,9 @@ from mblab.formatting import (
     METRIC_UNITS,
     VERDICT_SHORT,
     agreement_cells,
+    comparison_interval_note,
     confidence_label,
+    counted_rate,
     exact_percentage,
     interval_text,
     method_text,
@@ -478,12 +480,18 @@ def _results(a: Analysis) -> list[str]:
         if a.has_api_usage:
             out += _api_results(a)
         return out + _grading_agreement(a)
+    if not a.has_scored_data:
+        out += [
+            "_Accuracy is unavailable until an included response has a score._",
+            "",
+        ]
     conf = confidence_label(a.settings.confidence)
     inc = a.included
     out += [
         f"Included observations with incomplete, refused or error responses: "
         f"{int((inc['response_status'] != 'completed').sum())}. "
-        f"Format failures: {int((inc['score_status'] == 'format_failure').sum())}.",
+        f"Format failures: {int((inc['score_status'] == 'format_failure').sum())}. "
+        f"Responses awaiting manual grading: {int(a.conditions['n_pending_manual'].sum())}.",
         "",
         "### 6.2 Condition comparison",
         "",
@@ -505,7 +513,7 @@ def _results(a: Analysis) -> list[str]:
                 f"{r.n_correct}/{r.n_scored}",
                 pct(r.accuracy),
                 pct_ci(r.accuracy_low, r.accuracy_high),
-                pct(r.success_rate),
+                counted_rate(r.n_correct, r.success_denominator, r.success_rate),
                 r.n_format_failures,
                 "—"
                 if r.repetition_accuracy_sd is None or pd.isna(r.repetition_accuracy_sd)
@@ -743,16 +751,6 @@ def confounder_lines(a: Analysis) -> list[str]:
     return out
 
 
-def _chance_note(n_intervals: int) -> str:
-    """Count only comparisons that have an interval: rows without one cannot exclude 0."""
-    head = "These are descriptions of this sample, not significance tests"
-    if n_intervals == 0:
-        return head + "; no comparison had enough data for an interval."
-    if n_intervals == 1:
-        return head + "; even the one interval can exclude 0 by chance."
-    return head + f"; with {n_intervals} intervals some can exclude 0 by chance."
-
-
 def _rest_of_results(a: Analysis, conf: str) -> list[str]:
     out: list[str] = []
     if a.comparisons.empty:
@@ -774,7 +772,7 @@ def _rest_of_results(a: Analysis, conf: str) -> list[str]:
                 ],
             ),
             "",
-            _chance_note(int((a.comparisons["status"] != "insufficient_data").sum())),
+            comparison_interval_note(int((a.comparisons["status"] != "insufficient_data").sum())),
             "",
         ]
     out += ["### 6.7 Task-level results", ""]
@@ -815,18 +813,23 @@ def _rest_of_results(a: Analysis, conf: str) -> list[str]:
                 pct(r.majority_answer_share),
             ]
         )
+    if cons_rows:
+        out += [
+            md_table(
+                [
+                    "Cond.",
+                    "Task",
+                    "Scored",
+                    "Same outcome every repetition",
+                    "Distinct answers",
+                    "Most common answer share",
+                ],
+                cons_rows,
+            )
+        ]
+    else:
+        out += ["_No scored responses are available to assess repetition consistency._"]
     out += [
-        md_table(
-            [
-                "Cond.",
-                "Task",
-                "Scored",
-                "Same outcome every repetition",
-                "Distinct answers",
-                "Most common answer share",
-            ],
-            cons_rows,
-        ),
         "",
         "### 6.9 By difficulty",
         "",

@@ -52,6 +52,9 @@ def test_report_explains_pending_manual_success_denominator(tmp_path: Path, stat
     row = analysis.conditions.set_index("condition_id").loc[condition]
     assert (row.n_included, row.n_pending_manual, row.n_not_completed) == (3, 1, 1)
     assert row.success_rate == 0.5
+    results = text.split("## 6. Results", 1)[1].split("## 7.", 1)[0]
+    assert "| 1/2 (50%) |" in results
+    assert "Responses awaiting manual grading: 1." in results
     method = text.split("## 5. Evaluation method", 1)[1].split("## 6.", 1)[0]
     assert "awaiting manual grading are excluded from this denominator" in method
     assert "Errors, refusals, and incomplete responses count as failures" in method

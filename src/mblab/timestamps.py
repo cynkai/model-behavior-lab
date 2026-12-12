@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from math import isfinite
 from typing import Final
 
+_EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 _CLOCK: Final = r"[0-9]{2}(?:(?::[0-9]{2}){1,2}|[0-9]{2}(?:[0-9]{2})?)?(?:[.,][0-9]+)?"
 _ISO_TIME: Final = re.compile(
     r"(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{8}|"
@@ -18,6 +19,11 @@ _RECORD_SECOND_OFFSET: Final = re.compile(
     r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.,][0-9]+)?"
     r"[+-][0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.,][0-9]+)?"
 )
+
+
+def instant_key(timestamp: datetime) -> timedelta:
+    """An exact instant key, including offsets beyond datetime's representable UTC range."""
+    return timestamp - _EPOCH
 
 
 class TimestampInputError(ValueError):

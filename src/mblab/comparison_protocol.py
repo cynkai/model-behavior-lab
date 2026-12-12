@@ -2,12 +2,42 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import hashlib
+import json
+from collections.abc import Iterable, Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from mblab.schema import ExecutionMethod
+from mblab.schema import ExecutionMethod, RunRecord
 from mblab.study import Study, StudyError
+from mblab.timestamps import instant_key
 from mblab.validate import ValidationReport, validate_study
+
+_MICROSECOND = timedelta(microseconds=1)
+
+
+def _record_digest(record: RunRecord) -> bytes:
+    payload = record.model_dump(mode="json", exclude={"timestamp", "recorded_at"})
+    for name, stamp in (("timestamp", record.timestamp), ("recorded_at", record.recorded_at)):
+        # An exact integer also covers instants beyond the representable UTC calendar.
+        payload[name] = instant_key(stamp) // _MICROSECOND if stamp is not None else None
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).digest()
+
+
+def included_record_overlaps(studies: Iterable[Study]) -> Iterator[tuple[int, int]]:
+    """Yield the first and current study numbers for each repeated full included record.
+
+    Callers validate the studies first so every run has at most one record in its study.
+    Only digests are retained while scanning. Neither record text nor digests are returned.
+    """
+    seen: dict[bytes, int] = {}
+    for index, study in enumerate(studies, start=1):
+        for record in study.records:
+            if not record.excluded:
+                first = seen.setdefault(_record_digest(record), index)
+                if first != index:
+                    yield first, index
 
 
 def study_directory_identity(root: Path) -> Path | tuple[int, int]:

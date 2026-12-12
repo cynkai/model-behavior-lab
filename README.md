@@ -316,7 +316,9 @@ task success. Responses awaiting manual grading and protocol deviations are excl
 from both rates. The output includes scored task coverage, planned and recorded counts,
 client-version counts and collection timestamps in UTC for included records, and
 validation warning codes with counts. Review these alongside the rates, especially when
-collection is incomplete. The command is read-only. Records and rates remain separate
+collection is incomplete. If the studies share included observations, the comparison
+shows how many. The JSON field `overlapping_included_records` also includes a zero
+count. The command is read-only. Records and rates remain separate
 for each study. Collection period, client version, account, and usage limits can affect
 the rates and prevent attributing a difference to the platform alone. See the
 [comparison methodology](docs/methodology.md#cross-study-manual-ui-comparison).
@@ -336,7 +338,9 @@ individual denominators remain visible. A study with zero scored runs contribute
 accuracy value, even if it has refusals that count toward task success.
 
 A repeated directory or an exact copy of an included record across inputs stops the
-summary. Check the collection history yourself to establish independence. JSON retains
+summary. The check compares send and recording times by instant, so writing the same
+time with a different UTC offset still identifies a copy. Check the collection history
+yourself to establish independence. JSON retains
 study-level warnings, dates, client versions, and per-task scored coverage. The command
 reads local files and writes its output to the terminal. [Methodology](docs/methodology.md#multi-study-replication-summaries)
 

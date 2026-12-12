@@ -1370,6 +1370,14 @@ def compare_cmd(
     console.print("Cross-study comparison", style="bold")
     if result["synthetic_data"]:
         console.print(DEMO_BANNER, style="bold red")
+    overlap = result["overlapping_included_records"]
+    if overlap:
+        noun = "record" if overlap == 1 else "records"
+        console.print(
+            f"The studies have {overlap} identical included {noun} in common. "
+            "Check the collection history before treating the results as independent.",
+            style="yellow",
+        )
     for side, summary in (("Left", result["left"]), ("Right", result["right"])):
         platform = json.dumps(summary["platform"], ensure_ascii=False)
         versions = (

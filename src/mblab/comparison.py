@@ -12,7 +12,7 @@ from mblab.analysis import (
     client_version_counts,
     summarize_conditions,
 )
-from mblab.comparison_protocol import check_comparable, utc_send_time
+from mblab.comparison_protocol import check_comparable, included_record_overlaps, utc_send_time
 from mblab.study import Study
 from mblab.validate import ValidationReport
 
@@ -55,6 +55,7 @@ class ConditionComparison(TypedDict):
 
 class StudyComparison(TypedDict):
     synthetic_data: bool
+    overlapping_included_records: int
     total_tasks: int
     left: StudySummary
     right: StudySummary
@@ -143,6 +144,7 @@ def compare_studies(left: Study, right: Study) -> StudyComparison:
     ]
     return {
         "synthetic_data": left.is_synthetic() or right.is_synthetic(),
+        "overlapping_included_records": sum(1 for _ in included_record_overlaps((left, right))),
         "total_tasks": len(definition.tasks),
         "left": left_summary,
         "right": right_summary,

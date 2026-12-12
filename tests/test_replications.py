@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, assert_never
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -152,6 +154,39 @@ def test_rejects_canonical_overlap_between_any_pair(
     assert str(second.root) not in str(caught.value)
     assert second.records[0].run_id not in str(caught.value)
     assert second.records[0].response_text not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("left_time", "right_time"),
+    [
+        ("0001-01-01T00:05:00.000001+01:00", "0001-01-01T01:05:00.000001+02:00"),
+        ("9999-12-31T23:55:00.999999-01:00", "9999-12-31T22:55:00.999999-02:00"),
+    ],
+)
+def test_equivalent_recording_times_beyond_utc_calendar_overlap(collections, left_time, right_time):
+    first, second = collections[:2]
+    for study, stamp in [(first, left_time), (second, right_time)]:
+        study.records = [
+            make_record(study.definition, study.require_plan(), "A:T1:r1", recorded_at=stamp)
+        ]
+    with pytest.raises(StudyError, match="Studies 1/2: identical included record payloads overlap"):
+        summarize_replications(collections)
+
+
+def test_repeated_local_hour_matches_only_the_same_instant(collections):
+    first, second = collections[:2]
+    wall_time = datetime(2026, 11, 1, 1, 30, tzinfo=ZoneInfo("America/New_York"))
+    first.records = [
+        make_record(first.definition, first.require_plan(), "A:T1:r1", timestamp=wall_time)
+    ]
+    second.records = [first.records[0].model_copy(update={"timestamp": wall_time.replace(fold=1)})]
+    assert (
+        summarize_replications(collections)["conditions"][0]["accuracy"]["studies_with_rate"] == 2
+    )
+
+    second.records[0].timestamp = wall_time.astimezone(UTC)
+    with pytest.raises(StudyError, match="Studies 1/2: identical included record payloads overlap"):
+        summarize_replications(collections)
 
 
 def test_rejects_case_alias_of_existing_directory(collections: list[Study]) -> None:

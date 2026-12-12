@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import UTC, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -105,6 +105,7 @@ def test_returns_null_rates_when_neither_study_has_observations(
     result = compare_studies(empty, replace(empty, root=tmp_path / "right"))
     # Then
     assert result["synthetic_data"] is False
+    assert result["overlapping_included_records"] == 0
     assert result["left"]["first_recorded_at"] is None
     assert result["left"]["last_recorded_at"] is None
     assert result["left"]["client_versions"] == {}
@@ -116,6 +117,30 @@ def test_returns_null_rates_when_neither_study_has_observations(
             assert condition[side]["success_denominator"] == 0
             assert condition[side]["scored_tasks"] == 0
     json.dumps(result, allow_nan=False)
+
+
+def test_counts_only_matching_full_included_records(tmp_path, definition, plan):
+    later = datetime(2400, 1, 1, tzinfo=UTC)
+    records = [
+        make_record(definition, plan, run.run_id, timestamp=later, recorded_at=later)
+        for run in plan.runs[:6]
+    ]
+    records[1].recorded_at = None
+    records[-1].protocol_deviation = "excluded"
+    copies = [record.model_copy() for record in records]
+    zone = FIXED_NOW.tzinfo
+    copies[0].timestamp = later.astimezone(zone)
+    copies[0].recorded_at = later.astimezone(zone)
+    copies[2].timestamp = later + timedelta(microseconds=1)
+    copies[3].recorded_at = later + timedelta(microseconds=1)
+    copies[4].notes = "separate observation"
+
+    left = Study(tmp_path / "left", definition, plan, records, [])
+    right = replace(left, root=tmp_path / "right", records=list(reversed(copies)))
+    result = compare_studies(left, right)
+
+    assert result["overlapping_included_records"] == 2
+    assert result["left"]["recorded_runs"] == result["right"]["recorded_runs"] == 6
 
 
 def test_client_version_counts_group_missing_labels_and_preserve_raw_observations(
@@ -207,7 +232,15 @@ def test_metadata_uses_included_sent_times_and_warning_codes(
         assert record.run_id not in encoded
         assert record.prompt_text not in encoded
         assert record.response_text not in encoded
-    assert set(result) == {"synthetic_data", "total_tasks", "left", "right", "conditions"}
+    assert result["overlapping_included_records"] == 2
+    assert set(result) == {
+        "synthetic_data",
+        "overlapping_included_records",
+        "total_tasks",
+        "left",
+        "right",
+        "conditions",
+    }
 
 
 def test_marks_comparison_when_records_are_synthetic(

@@ -10,6 +10,10 @@
 
 ### Fixes
 
+- `mblab compare` reports how many included observations appear in both studies.
+  `mblab replications` detects copied observations even when the send or recording
+  time is written with a different UTC offset.
+
 - `mblab report --check` identifies saved reports with invalid UTF-8. When two
   report commands write to the same new path without `--force`, the first complete report is
   preserved. The other command compares its result with the saved report.

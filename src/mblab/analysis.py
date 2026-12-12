@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from fractions import Fraction
+from math import isfinite
 from sys import float_info
 from typing import Any, Literal
 
@@ -267,16 +268,23 @@ class Analysis:
         def frame(df: pd.DataFrame) -> list[dict[str, Any]]:
             return [] if df.empty else df.astype(object).where(df.notna(), None).to_dict("records")
 
-        def interval(iv: Interval | None) -> dict[str, float] | None:
-            return None if iv is None else {"estimate": iv.estimate, "low": iv.low, "high": iv.high}
+        def interval(iv: Interval | None) -> dict[str, float | None] | None:
+            if iv is None:
+                return None
+            return {
+                key: value if isfinite(value) else None
+                for key, value in (("estimate", iv.estimate), ("low", iv.low), ("high", iv.high))
+            }
 
         return {
             "experiment_id": self.definition.experiment_id,
             "experiment_version": self.definition.experiment_version,
             "definition_sha256": self.definition.sha256(),
             "synthetic_data": self.synthetic,
+            "pilot": self.definition.pilot,
             "settings": self.settings.__dict__,
             "coverage": asdict(self.coverage),
+            "order_adherence": asdict(self.order) if self.order is not None else None,
             "environment": self.environment,
             "primary_latency_method": self.primary_latency_method,
             "conditions": frame(self.conditions),
@@ -285,6 +293,9 @@ class Analysis:
             "difficulty": frame(self.difficulty),
             "labels": frame(self.labels),
             "comparisons": frame(self.comparisons),
+            "hypothesis_tallies": [asdict(t) for t in hypothesis_tallies(self)]
+            if self.has_data
+            else [],
             **({"api_reported": frame(self.api)} if not self.api.empty else {}),
             **(
                 {"grading_agreement": [asdict(task) for task in self.grading_agreement]}
@@ -310,6 +321,7 @@ class Analysis:
                             "references_difference": interval(m.references_diff),
                             "vs_default_reference": interval(m.vs_default),
                             "vs_per_message_reference": interval(m.vs_override),
+                            "position": interval(m.position),
                             "verdict": m.verdict,
                             "explanation": m.explanation,
                         }
@@ -319,6 +331,33 @@ class Analysis:
                 for o in self.overrides
             ],
             "limitations": [lim.__dict__ for lim in self.limitations],
+            "confounder_flags": [
+                {
+                    "confounder_id": row.confounder_id,
+                    "condition_id": row.condition_id,
+                    "n_runs": row.n_runs,
+                    "n_flagged": row.n_flagged,
+                }
+                for row in self.confounder_flags.itertuples()
+            ],
+            "sensitivity": (
+                {
+                    "left_out": self.sensitivity.left_out,
+                    "reasons": self.sensitivity.reasons,
+                    "n_assessments": self.sensitivity.n_assessments,
+                    "changes": [
+                        {
+                            "condition_id": condition,
+                            "metric": metric,
+                            "before": before,
+                            "after": after,
+                        }
+                        for condition, metric, before, after in self.sensitivity.changes
+                    ],
+                }
+                if self.sensitivity is not None
+                else None
+            ),
             "claims": [c.__dict__ for c in self.claims],
             "validation": {
                 "errors": len(self.validation.errors),

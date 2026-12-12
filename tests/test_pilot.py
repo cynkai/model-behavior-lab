@@ -38,6 +38,12 @@ def test_pilot_copies_the_definition_as_a_separate_study(study_dir, definition):
     # The main study is untouched, and its hash ignores the (unset) pilot flag.
     assert not Study.load(study_dir).definition.pilot
     assert "pilot" not in definition.model_dump(mode="json")
+    for study, expected in [(pilot, True), (Study.load(study_dir), False)]:
+        payload = analyze(study).to_dict()
+        assert payload["pilot"] is expected
+        assert payload["synthetic_data"] is False
+        assert payload["hypothesis_tallies"] == []
+        assert payload["order_adherence"] is None
 
 
 def test_pilot_refuses_bad_sources_and_targets(study_dir):

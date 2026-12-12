@@ -202,6 +202,28 @@ ending in `.123456000Z` fits exactly. One ending in `.123456001Z` needs more
 precision and the import will identify the row so you can check the source. An offset
 with seconds, such as `+00:09:21`, is stored as the equivalent UTC time.
 
+### Reading the analysis JSON
+
+`mblab analyze -s STUDY --json analysis.json` exports the numbers behind the
+Markdown report. The `pilot` and `synthetic_data` flags identify practice studies and
+synthetic observations independently.
+
+- `order_adherence` gives the number of comparable attempt pairs (`pairs`), the
+  number in reverse order (`discordant`) and the fraction in planned order (`share`).
+  Tied timestamps contribute no pairs. With no comparable pairs the field is `null`.
+- Each override metric's `position` places the condition relative to its default-only
+  reference (0) and per-message reference (1). Positions can extend beyond that
+  range. An unavailable position is `null`. If only the estimate is available,
+  `low` and `high` are `null`.
+- `hypothesis_tallies` gives verdict counts for each assessed hypothesis. For a
+  directional prediction, `matching` counts matching assessments and `usable` counts
+  assessments that place a condition. With a no-difference prediction or no
+  specified pattern, `matching` is `null`. The metrics can be related.
+- `confounder_flags` counts flagged and included runs per condition. When the
+  analysis is repeated without runs flagged for a per-run confounder, `sensitivity`
+  records how many runs were left out, why, and which verdicts changed. An empty `changes` list means
+  the repeat produced the same verdicts. A `null` check means no repeat was performed.
+
 ### Reusing local task packs
 
 Export a study's tasks, edit the pack if needed, and start a new study with them:

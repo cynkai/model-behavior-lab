@@ -19,11 +19,12 @@ from mblab.analysis import (
     override_verdict,
 )
 from mblab.cli import app
+from mblab.plan import generate_plan
 from mblab.schema import AnalysisPlan, ExperimentDefinition
 from mblab.stats import Interval, bootstrap_position, newcombe_interval
 from mblab.study import Study, parse_definition, template_text
 
-from .conftest import write_records
+from .conftest import FIXED_NOW, make_record, write_records
 from .test_analysis import _populate
 
 REFS = Interval(0.5, 0.3, 0.7)  # per-message reference minus default-only reference
@@ -148,6 +149,33 @@ def test_inconclusive_verdicts_are_not_in_the_denominator(study_dir, definition,
     }
     assert h1.usable == sum(n for v, n in h1.counts.items() if v in decidable)
     assert h1.usable < sum(h1.counts.values())  # e.g. references that do not differ
+    exported = next(t for t in a.to_dict()["hypothesis_tallies"] if t["hypothesis_id"] == "H1")
+    counts = Counter(
+        m.verdict for o in a.overrides if o.condition_id in {"C", "D"} for m in o.metrics
+    )
+    assert exported == {
+        "hypothesis_id": "H1",
+        "conditions": ["C", "D"],
+        "predicted_pattern": "per_message",
+        "matching": counts["consistent_with_per_message"],
+        "usable": sum(counts[v] for v in decidable),
+        "counts": dict(counts),
+    }
+
+
+def test_json_tally_distinguishes_no_matches_from_an_unassessable_prediction(tmp_path):
+    raw = yaml.safe_load(template_text())
+    raw["hypotheses"][1]["predicted_pattern"] = "no_difference"
+    definition = ExperimentDefinition.model_validate(raw)
+    plan = generate_plan(definition, now=FIXED_NOW)
+    record = make_record(definition, plan, plan.runs[0].run_id)
+    analysis = analyze(Study(tmp_path, definition, plan, [record], []))
+    by_pattern = {t["predicted_pattern"]: t for t in analysis.to_dict()["hypothesis_tallies"]}
+    assert by_pattern["per_message"]["matching"] == 0
+    assert by_pattern["no_difference"]["matching"] is None
+    for tally in by_pattern.values():
+        assert tally["usable"] == 0
+        assert tally["counts"] == {"insufficient_data": 8}
 
 
 def test_analysis_settings_are_pre_registered():

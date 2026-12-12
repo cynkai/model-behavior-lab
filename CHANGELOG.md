@@ -4,6 +4,11 @@
 
 ### Analysis JSON
 
+- Task rows now report planned repetitions, pending grades, incomplete attempts,
+  task success and the counts behind the most common answer share. Reports and
+  the dashboard compare correctness only among scored responses and show how
+  many answers the automatic scoring rule could read.
+
 - `mblab analyze --json` exports pilot status, collection-order counts, relative
   positions with available interval bounds, hypothesis verdict counts, and
   confounder and sensitivity results from the Markdown report.

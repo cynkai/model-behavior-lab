@@ -25,6 +25,7 @@ from mblab.formatting import (
     COMPARISON_STATUS,
     METRIC_NAMES,
     METRIC_UNITS,
+    REPETITION_NOTE,
     VERDICT_SHORT,
     agreement_cells,
     comparison_interval_note,
@@ -34,10 +35,12 @@ from mblab.formatting import (
     interval_text,
     method_text,
     metric_value,
+    observed_share,
     pct,
     pct_ci,
     position_text,
     rubric_points,
+    same_correctness,
     seconds,
     tokens,
 )
@@ -795,59 +798,29 @@ def _rest_of_results(a: Analysis, conf: str) -> list[str]:
             "",
         ]
     out += ["### 6.7 Task-level results", ""]
-    tasks = a.tasks
-    task_rows = []
-    for task in a.definition.tasks:
-        row = [task.id, task.title, task.difficulty or "—"]
-        for cond in a.definition.conditions:
-            cell = tasks[(tasks["task_id"] == task.id) & (tasks["condition_id"] == cond.id)].iloc[0]
-            row.append(f"{cell.n_correct}/{cell.n_scored}" if cell.n_scored else "—")
-        task_rows.append(row)
-    out += [
-        md_table(
-            ["Task", "Title", "Difficulty", *[c.id for c in a.definition.conditions]], task_rows
-        ),
-        "",
-        "Cells show correct/scored responses.",
-        "",
-        "### 6.8 Repetition consistency",
-        "",
-    ]
-    cons_rows = []
-    for r in tasks.itertuples():
-        if r.n_scored == 0:
-            continue
-        consistent = (
-            "—"
-            if r.consistent_outcome is None or pd.isna(r.consistent_outcome)
-            else ("yes" if r.consistent_outcome else "no")
-        )
-        cons_rows.append(
-            [
-                r.condition_id,
-                r.task_id,
-                r.n_scored,
-                consistent,
-                r.distinct_answers,
-                pct(r.majority_answer_share),
-            ]
-        )
-    if cons_rows:
+    if a.has_scored_data:
+        out += _scored_tasks(a)
+    else:
         out += [
             md_table(
+                ["Task", "Condition", "Included / planned", "Pending grades", "Task success"],
                 [
-                    "Cond.",
-                    "Task",
-                    "Scored",
-                    "Same outcome every repetition",
-                    "Distinct answers",
-                    "Most common answer share",
+                    [
+                        r.task_id,
+                        r.condition_id,
+                        f"{r.n_included}/{r.n_planned}",
+                        r.n_pending_manual,
+                        counted_rate(r.n_correct, r.success_denominator, r.success_rate),
+                    ]
+                    for r in a.tasks.itertuples()
+                    if r.n_included
                 ],
-                cons_rows,
-            )
+            ),
+            "",
+            "### 6.8 Repetition consistency",
+            "",
+            "_No scored responses are available to assess repetition consistency._",
         ]
-    else:
-        out += ["_No scored responses are available to assess repetition consistency._"]
     out += [
         "",
         "### 6.9 By difficulty",
@@ -858,6 +831,61 @@ def _rest_of_results(a: Analysis, conf: str) -> list[str]:
         for r in a.difficulty.itertuples()
     ]
     out += [md_table(["Cond.", "Difficulty", "Correct", "Accuracy"], diff_rows), ""]
+    return out
+
+
+def _scored_tasks(a: Analysis) -> list[str]:
+    cells = {(r.task_id, r.condition_id): r for r in a.tasks.itertuples()}
+    task_rows = []
+    for task in a.definition.tasks:
+        row = [task.id, task.title, task.difficulty or "—"]
+        for cond in a.definition.conditions:
+            cell = cells[task.id, cond.id]
+            row.append(f"{cell.n_correct}/{cell.n_scored}" if cell.n_scored else "—")
+        task_rows.append(row)
+    out = [
+        md_table(
+            ["Task", "Title", "Difficulty", *[c.id for c in a.definition.conditions]], task_rows
+        ),
+        "",
+        "Cells show correct/scored responses.",
+        "",
+        "### 6.8 Repetition consistency",
+        "",
+    ]
+    cons_rows = []
+    for r in cells.values():
+        if r.n_included == 0:
+            continue
+        cons_rows.append(
+            [
+                r.condition_id,
+                r.task_id,
+                f"{r.n_included}/{r.n_planned}",
+                r.n_scored,
+                counted_rate(r.n_correct, r.success_denominator, r.success_rate),
+                same_correctness(r.consistent_outcome),
+                r.distinct_answers,
+                observed_share(r.majority_answer_count, r.n_answers),
+            ]
+        )
+    out += [
+        md_table(
+            [
+                "Cond.",
+                "Task",
+                "Included / planned",
+                "Scored",
+                "Task success",
+                "Same correctness among scored",
+                "Distinct answers",
+                "Most common / readable",
+            ],
+            cons_rows,
+        ),
+        "",
+        REPETITION_NOTE,
+    ]
     return out
 
 

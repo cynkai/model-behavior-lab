@@ -768,8 +768,11 @@ Streamlit's usage statistics switched off. Pages:
 - **Condition comparison** — accuracy with Wilson intervals, response-time distribution
   (per measurement method), displayed-label classes, per-message vs. default
   assessments, hypothesis tallies, pairwise differences.
-- **Task-level results** — per-task accuracy heatmap and every repetition of every task,
-  including runs not recorded yet.
+- **Task-level results** — per-task accuracy, task success and every planned repetition,
+  including runs not recorded yet. The report and dashboard compare correctness
+  across scored responses and show how many answers the scoring rule could read.
+  For example, one correct answer and two format failures give task success
+  `1/3 (33%)` and a most common answer share of `1/1 (100%)`.
 - **Individual responses** — filter and read single runs with their score details.
 - **Methodology & limitations** — what is and is not observable, the claims ledger,
   scoring rules, statistics, reproduction info.

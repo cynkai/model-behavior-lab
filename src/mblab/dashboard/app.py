@@ -52,6 +52,7 @@ from mblab.formatting import (
     COMPARISON_STATUS,
     METRIC_NAMES,
     METRIC_UNITS,
+    REPETITION_NOTE,
     VERDICT_SHORT,
     agreement_cells,
     comparison_interval_note,
@@ -62,9 +63,11 @@ from mblab.formatting import (
     md_text,
     method_text,
     metric_value,
+    observed_share,
     pct,
     pct_ci,
     position_text,
+    same_correctness,
     seconds,
     tokens,
 )
@@ -722,20 +725,28 @@ def page_tasks(study: Study, a: Analysis) -> None:
                 "title": r.task_title,
                 "difficulty": r.difficulty,
                 "condition": r.condition_id,
+                "included / planned": f"{r.n_included}/{r.n_planned}",
                 "correct / scored": f"{r.n_correct}/{r.n_scored}" if r.n_scored else "—",
                 "accuracy": pct(r.accuracy),
+                "task success": counted_rate(r.n_correct, r.success_denominator, r.success_rate),
+                "same correctness among scored": same_correctness(r.consistent_outcome),
                 "format failures": r.n_format_failures,
                 "distinct answers": r.distinct_answers,
-                "most common answer share": pct(r.majority_answer_share),
+                "most common / readable": observed_share(r.majority_answer_count, r.n_answers),
             }
             for r in a.tasks.itertuples()
         ]
     )
-    _chart(
-        charts.task_heatmap(a.tasks, mode),
-        task_table,
-        "Empty cells have no scored responses. Difficulty is the task author's prior judgement.",
-    )
+    if a.has_scored_data:
+        _chart(
+            charts.task_heatmap(a.tasks, mode),
+            task_table,
+            "Empty cells have no scored responses. Difficulty is the task author's prior judgement. "
+            + REPETITION_NOTE,
+        )
+    else:
+        st.caption("Accuracy and repetition consistency require scored responses.")
+        _table(task_table.loc[a.tasks["n_included"] > 0])
     st.subheader("Repetitions")
     _chart(
         charts.repetition_chart(a.grid, mode),

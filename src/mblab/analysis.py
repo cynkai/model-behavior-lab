@@ -568,6 +568,20 @@ def _scored(df: pd.DataFrame) -> pd.DataFrame:
     return df[df["score_status"].isin(["scored", "format_failure"])]
 
 
+def _outcome_counts(included: pd.DataFrame, scored: pd.DataFrame) -> dict[str, int]:
+    """Keep condition and task denominators identical for the same observations."""
+    pending = int((included["score_status"] == "pending_manual").sum())
+    return {
+        "n_included": len(included),
+        "n_not_completed": int((included["response_status"] != "completed").sum()),
+        "n_scored": len(scored),
+        "n_correct": int(scored["correct"].eq(True).sum()),
+        "n_format_failures": int((scored["score_status"] == "format_failure").sum()),
+        "n_pending_manual": pending,
+        "success_denominator": len(included) - pending,
+    }
+
+
 def summarize_conditions(
     definition: ExperimentDefinition,
     plan: RunPlan | None,
@@ -590,11 +604,12 @@ def summarize_conditions(
         all_rows = results[results["condition_id"] == cond.id]
         inc = all_rows[~all_rows["excluded"]]
         scored = _scored(inc)
-        n_correct = int(scored["correct"].eq(True).sum())
+        counts = _outcome_counts(inc, scored)
+        n_correct = counts["n_correct"]
         acc, acc_lo, acc_hi = _proportion(n_correct, len(scored), settings.confidence)
-        n_pending = int((inc["score_status"] == "pending_manual").sum())
-        success_denominator = len(inc) - n_pending
-        succ, succ_lo, succ_hi = _proportion(n_correct, success_denominator, settings.confidence)
+        succ, succ_lo, succ_hi = _proportion(
+            n_correct, counts["success_denominator"], settings.confidence
+        )
         known_thinking = inc[inc["thinking_indicator"].isin(["shown", "not_shown"])]
         n_shown = int((known_thinking["thinking_indicator"] == "shown").sum())
         think_rate, _, _ = _proportion(n_shown, len(known_thinking), settings.confidence)
@@ -619,16 +634,10 @@ def summarize_conditions(
                 "n_planned": planned[cond.id],
                 "n_recorded": len(all_rows),
                 "n_excluded": int(all_rows["excluded"].sum()),
-                "n_included": len(inc),
-                "n_not_completed": int((inc["response_status"] != "completed").sum()),
-                "n_scored": len(scored),
-                "n_correct": n_correct,
-                "n_format_failures": int((scored["score_status"] == "format_failure").sum()),
-                "n_pending_manual": n_pending,
+                **counts,
                 "accuracy": acc,
                 "accuracy_low": acc_lo,
                 "accuracy_high": acc_hi,
-                "success_denominator": success_denominator,
                 "success_rate": succ,
                 "success_low": succ_lo,
                 "success_high": succ_hi,
@@ -665,37 +674,40 @@ def summarize_latency(definition: ExperimentDefinition, results: pd.DataFrame) -
     )
 
 
-def summarize_tasks(definition: ExperimentDefinition, results: pd.DataFrame) -> pd.DataFrame:
+def summarize_tasks(
+    definition: ExperimentDefinition, results: pd.DataFrame, plan: RunPlan | None = None
+) -> pd.DataFrame:
+    planned = Counter((run.condition_id, run.task_id) for run in plan.runs) if plan else Counter()
     rows = []
     inc = results[~results["excluded"]] if not results.empty else results
     for cond in definition.conditions:
         for task in definition.tasks:
             sub = inc[(inc["condition_id"] == cond.id) & (inc["task_id"] == task.id)]
             scored = _scored(sub)
+            counts = _outcome_counts(sub, scored)
+            decided = counts["success_denominator"]
             outcomes = scored["correct"].tolist()
             # Answers as each task's rule read them, from scored rows only: a format
             # failure has no answer (None, or NaN in a pandas 3 string column).
             read = scored[scored["score_status"] == "scored"]["canonical_answer"].tolist()
             answers = [a for a in read if isinstance(a, str)]
             normalized = Counter(answers)
+            most_common = max(normalized.values(), default=0)
             rows.append(
                 {
                     "condition_id": cond.id,
                     "task_id": task.id,
                     "task_title": task.title,
                     "difficulty": task.difficulty,
-                    "n_included": len(sub),
-                    "n_scored": len(scored),
-                    "n_correct": sum(1 for o in outcomes if o is True),
-                    "accuracy": (
-                        sum(1 for o in outcomes if o is True) / len(outcomes) if outcomes else None
-                    ),
-                    "n_format_failures": int((scored["score_status"] == "format_failure").sum()),
+                    "n_planned": planned[cond.id, task.id],
+                    **counts,
+                    "accuracy": counts["n_correct"] / len(scored) if outcomes else None,
+                    "success_rate": counts["n_correct"] / decided if decided else None,
                     "consistent_outcome": (len(set(outcomes)) == 1) if len(outcomes) >= 2 else None,
+                    "n_answers": len(answers),
                     "distinct_answers": len(normalized),
-                    "majority_answer_share": (
-                        max(normalized.values()) / len(answers) if answers else None
-                    ),
+                    "majority_answer_count": most_common,
+                    "majority_answer_share": most_common / len(answers) if answers else None,
                 }
             )
     return pd.DataFrame(rows)
@@ -1916,7 +1928,7 @@ def analyze(study: Study, settings: AnalysisSettings | None = None) -> Analysis:
         results=results,
         conditions=conditions,
         latency=summarize_latency(definition, results),
-        tasks=summarize_tasks(definition, results),
+        tasks=summarize_tasks(definition, results, study.plan),
         grid=repetition_grid(definition, study.plan, results, left_out),
         difficulty=summarize_difficulty(definition, results),
         labels=labels,

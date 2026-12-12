@@ -57,7 +57,7 @@ from pydantic import (
 from mblab import task_ordering
 from mblab.analysis import _find_reference
 from mblab.definition_yaml import parse_yaml_mapping, read_yaml_text
-from mblab.report import md_table, stable_report_inputs
+from mblab.report import md_table, saved_report_text, stable_report_inputs
 from mblab.schema import (
     LATENCY_METHODS_BY_EXECUTION,
     Condition,
@@ -1580,14 +1580,6 @@ def make_reports(
         benchmark.definition.reports if report_id is None else [benchmark.report_spec(report_id)]
     )
     return [(spec, render_report(evaluate(benchmark, spec.batches), spec)) for spec in specs]
-
-
-def saved_report_text(path: Path) -> str | None:
-    """Read an existing UTF-8 report. A decoding failure is a content mismatch."""
-    try:
-        return path.read_text(encoding="utf-8")
-    except UnicodeDecodeError:
-        return None
 
 
 @contextmanager

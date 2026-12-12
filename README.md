@@ -854,6 +854,10 @@ study directory (after the privacy check) so others can check the report: its
 `mblab report --check` makes the report again and compares it without writing anything.
 The *Result submission* issue templates list what to include.
 
+A saved report must be valid UTF-8 for `--check` to compare it. If the file is
+damaged, use `mblab report -s STUDY --out recovered.md` to generate a fresh
+copy while keeping the original for inspection.
+
 ### Checking the files in a shared study
 
 The sender can save a manifest before transferring a study. The recipient can then check

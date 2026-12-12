@@ -10,6 +10,9 @@
 
 ### Fixes
 
+- Wilson intervals for accuracy and task success now include exactly 0 for zero
+  successes and exactly 1 when every outcome succeeds, including in analysis JSON.
+
 - `mblab compare` reports how many included observations appear in both studies.
   `mblab replications` detects copied observations even when the send or recording
   time is written with a different UTC offset.

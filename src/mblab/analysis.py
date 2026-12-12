@@ -12,6 +12,8 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
+from fractions import Fraction
+from sys import float_info
 from typing import Any, Literal
 
 import pandas as pd
@@ -992,7 +994,7 @@ VERDICT_TEXT = {
 }
 
 
-def _within(iv: Interval | None, margin: float) -> bool:
+def _within(iv: Interval | None, margin: float | Fraction) -> bool:
     return iv is not None and -margin < iv.low and iv.high < margin
 
 
@@ -1010,7 +1012,11 @@ def override_verdict(
     """
     if refs is None or not refs.excludes_zero:
         return "references_not_distinguishable"
-    margin = fraction * abs(refs.estimate)
+    gap = abs(refs.estimate)
+    margin: float | Fraction = fraction * gap
+    if margin < float_info.min:
+        # Rounding a subnormal margin can put an interval on the wrong side of its boundary.
+        margin = Fraction(fraction) * Fraction(gap)
     if _within(vs_o, margin):
         return "consistent_with_per_message"
     if _within(vs_d, margin):

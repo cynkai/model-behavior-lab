@@ -310,7 +310,9 @@ already be inspected in the dashboard before the first score is available.
   limitations list each condition's not-completed runs when they differ.
 - **Differences of medians:** percentile bootstrap, 2,000 resamples, seeded with the plan
   seed. Draws are processed in batches in their seeded order. Only the per-resample
-  statistics are retained for the interval calculation.
+  statistics are retained for the interval calculation. When a midpoint or a
+  percentile would overflow during calculation, the calculation uses the same
+  finite observations in a form that avoids that overflow.
 - **Minimum size:** groups with fewer than `analysis.min_n` observations (5 by default,
   never less) receive an insufficient-data result. For proportions, the reported counts
   include only observations on tasks shared by the conditions in that comparison.
@@ -493,7 +495,9 @@ like it" and needs more runs.
 Every assessment also reports the condition's **position** *λ* = (condition − default-only
 reference) / (per-message reference − default-only reference), with a percentile
 bootstrap interval: 0 is the default-only reference, 1 the per-message reference, 0.5
-halfway, and values outside 0..1 lie beyond a reference.
+halfway, and values outside 0..1 lie beyond a reference. A timing position too
+large in magnitude to represent is unavailable. If only a resampled position
+overflows, the report shows the point estimate without an interval.
 
 How the rule behaves, from 2,000 simulated studies per row (accuracy, 18 runs per
 condition, references at 50% and 100%):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 from collections import Counter
+from math import ulp
 
 import pytest
 import yaml
@@ -45,6 +46,24 @@ REFS = Interval(0.5, 0.3, 0.7)  # per-message reference minus default-only refer
 )
 def test_consistent_needs_the_interval_inside_the_margin(vs_d, vs_o, verdict):
     assert override_verdict(REFS, vs_d, vs_o, 0.5) == verdict
+
+
+@pytest.mark.parametrize(
+    ("gap_units", "offset_units", "expected"),
+    [
+        (1, 0, "consistent_with_per_message"),
+        (5, 1, "consistent_with_per_message"),
+        (4, 1, "differs_from_both"),
+    ],
+)
+def test_equivalence_uses_the_strict_margin_for_subnormal_gaps(gap_units, offset_units, expected):
+    unit = ulp(0.0)
+    gap = gap_units * unit
+    offset = offset_units * unit
+    refs = Interval(gap, gap, gap)
+    vs_d = Interval(gap + offset, gap + offset, gap + offset)
+    vs_o = Interval(offset, offset, offset)
+    assert override_verdict(refs, vs_d, vs_o, 0.25) == expected
 
 
 def test_references_that_do_not_differ_decide_nothing():

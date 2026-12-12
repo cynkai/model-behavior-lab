@@ -93,8 +93,21 @@ def rubric_points(value: float) -> str:
     return str(value).removesuffix(".0")
 
 
-def pair_agreement(matches: int, pairs: int) -> str:
-    return f"{matches}/{pairs} ({pct(matches / pairs)})" if pairs else "—"
+def observed_share(count: int, total: int) -> str:
+    return counted_rate(count, total, count / total) if total else "—"
+
+
+def same_correctness(value: bool | None) -> str:
+    if _missing(value):
+        return "—"
+    return "yes" if value else "no"
+
+
+REPETITION_NOTE = (
+    "Correctness is compared only when at least two responses were scored. "
+    "Format failures count as incorrect. The answer share uses only answers read by "
+    "an automatic scoring rule. A single readable answer gives 1/1 even if other attempts failed."
+)
 
 
 def agreement_cells(task: TaskAgreement) -> tuple[str, int, int, int, int, str, str]:
@@ -104,8 +117,8 @@ def agreement_cells(task: TaskAgreement) -> tuple[str, int, int, int, int, str, 
         task.graded_runs,
         task.multi_rated_runs,
         task.pairs,
-        pair_agreement(task.exact_matches, task.pairs),
-        pair_agreement(task.decision_matches, task.pairs),
+        observed_share(task.exact_matches, task.pairs),
+        observed_share(task.decision_matches, task.pairs),
     )
 
 

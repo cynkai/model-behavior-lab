@@ -284,7 +284,7 @@ establish grading correctness or reliability.
 | Task success rate | correct ÷ included runs (errors and refusals count as failures; runs awaiting a manual grade are left out) |
 | Format failures | completed responses without a usable answer |
 | SD across repetitions | standard deviation of per-repetition accuracy within a condition |
-| Repetition consistency | per condition × task: same outcome in every repetition? distinct answers, share of the most common answer |
+| Repetition consistency | agreement on correctness among scored responses, distinct readable answers and share of the most common readable answer |
 | Response time | n, median, quartiles, min, max — per condition **and per instrument** |
 | Thinking indicator | share of runs with a known indicator state where it was shown; median displayed duration |
 | Displayed-label class | per run: matches the per-message selection / matches the default / matches both / names another option / not a pre-registered label / no label |
@@ -292,11 +292,21 @@ establish grading correctness or reliability.
 Runs with a recorded `protocol_deviation` are excluded from all of these and listed
 separately. Missing runs are reported as missing, never imputed.
 
-The condition summary shows the numerator and denominator for task success. For
+The condition and task summaries show the numerator and denominator for task success. For
 example, one refusal and two responses awaiting grades give `0/1 (0%)` and no
 accuracy estimate. With only the two pending responses, task success is also
 unavailable. Measured response times, displayed labels and API observations can
 already be inspected in the dashboard before the first score is available.
+
+For each condition and task, `n_planned` counts slots in the saved plan.
+`consistent_outcome` compares correctness across at least two scored responses.
+It is undefined with fewer scores. Two different wrong answers agree on correctness.
+The most common answer share is `majority_answer_count / n_answers`, using the
+normalized answers read by automatic scoring rules. Ties use the largest count
+without selecting a winner. Format failures count as incorrect but supply no
+readable answer. Manual grades contribute to correctness and task success
+without supplying normalized answers. When no answers are readable, both
+counts are zero and the share is undefined.
 
 ## 8. Statistics
 

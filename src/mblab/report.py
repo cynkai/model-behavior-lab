@@ -95,6 +95,14 @@ def md_table(headers: list[str], rows: Sequence[Sequence[object]]) -> str:
     return "\n".join(lines)
 
 
+def saved_report_text(path: Path) -> str | None:
+    """Read a saved UTF-8 report. A decoding failure is a content mismatch."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
 def _sha256_file(path: Path) -> str | None:
     if not path.exists():
         return None

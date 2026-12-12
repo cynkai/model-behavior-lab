@@ -114,8 +114,8 @@ def atomic_write_bytes(path: Path, data: bytes, *, overwrite: bool = True) -> No
         raise
 
 
-def atomic_write_text(path: Path, text: str) -> None:
-    atomic_write_bytes(path, text.replace("\r\n", "\n").encode("utf-8"))
+def atomic_write_text(path: Path, text: str, *, overwrite: bool = True) -> None:
+    atomic_write_bytes(path, text.replace("\r\n", "\n").encode("utf-8"), overwrite=overwrite)
 
 
 def _same_file(left: Path, right: Path) -> bool:

@@ -10,6 +10,10 @@
 
 ### Fixes
 
+- `mblab report --check` identifies saved reports with invalid UTF-8. When two
+  report commands write to the same new path without `--force`, the first complete report is
+  preserved. The other command compares its result with the saved report.
+
 - The condition dashboard shows measured response times, displayed labels, API
   observations and eligible comparisons before the first response is scored.
   The CLI, dashboard and report show how many outcomes contribute to task

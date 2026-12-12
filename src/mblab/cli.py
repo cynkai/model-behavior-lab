@@ -39,7 +39,6 @@ from mblab.benchmark import (
     prepare_reports,
     report_path,
     runs_frame,
-    saved_report_text,
     write_reports,
 )
 from mblab.benchmark_results import benchmark_results
@@ -87,7 +86,7 @@ from mblab.records import (
     unplaced_records,
 )
 from mblab.replications import summarize_replications
-from mblab.report import compare_reports, render_report, stable_report_inputs
+from mblab.report import compare_reports, render_report, saved_report_text, stable_report_inputs
 from mblab.schema import PlannedRun, RunPlan, RunRecord
 from mblab.stats import Interval
 from mblab.study import (
@@ -2008,7 +2007,11 @@ CHECK_DIFF_LINES = 80
 def _check_report(path: Path, text: str) -> None:
     if not path.is_file():
         raise StudyError(f"{path} not found (--check needs the report to compare with)")
-    comparison = compare_reports(path.read_text(encoding="utf-8", errors="replace"), text)
+    existing = saved_report_text(path)
+    if existing is None:
+        console.print(f"[red]{escape(str(path))} is not valid UTF-8[/]")
+        raise typer.Exit(1)
+    comparison = compare_reports(existing, text)
     current = code_version().label()
     if comparison.same:
         console.print(
@@ -2043,6 +2046,37 @@ def _check_report(path: Path, text: str) -> None:
         )
     if not comparison.same:
         raise typer.Exit(1)
+
+
+def _save_study_report(study: Path, target: Path, text: str, *, force: bool) -> str:
+    check_output_path(study, target)
+    if force or not target.exists():
+        try:
+            atomic_write_text(target, text, overwrite=force)
+        except FileExistsError:
+            if force:
+                raise
+            # A concurrent writer may have published a report after the existence check.
+        else:
+            return f"Wrote {target}"
+
+    if not target.is_file():
+        raise StudyError(f"{target} is not a regular report file. Choose another --out path.")
+    existing = saved_report_text(target)
+    if existing is None:
+        raise StudyError(
+            f"{target} is not valid UTF-8. Choose another --out path or replace it with --force."
+        )
+    comparison = compare_reports(existing, text)
+    if not comparison.same:
+        raise StudyError(
+            f"{target} already exists and differs from the report made now "
+            f"({comparison.changed_lines} line(s), not counting the generation time and the "
+            f"code version). See the differences with `mblab report -s {study} --check "
+            f"{target}`, write the new report elsewhere with --out, or replace it with --force."
+        )
+    made = f", made with model-behavior-lab {comparison.made_with}" if comparison.made_with else ""
+    return f"{target} already holds this report{made}. Left unchanged."
 
 
 @app.command()
@@ -2087,27 +2121,15 @@ def report(
         s = Study.load(study)
         a = analyze(s, _settings(s, confidence=confidence, min_n=min_n))
         text = render_report(a, s)
-    if check is not None:
-        _check_report(check, text)
-        return
-    target = out or study / "reports" / "report.md"
-    check_output_path(s.root, target)
-    if target.exists() and not force:
-        comparison = compare_reports(target.read_text(encoding="utf-8", errors="replace"), text)
-        if not comparison.same:
-            raise StudyError(
-                f"{target} already exists and differs from the report made now "
-                f"({comparison.changed_lines} line(s), not counting the generation time and the "
-                f"code version). See the differences with `mblab report -s {study} --check "
-                f"{target}`, write the new report elsewhere with --out, or replace it with --force."
-            )
-        made = (
-            f", made with model-behavior-lab {comparison.made_with}" if comparison.made_with else ""
-        )
-        console.print(f"{target} already holds this report{made}. Left unchanged.", markup=False)
-    else:
-        atomic_write_text(target, text)
-        console.print(f"Wrote {target}", markup=False)
+    target = check or out or study / "reports" / "report.md"
+    try:
+        if check is not None:
+            _check_report(check, text)
+            return
+        message = _save_study_report(s.root, target, text, force=force)
+    except OSError as exc:
+        raise StudyError(f"Could not access report {target}: {exc.strerror}") from None
+    console.print(message, markup=False)
     if a.synthetic:
         console.print(f"[bold red]{DEMO_BANNER}[/]")
     if a.definition.pilot:

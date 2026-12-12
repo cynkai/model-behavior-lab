@@ -756,6 +756,9 @@ Streamlit 사용 통계 전송은 끈 상태로 시작합니다. 화면 구성:
 커밋이 적혀 있고, `mblab report --check`는 아무 파일도 쓰지 않고 보고서를 다시 만들어
 비교합니다. *Result submission* 이슈 템플릿에 포함할 항목이 있습니다.
 
+`--check`로 비교하려면 저장된 보고서가 유효한 UTF-8이어야 합니다. 파일이 손상됐다면
+`mblab report -s STUDY --out recovered.md`로 새 사본을 만들고 원본을 보존할 수 있습니다.
+
 전송 전에 `mblab manifest -s original-study --out inputs.json`을 실행하면 정의, 계획,
 실행 기록, 채점 기록, 보류된 API 응답 기록의 원본 바이트에 대한 해시가 저장됩니다.
 수신자는 `mblab manifest -s received-study --check inputs.json`으로 사본을 확인할 수

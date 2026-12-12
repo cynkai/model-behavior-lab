@@ -427,3 +427,24 @@ def test_replication_instructions_use_registered_seed_override(study_dir):
     text = _report(study_dir)
     assert "`mblab init <new-study-dir>`" in text
     assert "`mblab plan -s <new-study-dir> --seed 413`" in text
+
+
+def _chance_sentence(text: str) -> str:
+    return next(line for line in text.splitlines() if line.startswith("These are descriptions"))
+
+
+@pytest.mark.parametrize(
+    ("min_n", "expected"),
+    [
+        (5, "with 18 intervals some can exclude 0 by chance."),
+        (17, "with 7 intervals some can exclude 0 by chance."),
+        (100, "no comparison had enough data for an interval."),
+    ],
+)
+def test_chance_note_counts_only_comparisons_with_an_interval(tmp_path, min_n, expected):
+    from mblab.analysis import AnalysisSettings
+
+    study = create_demo_study(tmp_path / "demo")
+    a = analyze(study, AnalysisSettings(min_n=min_n, seed=study.plan.seed))
+    text = render_report(a, study, now=NOW)
+    assert _chance_sentence(text).endswith(expected)

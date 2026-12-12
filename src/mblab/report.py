@@ -743,6 +743,16 @@ def confounder_lines(a: Analysis) -> list[str]:
     return out
 
 
+def _chance_note(n_intervals: int) -> str:
+    """Count only comparisons that have an interval: rows without one cannot exclude 0."""
+    head = "These are descriptions of this sample, not significance tests"
+    if n_intervals == 0:
+        return head + "; no comparison had enough data for an interval."
+    if n_intervals == 1:
+        return head + "; even the one interval can exclude 0 by chance."
+    return head + f"; with {n_intervals} intervals some can exclude 0 by chance."
+
+
 def _rest_of_results(a: Analysis, conf: str) -> list[str]:
     out: list[str] = []
     if a.comparisons.empty:
@@ -764,8 +774,7 @@ def _rest_of_results(a: Analysis, conf: str) -> list[str]:
                 ],
             ),
             "",
-            "These are descriptions of this sample, not significance tests; with "
-            f"{len(a.comparisons)} comparisons some intervals will exclude 0 by chance.",
+            _chance_note(int((a.comparisons["status"] != "insufficient_data").sum())),
             "",
         ]
     out += ["### 6.7 Task-level results", ""]

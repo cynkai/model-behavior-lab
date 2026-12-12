@@ -86,6 +86,33 @@ def test_validation_and_analysis_agree_on_folded_collection_order(
 
 
 @pytest.mark.parametrize(
+    ("minutes", "expected"),
+    [
+        ([30, 10, 10, 20], {"share": 0.4, "discordant": 3, "pairs": 5}),
+        ([30, 20, 10], {"share": 0.0, "discordant": 3, "pairs": 3}),
+        ([10, 10], None),
+    ],
+)
+def test_order_json_counts_attempts_with_distinct_times(
+    tmp_path, definition, plan, minutes, expected
+):
+    runs = sorted(plan.runs, key=lambda run: run.sequence)
+    records = [
+        make_record(
+            definition,
+            plan,
+            run.run_id,
+            timestamp=folded(minute, 0),
+            protocol_deviation="interrupted" if i == 0 else None,
+        )
+        for i, (run, minute) in enumerate(zip(runs, minutes, strict=False))
+    ]
+    payload = analyze(Study(tmp_path, definition, plan, records, [])).to_dict()
+    assert payload["coverage"]["protocol_excluded"] == 1
+    assert payload["order_adherence"] == expected
+
+
+@pytest.mark.parametrize(
     ("now", "sent", "future"),
     [
         (datetime(2026, 10, 31, 1, 30, tzinfo=NEW_YORK), folded(15, 1), True),

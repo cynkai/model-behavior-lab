@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Analysis JSON
+
+- `mblab analyze --json` exports pilot status, collection-order counts, relative
+  positions with available interval bounds, hypothesis verdict counts, and
+  confounder and sensitivity results from the Markdown report.
+
 ### Fixes
 
 - The condition dashboard shows measured response times, displayed labels, API

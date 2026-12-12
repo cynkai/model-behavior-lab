@@ -10,6 +10,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 import re
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -41,6 +42,7 @@ from mblab.formatting import (
     tokens,
 )
 from mblab.pilot import PILOT_BANNER
+from mblab.plan import registered_definition
 from mblab.provenance import CodeVersion, code_version
 from mblab.schema import (
     AnalysisPlan,
@@ -263,7 +265,7 @@ def _research_and_hypotheses(a: Analysis) -> list[str]:
 
 
 def _environment(a: Analysis) -> list[str]:
-    d, env = a.definition, a.environment
+    d, env = registered_definition(a.plan) or a.definition, a.environment
     versions = ", ".join(f"{v} ({n} runs)" for v, n in env["client_versions"].items()) or "—"
     dates = f"{env['first_run']} → {env['last_run']}" if env["first_run"] else "—"
     method = {
@@ -293,14 +295,14 @@ def _environment(a: Analysis) -> list[str]:
     else:
         rows.append(["Recorders", ", ".join(env["recorders"]) or "—"])
     out = ["## 3. Experimental environment", "", md_table(["Item", "Value"], rows), ""]
-    if d.confounders:
+    if a.definition.confounders:
         headers = ["Id", "Question", "Values (runs)"]
         missing = env["confounder_missing"]
         show_missing = any(missing.values())
         if show_missing:
             headers.append("Missing (runs)")
         rows = []
-        for conf in d.confounders:
+        for conf in a.definition.confounders:
             dist = env["confounders"].get(conf.id, {})
             rows.append(
                 [
@@ -322,9 +324,13 @@ def _environment(a: Analysis) -> list[str]:
 
 
 def _conditions(a: Analysis) -> list[str]:
-    d = a.definition
+    registered = registered_definition(a.plan)
+    d = registered or a.definition
+    summaries = {row.condition_id: row for row in a.conditions.itertuples()}
+    planned = Counter(run.condition_id for run in a.plan.runs) if a.plan else Counter()
     rows = []
-    for cond, summary in zip(d.conditions, a.conditions.itertuples(), strict=True):
+    for cond in d.conditions:
+        summary = summaries.get(cond.id)
         rows.append(
             [
                 cond.id,
@@ -336,9 +342,9 @@ def _conditions(a: Analysis) -> list[str]:
                 ),
                 cond.role,
                 ", ".join(cond.hypothesis_ids) or "—",
-                summary.n_planned,
-                summary.n_recorded,
-                summary.n_excluded,
+                planned[cond.id],
+                summary.n_recorded if summary is not None else 0,
+                summary.n_excluded if summary is not None else 0,
             ]
         )
     seed = a.plan.seed if a.plan else d.randomization.seed
@@ -346,6 +352,11 @@ def _conditions(a: Analysis) -> list[str]:
     return [
         "## 4. Experimental conditions",
         "",
+        *(
+            ["Settings and planned counts below come from the registered plan.", ""]
+            if registered is not None and registered != a.definition
+            else []
+        ),
         md_table(
             [
                 "Condition",
@@ -612,7 +623,7 @@ def _api_results(a: Analysis) -> list[str]:
     rows = [
         [
             r.condition_id,
-            f"`{r.requested_effort}`",
+            f"`{r.requested_effort}`" if r.requested_effort else "—",
             f"{r.n_api_values}/{r.n_included}",
             _counts(r.models),
             f"{r.n_effort_missing} / {r.n_effort_mismatch}",

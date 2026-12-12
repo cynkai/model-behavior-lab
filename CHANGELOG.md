@@ -10,6 +10,11 @@
 
 ### Fixes
 
+- Changing an existing condition's selections, picker labels or API settings
+  can no longer reassign historical results. Validation identifies affected
+  conditions, analysis omits their records, and collection pauses until the
+  original settings are restored. Reports retain the registered design.
+
 - `mblab import` stops before saving a batch if it contains an unknown
   confounder or an undeclared value. It also detects scored results CSVs and
   checks optional study identity fields on hand-prepared entry sheets.

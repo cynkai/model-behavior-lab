@@ -168,14 +168,18 @@ def _jitter(run_id: str) -> float:
 def latency_chart(
     results: pd.DataFrame, conditions: pd.DataFrame, method: str | None, mode: str | None
 ) -> alt.Chart | None:
-    """Strip plot of individual response times (log scale) with a median tick."""
+    """Strip plot of individual response times (log-like scale) with a median tick.
+
+    Uses every response the report uses, 0 s included: a symmetric log scale shows 0,
+    so the median tick matches the report's median.
+    """
     t = theme(mode)
     if method is None or results.empty:
         return None
     data = results[
         (~results["excluded"])
         & (results["latency_method"] == method)
-        & (results["latency_seconds"] > 0)
+        & results["latency_seconds"].notna()
     ].copy()
     if data.empty:
         return None
@@ -185,10 +189,11 @@ def latency_chart(
     order = [labels[c] for c in conditions["condition_id"]]
     y = alt.Y("condition:N", sort=order, title=None, axis=alt.Axis(grid=False, labelLimit=260))
     lo, hi = float(data["latency_seconds"].min()), float(data["latency_seconds"].max())
-    ticks = [v for v in LOG_TICKS if lo / 1.5 <= v <= hi * 1.5] or [lo, hi]
+    ticks = ([0] if lo == 0 else []) + [v for v in LOG_TICKS if lo / 1.5 <= v <= hi * 1.5]
+    ticks = ticks or [lo, hi]
     x = alt.X(
         "latency_seconds:Q",
-        scale=alt.Scale(type="log"),
+        scale=alt.Scale(type="symlog", constant=1),
         axis=alt.Axis(values=ticks, format="~s"),
         title=f"Seconds (log scale) — {method.replace('_', ' ')}"
         + ("" if method == "client_timer" else ", low precision"),

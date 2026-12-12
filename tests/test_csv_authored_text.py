@@ -10,7 +10,13 @@ from typer.testing import CliRunner
 
 from mblab.cli import app
 from mblab.csvcells import to_cell
-from mblab.exchange import LITERAL_ENTRY_FIELDS, import_file, row_to_record, write_template_csv
+from mblab.exchange import (
+    LITERAL_ENTRY_FIELDS,
+    import_file,
+    read_csv_rows,
+    row_to_record,
+    write_template_csv,
+)
 from mblab.grading import export_blind_sheet, import_blind_sheet
 from mblab.plan import generate_plan
 from mblab.schema import ExperimentDefinition
@@ -33,6 +39,11 @@ def _write_rows(path: Path, rows: list[dict[str, str]]) -> None:
 @pytest.mark.parametrize("text", ["''", "'=literal", "'@reviewer", "''quoted"])
 def test_generated_entry_preserves_authored_text(study_dir: Path, text: str) -> None:
     # Given a generated template whose blank fields the researcher fills directly.
+    data = yaml.safe_load(template_text())
+    memory = next(c for c in data["confounders"] if c["id"] == "memory")
+    memory["allowed_values"].append(text)
+    (study_dir / "experiment.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+    save_plan(generate_plan(ExperimentDefinition.model_validate(data)), study_dir / "plan.json")
     study = Study.load(study_dir)
     path = study_dir / "entry.csv"
     write_template_csv(study, path)
@@ -145,12 +156,11 @@ def test_exported_results_keep_legacy_decoding(study_dir: Path) -> None:
     exported = CliRunner().invoke(app, ["export", "--format", "csv", "-s", str(study_dir)])
     assert exported.exit_code == 0, exported.output
 
-    # When reading the result export as an import without the literal opt-in.
-    result = import_file(Study.load(study_dir), study_dir / "exports" / "results.csv")
+    # When reading the protected result cells without the literal opt-in.
+    rows = read_csv_rows(study_dir / "exports" / "results.csv")
 
     # Then its encoded response is decoded exactly once.
-    assert result.errors == []
-    assert result.records[0].response_text == "''"
+    assert rows[0]["response_text"] == "''"
 
 
 def test_modern_grading_preserves_distinct_quoted_graders(manual_study: Path) -> None:

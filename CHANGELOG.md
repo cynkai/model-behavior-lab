@@ -10,6 +10,10 @@
 
 ### Fixes
 
+- `mblab import` stops before saving a batch if it contains an unknown
+  confounder or an undeclared value. It also detects scored results CSVs and
+  checks optional study identity fields on hand-prepared entry sheets.
+
 - Wilson intervals for accuracy and task success now include exactly 0 for zero
   successes and exactly 1 when every outcome succeeds, including in analysis JSON.
 

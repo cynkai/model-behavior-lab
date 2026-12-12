@@ -23,6 +23,7 @@ from mblab.records import (
     duplicate_api_response_runs,
     identity_conflicts,
     included_completions,
+    invalid_confounders,
     observed_api_text,
     observed_client_version,
     unplaced_records,
@@ -426,8 +427,7 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
                 rec.run_id,
             )
 
-        for key, value in rec.confounders.items():
-            rule = confounder_rules.get(key)
+        for key, rule in invalid_confounders(rec, confounder_rules):
             if rule is None:
                 report.add(
                     "error",
@@ -435,11 +435,11 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
                     f"Run {rec.run_id}: confounder '{key}' is not declared in experiment.yaml.",
                     rec.run_id,
                 )
-            elif value not in rule.allowed_values:
+            else:
                 report.add(
                     "error",
                     "invalid_confounder_value",
-                    f"Run {rec.run_id}: confounder '{key}' = {value!r}; allowed: "
+                    f"Run {rec.run_id}: confounder '{key}' = {rec.confounders[key]!r}; allowed: "
                     f"{', '.join(rule.allowed_values)}.",
                     rec.run_id,
                 )

@@ -26,8 +26,14 @@ from pydantic import BaseModel, Field, ValidationError
 
 from mblab.csvcells import read_csv_sheet, sheet_text, to_cell
 from mblab.import_json import parse_import_json
-from mblab.records import api_status_mismatch, build_record, identity_conflicts, parse_decimal
-from mblab.schema import PlannedRun, RunPlan, RunRecord
+from mblab.records import (
+    api_status_mismatch,
+    build_record,
+    identity_conflicts,
+    invalid_confounders,
+    parse_decimal,
+)
+from mblab.schema import Confounder, PlannedRun, RunPlan, RunRecord
 from mblab.study import (
     DEFINITION_FILE,
     RECORDS_FILE,
@@ -208,7 +214,7 @@ class ImportResult:
 
 
 @dataclass(frozen=True)
-class _CSVContext:
+class _ImportContext:
     study: Study
     default_tz: tzinfo | None
     literal_entry_text: bool = False
@@ -221,6 +227,17 @@ class _CSVContext:
     def template_hashes(self) -> dict[str, str]:
         return _template_hashes(self.study, self.study.require_plan())
 
+    @cached_property
+    def confounder_rules(self) -> dict[str, Confounder]:
+        return {c.id: c for c in self.study.definition.confounders}
+
+    def confounder_problem(self, record: RunRecord) -> str | None:
+        for key, rule in invalid_confounders(record, self.confounder_rules):
+            if rule is None:
+                return "undeclared confounder. Check the confounder names in experiment.yaml"
+            return f"invalid value for confounder '{key}'. Check allowed_values in experiment.yaml"
+        return None
+
 
 def row_to_record(
     row: dict[str, str],
@@ -230,10 +247,10 @@ def row_to_record(
     literal_entry_text: bool = False,
 ) -> RunRecord | None:
     """Convert one CSV row to a validated record. Returns None for an unfilled row."""
-    return _row_to_record(row, _CSVContext(study, default_tz, literal_entry_text))
+    return _row_to_record(row, _ImportContext(study, default_tz, literal_entry_text))
 
 
-def _row_to_record(row: dict[str, str], context: _CSVContext) -> RunRecord | None:
+def _row_to_record(row: dict[str, str], context: _ImportContext) -> RunRecord | None:
     study, default_tz = context.study, context.default_tz
     plan = study.require_plan()
     if all(_blank(value) for value in row.values()):
@@ -263,12 +280,14 @@ def _row_to_record(row: dict[str, str], context: _CSVContext) -> RunRecord | Non
                     "and use its matching plan and experiment definition."
                 )
 
-    for col in PLAN_COLUMNS[1:]:
+    for col in (*PLAN_COLUMNS[1:], "platform", "execution_method", "experiment_version", "block"):
         given = row.get(col)
         if _blank(given):
             continue
         expected = getattr(run, col)
         if str(expected if expected is not None else "") != given.strip():
+            if col not in PLAN_COLUMNS:
+                raise ValueError(f"{col} does not match this study's plan")
             raise ValueError(f"{col} is {given!r} but the plan says {expected!r}")
 
     data: dict[str, Any] = {}
@@ -329,13 +348,31 @@ def _row_to_record(row: dict[str, str], context: _CSVContext) -> RunRecord | Non
         for key, value in row.items()
         if key and key.startswith(CONFOUNDER_PREFIX) and not _blank(value)
     }
-    return build_record(run, study.definition, plan, **data)
+    record = build_record(run, study.definition, plan, **data)
+    if problem := context.confounder_problem(record):
+        raise ValueError(problem)
+    return record
 
 
 def read_csv_rows(
-    path: Path, *, required: tuple[str, ...] = (), literal_entry_text: bool = False
+    path: Path,
+    *,
+    required: tuple[str, ...] = (),
+    literal_entry_text: bool = False,
+    entry_sheet: bool = False,
 ) -> list[dict[str, str]]:
     def authored_columns(columns: list[str]) -> set[str]:
+        if entry_sheet and {
+            "synthetic_data",
+            "score_status",
+            "score_source",
+            "outcome",
+            "excluded",
+        }.issubset(columns):
+            raise StudyError(
+                "This CSV contains scored results. Import the original records.jsonl or "
+                "fill in an entry sheet from `mblab template`."
+            )
         if literal_entry_text or LITERAL_ENTRY_FIELDS in columns:
             return {
                 column
@@ -357,12 +394,15 @@ def import_file(
     """Parse records; unmarked CSV uses legacy decoding unless literal text is requested."""
     result = ImportResult()
     suffix = path.suffix.lower()
+    context = _ImportContext(study, default_tz, literal_entry_text)
     if suffix == ".csv":
         _refuse_manual_entry(study)
-        context = _CSVContext(study, default_tz, literal_entry_text)
         for number, row in enumerate(
             read_csv_rows(
-                path, required=("run_id", "timestamp"), literal_entry_text=literal_entry_text
+                path,
+                required=("run_id", "timestamp"),
+                literal_entry_text=literal_entry_text,
+                entry_sheet=True,
             ),
             start=2,
         ):
@@ -403,7 +443,7 @@ def import_file(
                         items.append((number, parse_import_json(line)))
                     except StudyError as exc:
                         result.errors.append(f"line {number}: not valid JSON: {exc}")
-        planned = study.require_plan().by_run_id()
+        planned = context.planned
         is_api = study.definition.execution_method == "official_api"
         for number, item in items:
             try:
@@ -411,7 +451,9 @@ def import_file(
             except ValidationError as exc:
                 result.errors.append(f"item {number}: {format_validation_error(exc)}")
                 continue
-            problem = _plan_problem(record, planned.get(record.run_id), is_api)
+            problem = _plan_problem(
+                record, planned.get(record.run_id), is_api
+            ) or context.confounder_problem(record)
             if problem:
                 result.errors.append(f"item {number}: run {record.run_id}: {problem}")
             else:

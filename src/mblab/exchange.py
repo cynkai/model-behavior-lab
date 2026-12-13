@@ -248,11 +248,21 @@ class _ImportContext:
     def graded_runs(self) -> set[str]:
         return {grade.run_id for grade in self.study.grades}
 
-    def observation_problem(self, record: RunRecord) -> str | None:
+    def origin_problem(self, record: RunRecord) -> str | None:
+        if self.study.definition.demo and not self.registered.demo:
+            return (
+                "This study was registered for observed data and is now marked as a demo. "
+                "Restore the registered demo flag and keep synthetic data in a separate study"
+            )
         if self.registered.demo != (record.data_origin == "synthetic"):
             return (
                 "data_origin does not match this study. Keep synthetic and observed data separate"
             )
+        return None
+
+    def observation_problem(self, record: RunRecord) -> str | None:
+        if problem := self.origin_problem(record):
+            return problem
         for key, rule in invalid_confounders(record, self.confounder_rules):
             if rule is None:
                 return "undeclared confounder. Check the confounder names in experiment.yaml"
@@ -613,15 +623,20 @@ def merge_records(
                 result.conflicts.append(rec.run_id)
         if result.conflicts or not incoming:
             return result
+        retained = [
+            line.item
+            for line in lines
+            if line.item is not None and line.item.run_id not in replacements
+        ]
+        proposed = retained + incoming
+        context = _ImportContext(study, None)
+        for record in proposed:
+            if problem := context.origin_problem(record):
+                raise StudyError(f"{problem}. No records were saved.")
         if study.definition.execution_method == "official_api":
             # Check the complete proposed state under the lock. Replacing two runs
             # can release an ID for reuse elsewhere in the same batch.
-            retained = [
-                line.item
-                for line in lines
-                if line.item is not None and line.item.run_id not in replacements
-            ]
-            candidate = dataclasses.replace(study, records=retained + incoming)
+            candidate = dataclasses.replace(study, records=proposed)
             collisions = duplicate_api_response_runs(candidate) & batch_counts.keys()
             if collisions:
                 raise StudyError(

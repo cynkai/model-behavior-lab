@@ -542,19 +542,20 @@ def _check_dataset_level(study: Study, report: ValidationReport) -> None:
     if not records:
         return
     origins = {r.data_origin for r in records}
+    registered = registered_definition(study.plan) or study.definition
     if len(origins) > 1:
         report.add(
             "error",
             "mixed_data_origin",
             "Synthetic and observed records are mixed in one study. Keep demo data separate.",
         )
-    elif study.definition.demo and "observed" in origins:
+    elif (registered.demo or study.definition.demo) and "observed" in origins:
         report.add("error", "mixed_data_origin", "A demo study must not contain observed records.")
-    elif not study.definition.demo and "synthetic" in origins:
+    elif not registered.demo and "synthetic" in origins:
         report.add(
             "error",
             "mixed_data_origin",
-            "Synthetic records found in a study that is not marked demo: true.",
+            "Synthetic records found in a study registered without demo: true.",
         )
 
     method = study.definition.execution_method

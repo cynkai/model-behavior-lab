@@ -181,8 +181,8 @@ def estimate_costs(study: Study, card: RateCard) -> CostEstimate:
         "experiment_version": study.definition.experiment_version,
         "currency": "USD",
         "rate_card_sha256": card.sha256,
-        "synthetic_data": study.is_synthetic() or original.demo,
-        "pilot": study.definition.pilot or original.pilot,
+        "synthetic_data": study.is_synthetic(),
+        "pilot": study.is_pilot(),
         "unmatched_rates": [
             {"model": model, "service_tier": tier, "runs": count}
             for (model, tier), count in sorted(

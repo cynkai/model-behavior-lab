@@ -520,8 +520,8 @@ def status(study: StudyOpt = Path(".")) -> None:
         )
     )
     if s.is_synthetic():
-        console.print("[bold red]SYNTHETIC DEMO DATA — not real observations[/]")
-    if definition.pilot:
+        console.print(f"[bold red]{DEMO_BANNER}[/]")
+    if s.is_pilot():
         console.print(f"[bold yellow]{PILOT_BANNER}[/]")
     api = definition.execution_method == "official_api"
     held = api_runner.held_runs(s)
@@ -582,6 +582,7 @@ def _print_held(held: api_runner.HeldRuns) -> None:
 def _next_run(s: Study, held: api_runner.HeldRuns) -> PlannedRun | None:
     if s.definition.execution_method == "official_api":
         return api_runner.next_to_send(s, held)
+    s.require_observed_collection()
     return next_pending(s.require_collection_plan(), s.recorded_run_ids())
 
 
@@ -647,6 +648,7 @@ def record(
             "not typed in"
         )
     plan_ = s.require_collection_plan()
+    s.require_observed_collection()
     _warn_unreadable(s)
     if run_id:
         run = plan_.by_run_id().get(run_id)
@@ -1319,7 +1321,7 @@ def analyze_cmd(
     console.print(f"[bold]{d.title}[/] — {d.experiment_id} v{d.experiment_version}")
     if a.synthetic:
         console.print(f"[bold red]{DEMO_BANNER}[/]")
-    if d.pilot:
+    if a.pilot:
         console.print(f"[bold yellow]{PILOT_BANNER}[/]")
     coverage = a.coverage
     console.print(
@@ -1780,6 +1782,7 @@ def export(
     target = out or study / "exports" / f"results.{fmt}"
     frame = a.results.copy()
     frame.insert(0, "synthetic_data", a.synthetic)
+    frame.insert(1, "pilot", a.pilot)
     if fmt == "csv":
         # Text that a spreadsheet would run as a formula gets a leading apostrophe.
         text_columns = [
@@ -1803,6 +1806,8 @@ def export(
     _print_validation_summary(a.validation)
     if a.synthetic:
         console.print(f"[bold red]{DEMO_BANNER}[/]")
+    if a.pilot:
+        console.print(f"[bold yellow]{PILOT_BANNER}[/]")
 
 
 tasks_app = typer.Typer(help="Share and reuse registered tasks.", no_args_is_help=True)
@@ -1954,7 +1959,7 @@ def grade_agreement(study: StudyOpt = Path(".")) -> None:
     s = Study.load(study)
     if s.is_synthetic():
         console.print(f"[bold red]{DEMO_BANNER}[/]")
-    if s.definition.pilot:
+    if s.is_pilot():
         console.print(f"[bold yellow]{PILOT_BANNER}[/]")
     _print_validation_summary(validate_study(s))
     summaries = summarize_agreement(s)
@@ -2155,7 +2160,7 @@ def report(
     console.print(message, markup=False)
     if a.synthetic:
         console.print(f"[bold red]{DEMO_BANNER}[/]")
-    if a.definition.pilot:
+    if a.pilot:
         console.print(f"[bold yellow]{PILOT_BANNER}[/]")
     if a.validation.errors:
         err_console.print(

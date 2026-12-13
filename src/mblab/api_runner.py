@@ -68,6 +68,7 @@ def check_api_study(study: Study) -> RunPlan:
             "`mblab run-api` only sends official_api studies (record UI runs with `mblab record`)"
         )
     plan = study.require_collection_plan()
+    study.require_observed_collection()
     if plan.definition_sha256 != definition.sha256():
         raise StudyError(
             "experiment.yaml changed after plan.json was generated, so requests would not match "

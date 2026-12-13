@@ -107,6 +107,17 @@ def test_every_page_renders_demo_data_with_synthetic_banner(monkeypatch, tmp_pat
     assert _charts(at) == 2
 
 
+def test_demo_pilot_keeps_both_warnings_and_disables_entry_after_edits(
+    monkeypatch, study_dir, definition
+):
+    definition.pilot = definition.demo = True
+    save_plan(generate_plan(definition, now=FIXED_NOW), study_dir / "plan.json")
+    at = _goto(_app(monkeypatch, study_dir), "Run plan & recording")
+    assert any("SYNTHETIC DEMO DATA" in e.value for e in at.error)
+    assert any("PILOT DATA" in w.value for w in at.warning)
+    assert not at.text_area
+
+
 def test_no_charts_without_observations(monkeypatch, study_dir):
     at = _app(monkeypatch, study_dir)
     assert not [e for e in at.error if "SYNTHETIC" in e.value]

@@ -132,7 +132,7 @@ def _chart(chart, table: pd.DataFrame, caption: str | None = None) -> None:
 def _banner(a: Analysis) -> None:
     if a.synthetic:
         st.error(f"**{DEMO_BANNER}**", icon="⚠️")
-    if a.definition.pilot:
+    if a.pilot:
         st.warning(f"**{PILOT_BANNER}**", icon="🧪")
 
 
@@ -1170,6 +1170,8 @@ def main() -> None:
             st.error("SYNTHETIC DEMO DATA")
         else:
             st.caption(f"{len(analysis.results)} observed records")
+        if analysis.pilot:
+            st.warning("PILOT DATA")
         st.caption(f"model-behavior-lab {code_version().label()}")
     RENDERERS[str(page)](study, analysis)
 

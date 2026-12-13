@@ -114,7 +114,6 @@ class LabelInventory:
 def summarize_labels(study: Study) -> LabelInventory:
     """Count verbatim labels on placeable UI runs, including protocol deviations."""
     definition = study.definition
-    registered = definition
     changed = None
     if study.plan is not None:
         plan = study.require_collection_plan()
@@ -159,8 +158,8 @@ def summarize_labels(study: Study) -> LabelInventory:
         experiment_id=definition.experiment_id,
         experiment_version=definition.experiment_version,
         definition_changed_since_plan=changed,
-        pilot=definition.pilot or registered.pilot,
-        synthetic_data=study.is_synthetic() or registered.demo,
+        pilot=study.is_pilot(),
+        synthetic_data=study.is_synthetic(),
         readable_rows=len(study.records),
         unplaced_rows=unplaced,
         unreadable_rows=sum(error.file == RECORDS_FILE for error in study.load_errors),

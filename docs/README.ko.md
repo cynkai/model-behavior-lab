@@ -186,7 +186,14 @@ CSV의 시각에 UTC 오프셋이 없으면 `--default-tz +09:00` 또는 `--defa
 ### 분석 JSON 읽기
 
 `mblab analyze -s STUDY --json analysis.json`을 실행하면 Markdown 보고서의 근거가 되는
-수치를 저장합니다. `pilot`은 예비 실험 여부를, `synthetic_data`는 합성 관측값 사용 여부를 표시합니다.
+수치를 저장합니다. `pilot`은 예비 실험 여부를, `synthetic_data`는 데모 설정이나 합성 기록의
+존재를 표시합니다. 등록한 정의와 현재 설정 중 어느 한쪽에 표시가 있으면 유지됩니다.
+`mblab export`의 CSV와 JSON에도 두 값을 각 행에 넣고 원래 `data_origin`은 보존합니다.
+내보낼 행이 없으면 JSON은 기존과 같이 `[]`입니다.
+
+데모 실험이나 합성 기록이 있는 실험에서는 수동 기록과 API 실행 및 미리보기를 차단합니다.
+실측 파일럿은 계속 사용할 수 있습니다. 합성·실측 기록이 섞였다면 등록한 구분과 다른 행을
+모두 한 번에 교체하세요. `--dry-run --replace`로 결과를 먼저 확인할 수 있습니다.
 
 - `order_adherence`에는 순서를 비교할 수 있는 실행 쌍의 수(`pairs`), 역순인 쌍의
   수(`discordant`), 계획 순서를 따른 비율(`share`)이 담깁니다. 시각이 같은 두 실행은

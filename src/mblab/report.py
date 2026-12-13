@@ -166,7 +166,7 @@ def scoring_text(task) -> str:
 
 
 def _is_api(a: Analysis) -> bool:
-    return a.definition.execution_method == "official_api"
+    return a.environment["execution_method"] == "official_api"
 
 
 def _counts(counts: dict[str, int]) -> str:
@@ -187,12 +187,12 @@ def _header(a: Analysis, now: datetime, code: CodeVersion) -> list[str]:
     d = a.definition
     coverage = a.coverage
     origin = "synthetic demo data" if a.synthetic else "observed by the experimenter"
-    if d.pilot:
+    if a.pilot:
         origin += ", pilot study"
     out = [f"# {d.title}", ""]
     if a.synthetic:
         out += [f"> **{DEMO_BANNER}**", ""]
-    if d.pilot:
+    if a.pilot:
         out += [f"> **{PILOT_BANNER}**", ""]
     departures = a.settings.departures(d, a.plan)
     if departures:
@@ -277,6 +277,8 @@ def _environment(a: Analysis) -> list[str]:
         "official_api": "official_api — requests sent by `mblab run-api` through the "
         "provider's official SDK; responses and usage recorded as the API returned them",
     }[d.execution_method]
+    if a.synthetic:
+        method = f"{d.execution_method} — study setting only. Synthetic records do not verify collection."
     rows = [
         ["Service", d.service],
         ["Platform", d.platform],
@@ -350,8 +352,25 @@ def _conditions(a: Analysis) -> list[str]:
                 summary.n_excluded if summary is not None else 0,
             ]
         )
-    seed = a.plan.seed if a.plan else d.randomization.seed
-    strategy = a.plan.strategy if a.plan else d.randomization.strategy
+    if a.plan is None:
+        design = f"The definition specifies {d.planned_run_count} runs. No plan is on file."
+    elif a.plan_corrupt:
+        design = (
+            f"The saved plan contains {len(a.plan.runs)} runs and failed validation. "
+            "Check the registration before interpreting the counts or order."
+        )
+    else:
+        unit = "one independent API request" if d.api else "one new conversation"
+        design = (
+            f"{len(d.conditions)} conditions × {len(d.tasks)} tasks × {d.repetitions} repetitions = "
+            f"{len(a.plan.runs)} runs, {unit} per run, in a randomized order "
+            f"(seed {a.plan.seed}, strategy `{a.plan.strategy}`)."
+        )
+        if a.order is not None:
+            design += (
+                f" Among {a.order.pairs} comparable pairs of recorded attempts, "
+                f"{a.order.share:.0%} followed the planned order."
+            )
     return [
         "## 4. Experimental conditions",
         "",
@@ -374,17 +393,7 @@ def _conditions(a: Analysis) -> list[str]:
             rows,
         ),
         "",
-        f"{len(d.conditions)} conditions × {len(d.tasks)} tasks × {d.repetitions} repetitions = "
-        f"{d.planned_run_count} runs, "
-        + ("one independent API request" if d.api else "one new conversation")
-        + " per run, in a randomized order "
-        f"(seed {seed}, strategy `{strategy}`)."
-        + (
-            ""
-            if a.order is None
-            else f" Among {a.order.pairs} comparable pairs of recorded attempts, "
-            f"{a.order.share:.0%} followed the planned order."
-        ),
+        design,
         "",
     ]
 
@@ -897,8 +906,8 @@ def _interpretation(a: Analysis) -> list[str]:
         return [*out, "_Nothing to interpret until observations are recorded._", ""]
     if a.synthetic:
         out += [
-            "_The data is synthetic, so the statements below only demonstrate the report "
-            "format; they describe random numbers._",
+            "_These results only demonstrate the report format. The study is marked as a demo "
+            "or contains synthetic records._",
             "",
         ]
     for o in a.overrides:

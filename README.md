@@ -206,7 +206,15 @@ with seconds, such as `+00:09:21`, is stored as the equivalent UTC time.
 
 `mblab analyze -s STUDY --json analysis.json` exports the numbers behind the
 Markdown report. The `pilot` and `synthetic_data` flags identify practice studies and
-synthetic observations independently.
+synthetic data independently. A flag set in the registered definition or the
+working file remains visible. A synthetic record also triggers the warning.
+`mblab export` includes both flags on each scored CSV or JSON row and preserves
+the row's original `data_origin`. A JSON export with no rows is still `[]`.
+
+Manual recording and API requests are disabled for synthetic studies, including
+API previews. An observed pilot can still rehearse the protocol. Use a separate
+study for real measurements. When repairing mixed records, replace all rows
+with the wrong origin in one import and check it with `--dry-run --replace`.
 
 - `order_adherence` gives the number of comparable attempt pairs (`pairs`), the
   number in reverse order (`discordant`) and the fraction in planned order (`share`).

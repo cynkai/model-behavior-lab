@@ -114,6 +114,14 @@ basis. Generated text follows fixed wording rules:
   cannot be imported into the main study. `mblab labels` lists the texts
   the pilot displayed, verbatim; on a non-pilot study it warns that changing aliases now
   would be post-hoc.
+- Pilot and demo warnings use both the working definition and the registered
+  snapshot when its hash matches. Any synthetic record also triggers a warning,
+  even if omitted from scoring. Scored exports preserve the origin of each row.
+  A pilot can carry both flags without being described as real observations.
+- The environment uses the service, platform and collection method from the
+  verified snapshot. Recorder names come from the same rows as the recorded-run
+  count, including declared deviations. Unplanned, duplicate and incompatible
+  rows do not contribute names.
 
 ### Local task packs
 

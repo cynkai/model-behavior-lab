@@ -40,6 +40,8 @@ def test_cli_rejects_corrupt_registration_and_report_flags_it(study_dir, plan, d
     text = (study_dir / "reports" / "report.md").read_text()
     assert "VALIDATION ERRORS" in text
     assert "plan_corrupt" in text
+    assert f"The saved plan contains {len(plan.runs)} runs and failed validation" in text
+    assert "in a randomized order" not in text
 
 
 @pytest.mark.parametrize(

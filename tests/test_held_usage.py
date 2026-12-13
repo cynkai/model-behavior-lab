@@ -79,7 +79,6 @@ def test_invalid_held_counts_do_not_crash_or_change_retry_prevention(
                 study.require_plan(),
                 runs[2].run_id,
                 latency_method="client_timer",
-                data_origin="synthetic",
                 api_reported=ApiReported(status="completed"),
             )
         ],
@@ -105,6 +104,27 @@ def test_invalid_held_counts_do_not_crash_or_change_retry_prevention(
     held = held_runs(loaded)
     assert held.run_ids == frozenset(run.run_id for run in runs[:2])
     assert next_to_send(loaded, held) == runs[3]
+
+
+def test_registered_api_attempts_stay_visible_after_working_method_changes(held_study):
+    study = Study.load(held_study)
+    attempt = {"run_id": study.plan.runs[0].run_id, "input_tokens": 15, "response_id": "private-id"}
+    (held_study / "api-unrecorded.jsonl").write_text(json.dumps(attempt) + "\n")
+    (held_study / "experiment.yaml").write_text(template_text())
+    output = held_study / "analysis.json"
+    args = ["-s", str(held_study)]
+    runner = CliRunner()
+    result = runner.invoke(app, ["analyze", *args, "--json", str(output)])
+    assert result.exit_code == 0, result.output
+    environment = json.loads(output.read_bytes())["environment"]
+    assert environment["execution_method"] == "official_api"
+    assert environment["api_unrecorded"] == [{"input_tokens": 15, "output_tokens": None}]
+    path = held_study / "report.md"
+    result = runner.invoke(app, ["report", *args, "--out", str(path)])
+    assert result.exit_code == 0, result.output
+    report = path.read_text()
+    assert "api-unrecorded.jsonl SHA-256" in report and "input 15 tokens" in report
+    assert "private-id" not in report and "private-id" not in output.read_text()
 
 
 def test_analysis_json_limits_held_entries_to_valid_token_counts(held_study: Path) -> None:

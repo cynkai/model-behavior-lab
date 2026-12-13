@@ -15,6 +15,13 @@
 
 ### Fixes
 
+- Reports, analysis and scored exports retain pilot and demo warnings after
+  definition edits. Scored CSV and JSON rows now include a `pilot` flag.
+  Only records matched to the plan contribute recorder names. Damaged plans
+  no longer show a full randomized design in the report.
+- Manual recording and API collection stop in synthetic studies. Import checks
+  the final batch for mixed origins while allowing repairs and demo restores.
+
 - Manual collection and entry sheets keep the registered prompt after edits.
   Imports check experiment versions, data origin, prompt deviations and API
   request hashes. A replacement that would duplicate an included API response

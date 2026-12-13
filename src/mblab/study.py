@@ -43,7 +43,12 @@ from mblab import __version__
 from mblab.definition_yaml import parse_yaml_mapping, read_yaml_text
 from mblab.errors import StudyError
 from mblab.import_json import parse_import_json
-from mblab.plan import incompatible_conditions, plan_integrity_errors, undefined_plan_runs
+from mblab.plan import (
+    incompatible_conditions,
+    plan_integrity_errors,
+    registered_definition,
+    undefined_plan_runs,
+)
 from mblab.schema import ExperimentDefinition, ManualGrade, RunPlan, RunRecord, check_grade_number
 
 DEFINITION_FILE = "experiment.yaml"
@@ -586,8 +591,25 @@ class Study:
     def recorded_run_ids(self) -> set[str]:
         return {r.run_id for r in self.records}
 
+    def is_pilot(self) -> bool:
+        registered = registered_definition(self.plan)
+        return self.definition.pilot or (registered is not None and registered.pilot)
+
     def is_synthetic(self) -> bool:
-        return self.definition.demo or any(r.data_origin == "synthetic" for r in self.records)
+        """Keep warnings from the registration even if the working flags were cleared."""
+        registered = registered_definition(self.plan)
+        return (
+            self.definition.demo
+            or (registered is not None and registered.demo)
+            or any(r.data_origin == "synthetic" for r in self.records)
+        )
+
+    def require_observed_collection(self) -> None:
+        if self.is_synthetic():
+            raise StudyError(
+                "This study is marked as a demo or contains synthetic records. "
+                "Use a separate study for observed runs."
+            )
 
 
 def _jsonable(value: object) -> object:

@@ -185,18 +185,34 @@ def bootstrap_median_diff(
     confidence: float = 0.95,
     seed: int = 0,
 ) -> Interval | None:
-    """Percentile-bootstrap interval for median(a) - median(b)."""
-    xa = np.asarray(list(a), dtype=float)
-    xb = np.asarray(list(b), dtype=float)
-    if xa.size == 0 or xb.size == 0:
+    """Percentile-bootstrap interval for median(a) - median(b).
+
+    Sort observations and draw the lexicographically first sample first, so both
+    directions of a comparison use the same independent draws. For identical
+    samples the bootstrap difference distribution is symmetric. Use the wider of
+    the two simulated tails on both sides to retain their full interval.
+    """
+    left, right = sorted(a), sorted(b)
+    if not left or not right:
         return None
+    reverse = left > right
+    if reverse:
+        left, right = right, left
+    xa = np.asarray(left, dtype=float)
+    xb = np.asarray(right, dtype=float)
     rng = random.Random(seed)
     sampled_a = _bootstrap_samples(xa, rng, resamples, median=True)
     sampled_b = _bootstrap_samples(xb, rng, resamples, median=True)
     diffs = sampled_a - sampled_b
     alpha = 1 - confidence
     low, high = _quantile(diffs, [alpha / 2, 1 - alpha / 2])
-    return Interval(float(_median(xa) - _median(xb)), float(low), float(high))
+    estimate = float(_median(xa) - _median(xb))
+    if reverse:
+        return Interval(-estimate, float(-high), float(-low))
+    if left == right:
+        radius = float(max(abs(low), abs(high)))
+        return Interval(estimate, -radius, radius)
+    return Interval(estimate, float(low), float(high))
 
 
 def bootstrap_position(

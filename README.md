@@ -805,7 +805,9 @@ The full write-up is [docs/methodology.md](docs/methodology.md).
 - **Statistics.** 95% Wilson intervals; differences of proportions standardized over
   tasks with a stratified Newcombe interval (so runs missing or not completed unevenly
   across tasks cannot tilt a comparison); percentile bootstrap (seeded) for differences
-  of medians. For proportions, the counts and minimum of 5 observations per group
+  of medians. Reversing a median comparison reverses the sign and the interval
+  bounds, so both directions agree on whether the interval includes zero.
+  For proportions, the counts and minimum of 5 observations per group
   use only tasks with eligible observations in every condition being compared. An
   override assessment uses the tasks shared with both references. Intervals assume
   independent responses and describe this fixed task set only. Comparison tables show

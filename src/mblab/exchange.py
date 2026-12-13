@@ -244,6 +244,10 @@ class _ImportContext:
     def prompts(self) -> dict[str, str]:
         return {t.id: t.prompt for t in self.registered.tasks}
 
+    @cached_property
+    def graded_runs(self) -> set[str]:
+        return {grade.run_id for grade in self.study.grades}
+
     def observation_problem(self, record: RunRecord) -> str | None:
         if self.registered.demo != (record.data_origin == "synthetic"):
             return (
@@ -500,6 +504,11 @@ def _plan_problem(record: RunRecord, context: _ImportContext) -> str | None:
     if api_definition_mismatch(record, context.study.plan):
         return "definition_sha256 does not match the registered API request settings"
     if not record.excluded and _squash(record.prompt_text) != _squash(context.prompts[run.task_id]):
+        if record.run_id in context.graded_runs:
+            return (
+                "prompt_text differs from the registered prompt. This run has stored grades. "
+                "Check the original grading material before importing corrections"
+            )
         return "prompt_text differs from the registered prompt. Record any deviation in protocol_deviation"
     if record.execution_method == "official_api" and (
         record.api_reported is None or not record.api_reported.has_values

@@ -165,6 +165,7 @@ def test_next_and_record_use_registered_prompt_after_edits(study_dir, definition
     ):
         assert result.exit_code == 0, result.output
         assert original[:30] in result.output and task.prompt not in result.output
+        assert "Showing the registered prompt" in result.output
     assert Study.load(study_dir).records[0].prompt_text == original
 
 

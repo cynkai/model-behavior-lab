@@ -315,6 +315,8 @@ def page_record(study: Study, a: Analysis) -> None:
     )
     for number, step in enumerate(condition_instructions(d, run), start=1):
         st.markdown(f"{number}. {md_text(step)}")
+    if not api and task.prompt != d.task(run.task_id).prompt:
+        st.warning("The prompt in experiment.yaml has changed. Showing the registered prompt.")
     st.caption("Prompt — send exactly this (use the copy button):")
     st.code(task.prompt, language=None, wrap_lines=True)
 

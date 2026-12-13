@@ -28,13 +28,18 @@ def graded_study(manual_study):
 
 
 @pytest.mark.parametrize("dry_run", [True, False])
-@pytest.mark.parametrize("field", ["prompt_text", "response_text"])
+@pytest.mark.parametrize("field", ["prompt_text", "response_text", "declared deviation"])
 def test_import_rejects_batch_changing_graded_material(graded_study, tmp_path, dry_run, field):
     study = graded_study
     original = study.records[0]
     added = make_record(study.definition, study.require_plan(), "B:T7:r1")
     incoming = tmp_path / "incoming.jsonl"
-    write_jsonl(incoming, [added, original.model_copy(update={field: "new material"})])
+    change = (
+        {"prompt_text": "new material", "protocol_deviation": "wrong question"}
+        if field == "declared deviation"
+        else {field: "new material"}
+    )
+    write_jsonl(incoming, [added, original.model_copy(update=change)])
     records_before = study.records_path.read_bytes()
     grades_before = study.grades_path.read_bytes()
     backup = study.records_path.with_suffix(".jsonl.bak")

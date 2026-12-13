@@ -154,6 +154,20 @@ def _record_input(response: str, latency: str = "42", label: str = "Pro") -> str
     return "\n".join(answers) + "\n"
 
 
+def test_next_and_record_use_registered_prompt_after_edits(study_dir, definition, plan):
+    task = definition.task(plan.runs[0].task_id)
+    original = task.prompt
+    task.prompt = "Edited question"
+    (study_dir / "experiment.yaml").write_text(definition.model_dump_json())
+    for result in (
+        run("next", "-s", study_dir),
+        run("record", "-s", study_dir, "--no-copy-prompt", input=_record_input("answer")),
+    ):
+        assert result.exit_code == 0, result.output
+        assert original[:30] in result.output and task.prompt not in result.output
+    assert Study.load(study_dir).records[0].prompt_text == original
+
+
 def test_record_interactive(planned):
     label = "Pro [preview]"
     result = run(

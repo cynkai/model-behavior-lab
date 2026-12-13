@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import csv
+import dataclasses
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -26,14 +27,17 @@ from pydantic import BaseModel, Field, ValidationError
 
 from mblab.csvcells import read_csv_sheet, sheet_text, to_cell
 from mblab.import_json import parse_import_json
+from mblab.plan import registered_definition
 from mblab.records import (
+    api_definition_mismatch,
     api_status_mismatch,
     build_record,
+    duplicate_api_response_runs,
     identity_conflicts,
     invalid_confounders,
     parse_decimal,
 )
-from mblab.schema import Confounder, PlannedRun, RunPlan, RunRecord
+from mblab.schema import Confounder, ExperimentDefinition, PlannedRun, RunPlan, RunRecord
 from mblab.study import (
     DEFINITION_FILE,
     RECORDS_FILE,
@@ -114,6 +118,7 @@ def _refuse_manual_entry(study: Study) -> None:
 def write_template_csv(study: Study, path: Path, *, force: bool = False) -> int:
     _refuse_manual_entry(study)
     plan = study.require_collection_plan()
+    prompts = _ImportContext(study, None).prompts
     columns = template_columns(study)
     hashes = _template_hashes(study, plan)
     # UTF-8 with a byte-order mark: spreadsheet apps (Excel in particular) then read
@@ -138,7 +143,7 @@ def write_template_csv(study: Study, path: Path, *, force: bool = False) -> int:
                 message_override=run.message_override or "",
                 task_id=run.task_id,
                 repetition=run.repetition,
-                prompt_text=study.definition.task(run.task_id).prompt,
+                prompt_text=prompts[run.task_id],
             )
             writer.writerow({col: to_cell(value) for col, value in row.items()})
     return len(plan.runs)
@@ -231,7 +236,19 @@ class _ImportContext:
     def confounder_rules(self) -> dict[str, Confounder]:
         return {c.id: c for c in self.study.definition.confounders}
 
-    def confounder_problem(self, record: RunRecord) -> str | None:
+    @cached_property
+    def registered(self) -> ExperimentDefinition:
+        return registered_definition(self.study.plan) or self.study.definition
+
+    @cached_property
+    def prompts(self) -> dict[str, str]:
+        return {t.id: t.prompt for t in self.registered.tasks}
+
+    def observation_problem(self, record: RunRecord) -> str | None:
+        if self.registered.demo != (record.data_origin == "synthetic"):
+            return (
+                "data_origin does not match this study. Keep synthetic and observed data separate"
+            )
         for key, rule in invalid_confounders(record, self.confounder_rules):
             if rule is None:
                 return "undeclared confounder. Check the confounder names in experiment.yaml"
@@ -297,7 +314,8 @@ def _row_to_record(row: dict[str, str], context: _ImportContext) -> RunRecord | 
     for col in ("observed_model_label", "observed_label_location", "thinking_text"):
         if not _blank(row.get(col)):
             data[col] = row[col]
-    task_prompt = study.definition.task(run.task_id).prompt
+    task_prompt = context.prompts[run.task_id]
+    data["prompt_text"] = task_prompt
     csv_prompt = row.get("prompt_text")
     marked_template = LITERAL_ENTRY_FIELDS in row or (
         context.literal_entry_text and TEMPLATE_PLAN_HASH in row
@@ -349,7 +367,7 @@ def _row_to_record(row: dict[str, str], context: _ImportContext) -> RunRecord | 
         if key and key.startswith(CONFOUNDER_PREFIX) and not _blank(value)
     }
     record = build_record(run, study.definition, plan, **data)
-    if problem := context.confounder_problem(record):
+    if problem := context.observation_problem(record):
         raise ValueError(problem)
     return record
 
@@ -443,17 +461,20 @@ def import_file(
                         items.append((number, parse_import_json(line)))
                     except StudyError as exc:
                         result.errors.append(f"line {number}: not valid JSON: {exc}")
-        planned = context.planned
-        is_api = study.definition.execution_method == "official_api"
         for number, item in items:
             try:
                 record = RunRecord.model_validate(item)
             except ValidationError as exc:
                 result.errors.append(f"item {number}: {format_validation_error(exc)}")
                 continue
-            problem = _plan_problem(
-                record, planned.get(record.run_id), is_api
-            ) or context.confounder_problem(record)
+            if (
+                record.execution_method == "official_api"
+                and record.definition_sha256 is None
+                and item.get("definition_sha256") is not None
+            ):
+                problem = "definition_sha256 is blank. Check the original API record"
+            else:
+                problem = _plan_problem(record, context) or context.observation_problem(record)
             if problem:
                 result.errors.append(f"item {number}: run {record.run_id}: {problem}")
             else:
@@ -463,8 +484,9 @@ def import_file(
     raise StudyError(f"unsupported file type {path.suffix!r} (use .csv, .json, or .jsonl)")
 
 
-def _plan_problem(record: RunRecord, run: PlannedRun | None, is_api: bool) -> str | None:
+def _plan_problem(record: RunRecord, context: _ImportContext) -> str | None:
     """Why ``record`` cannot be imported into this study, or None."""
+    run = context.planned.get(record.run_id)
     if run is None:
         return "not in this study's plan (a record from another study or a pilot?)"
     conflicts = identity_conflicts(record, run)
@@ -473,7 +495,15 @@ def _plan_problem(record: RunRecord, run: PlannedRun | None, is_api: bool) -> st
         return f"{name} is {getattr(record, name)!r} but the plan says {getattr(run, name)!r}" + (
             " (a record from another study or a pilot?)" if name == "experiment_id" else ""
         )
-    if is_api and (record.api_reported is None or not record.api_reported.has_values):
+    if record.experiment_version != run.experiment_version:
+        return "experiment_version does not match this study's plan"
+    if api_definition_mismatch(record, context.study.plan):
+        return "definition_sha256 does not match the registered API request settings"
+    if not record.excluded and _squash(record.prompt_text) != _squash(context.prompts[run.task_id]):
+        return "prompt_text differs from the registered prompt. Record any deviation in protocol_deviation"
+    if record.execution_method == "official_api" and (
+        record.api_reported is None or not record.api_reported.has_values
+    ):
         return (
             "no values reported by the API; records of an official_api study come from "
             "`mblab run-api`"
@@ -574,6 +604,21 @@ def merge_records(
                 result.conflicts.append(rec.run_id)
         if result.conflicts or not incoming:
             return result
+        if study.definition.execution_method == "official_api":
+            # Check the complete proposed state under the lock. Replacing two runs
+            # can release an ID for reuse elsewhere in the same batch.
+            retained = [
+                line.item
+                for line in lines
+                if line.item is not None and line.item.run_id not in replacements
+            ]
+            candidate = dataclasses.replace(study, records=retained + incoming)
+            collisions = duplicate_api_response_runs(candidate) & batch_counts.keys()
+            if collisions:
+                raise StudyError(
+                    "Duplicate API response ID among included observations for incoming runs "
+                    f"{', '.join(sorted(collisions))}. Check the source records. Nothing was imported."
+                )
         _check_graded_material(study.grades_path, originals, incoming)
         if dry_run:
             return result

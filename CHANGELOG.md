@@ -15,6 +15,11 @@
 
 ### Fixes
 
+- Manual collection and entry sheets keep the registered prompt after edits.
+  Imports check experiment versions, data origin, prompt deviations and API
+  request hashes. A replacement that would duplicate an included API response
+  ID now stops before any records or backups change.
+
 - Saving or reading a manual grade must preserve its decimal value. The same
   check applies to manual thresholds and maxima in study definitions and task
   packs. Grade imports now stop if any existing grade is unreadable.

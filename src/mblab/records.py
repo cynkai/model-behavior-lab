@@ -136,6 +136,16 @@ def identity_conflicts(record: RunRecord, run: PlannedRun) -> list[str]:
     return [name for name in PLAN_IDENTITY_FIELDS if getattr(record, name) != getattr(run, name)]
 
 
+def api_definition_mismatch(record: RunRecord, plan: RunPlan | None) -> bool:
+    """The API runner requires the exact registration. Older records can lack its hash."""
+    return (
+        record.execution_method == "official_api"
+        and plan is not None
+        and record.definition_sha256 is not None
+        and record.definition_sha256 != plan.definition_sha256
+    )
+
+
 def invalid_confounders(
     record: RunRecord, rules: dict[str, Confounder]
 ) -> Iterator[tuple[str, Confounder | None]]:
@@ -232,6 +242,12 @@ def unplaced_records(study: Study) -> dict[str, list[str]]:
             reason = "several records for one run"
         elif identity_conflicts(rec, run):
             reason = "identity differs from the plan"
+        elif rec.experiment_version != run.experiment_version and (
+            not rec.excluded or rec.execution_method == "official_api"
+        ):
+            reason = "experiment version differs from the plan"
+        elif api_definition_mismatch(rec, study.plan):
+            reason = "API request definition differs from the plan"
         elif run.condition_id in incompatible:
             reason = "condition settings differ from the registered plan"
         else:

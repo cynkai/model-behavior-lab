@@ -239,7 +239,7 @@ def page_record(study: Study, a: Analysis) -> None:
         return
     api = d.execution_method == "official_api"
     api_blocked = False
-    plan_labels = d
+    registered = registered_definition(plan) or d
     try:
         if api:
             api_runner.check_api_study(study)
@@ -255,7 +255,6 @@ def page_record(study: Study, a: Analysis) -> None:
             return
         st.error(f"API collection is blocked. {md_text(exc)}")
         api_blocked = True
-        plan_labels = registered_definition(plan) or d
     record_status = {r.run_id: "excluded" if r.excluded else "recorded" for r in study.records}
     for ids in a.left_out.values():
         record_status.update(dict.fromkeys(ids, "invalid record"))
@@ -268,8 +267,8 @@ def page_record(study: Study, a: Analysis) -> None:
                 "#": run.sequence,
                 "run": run.run_id,
                 "block": run.block,
-                "default": plan_labels.option_label(run.model_selection),
-                "per-message": plan_labels.option_label(run.message_override),
+                "default": registered.option_label(run.model_selection),
+                "per-message": registered.option_label(run.message_override),
                 "task": run.task_id,
                 "status": record_status.get(
                     run.run_id, "held back" if run.run_id in held_ids else missing_status
@@ -309,7 +308,7 @@ def page_record(study: Study, a: Analysis) -> None:
         help="Defaults to the next pending run in the randomized order.",
     )
     run = plan.by_run_id()[run_id]
-    task = d.task(run.task_id)
+    task = registered.task(run.task_id)
     st.markdown(
         f"**#{run.sequence} · {md_text(run.run_id)}** — task {md_text(task.id)}: "
         f"{md_text(task.title)}"
@@ -329,7 +328,7 @@ def page_record(study: Study, a: Analysis) -> None:
             "(preview with `--dry-run`); manual entry is disabled."
         )
     else:
-        _record_form(study, a, run_id, run_id in record_status)
+        _record_form(study, a, run_id, run_id in record_status, task.prompt)
 
     _show_plan(plan, table)
 
@@ -342,7 +341,7 @@ def _show_plan(plan: RunPlan, table: pd.DataFrame) -> None:
     _table(table)
 
 
-def _record_form(study: Study, a: Analysis, run_id: str, exists: bool) -> None:
+def _record_form(study: Study, a: Analysis, run_id: str, exists: bool, prompt: str) -> None:
     d = a.definition
     run = a.plan.by_run_id()[run_id]
     context = (str(study.root.resolve()), run_id)
@@ -439,6 +438,7 @@ def _record_form(study: Study, a: Analysis, run_id: str, exists: bool) -> None:
             run,
             d,
             a.plan,
+            prompt_text=prompt,
             client_version=client_version.strip() or "unknown",
             timestamp=sent,
             response_status=status,

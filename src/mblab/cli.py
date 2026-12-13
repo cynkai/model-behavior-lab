@@ -205,7 +205,7 @@ def _print_validation_summary(report: ValidationReport) -> None:
 def _show_run(study: Study, run: PlannedRun, total: int) -> str:
     definition = study.definition
     cond = definition.condition(run.condition_id)
-    task = definition.task(run.task_id)
+    task = (registered_definition(study.plan) or definition).task(run.task_id)
     console.print(
         Text.assemble(
             (f"Run {run.run_id}", "bold"),
@@ -728,6 +728,7 @@ def record(
             run,
             s.definition,
             plan_,
+            prompt_text=prompt_text,
             client_version=client_version,
             timestamp=sent_at,
             response_status=status_,

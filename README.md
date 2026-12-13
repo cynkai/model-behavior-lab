@@ -537,6 +537,12 @@ Everything is a local file. There is no database and no server-side component.
   Unknown IDs and values outside the study's allowed list stop the entire batch,
   including JSON imports. Omit unobserved confounders from JSON or leave their
   CSV cells blank.
+  The CLI, dashboard and entry sheets use the prompt saved in the plan. If you
+  sent a different prompt, describe it in `protocol_deviation`. Imports check the
+  registered experiment version and keep synthetic and observed data separate.
+  API records with a `definition_sha256` must match the registration. Older
+  records with a missing or null hash remain readable. Use `--dry-run --replace`
+  to check for duplicate API response IDs after all proposed replacements.
 - **No formulas in exported CSV files.** A spreadsheet runs a cell that starts with `=`,
   `+`, `-`, `@`, a tab, or a carriage return as a formula, so a response such as
   `=HYPERLINK(...)` could act when the file is opened. Such text is written with a

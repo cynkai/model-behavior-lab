@@ -95,6 +95,15 @@ basis. Generated text follows fixed wording rules:
   entry, and analysis leaves out any such record already in `records.jsonl`, as well as
   every copy of a run recorded more than once. Reports open with a banner while
   `mblab validate` finds errors.
+- Manual collection uses the prompt from the registered snapshot. Imports accept
+  whitespace differences and explicitly documented deviations, and require the
+  registered experiment version and data origin. Included observations with a
+  different version and API records with a conflicting definition hash are left
+  out of scores and usage totals. A missing or null hash on an older API record
+  cannot establish which request settings were used.
+- Both import preview and save check included API response IDs against the
+  proposed final set of records. Save repeats this check under the write lock.
+  A batch can move an ID between runs if it also removes the original use.
 - A definition is rejected unless every automatically scored task has a reference answer
   that passes its own scoring rule, and its `answer_examples` (if any) score as declared.
 - Label aliases (`observed_label_aliases`) are fixed in advance, so deciding which

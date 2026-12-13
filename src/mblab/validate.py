@@ -26,6 +26,7 @@ from mblab.plan import (
 )
 from mblab.privacy import redact_text, scan_text
 from mblab.records import (
+    api_definition_mismatch,
     api_status_mismatch,
     duplicate_api_response_runs,
     identity_conflicts,
@@ -414,15 +415,24 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
                 "instead of editing the condition. Analysis leaves this record out.",
                 rec.run_id,
             )
-        if rec.experiment_version != definition.experiment_version:
+        if rec.experiment_version != run.experiment_version:
+            omitted = not rec.excluded or rec.execution_method == "official_api"
             report.add(
-                "warning",
+                "error" if omitted else "warning",
                 "version_mismatch",
-                f"Run {rec.run_id} was recorded under experiment_version "
-                f"{rec.experiment_version}, current is {definition.experiment_version}.",
+                f"Run {rec.run_id} has a different experiment_version from its planned run."
+                + (" Analysis leaves it out." if omitted else ""),
                 rec.run_id,
             )
-        if rec.definition_sha256 and rec.definition_sha256 != plan.definition_sha256:
+        if api_definition_mismatch(rec, plan):
+            report.add(
+                "error",
+                "api_definition_mismatch",
+                f"Run {rec.run_id} was collected under a different API definition. "
+                "Analysis and token totals omit it. Restore the matching record or plan.",
+                rec.run_id,
+            )
+        elif rec.definition_sha256 and rec.definition_sha256 != plan.definition_sha256:
             hash_mismatch.append(rec)
 
         # The pre-registered prompt is the one in plan.json's snapshot; an edit of

@@ -205,7 +205,7 @@ def _print_validation_summary(report: ValidationReport) -> None:
 def _show_run(study: Study, run: PlannedRun, total: int) -> str:
     definition = study.definition
     cond = definition.condition(run.condition_id)
-    task = definition.task(run.task_id)
+    task = (registered_definition(study.plan) or definition).task(run.task_id)
     console.print(
         Text.assemble(
             (f"Run {run.run_id}", "bold"),
@@ -215,6 +215,11 @@ def _show_run(study: Study, run: PlannedRun, total: int) -> str:
     console.print(f"Condition {cond.id}: {cond.label or cond.display()}", markup=False)
     for number, step in enumerate(condition_instructions(definition, run), start=1):
         console.print(f"  {number}. {step}", markup=False)
+    if task.prompt != definition.task(run.task_id).prompt:
+        console.print(
+            "The prompt in experiment.yaml has changed. Showing the registered prompt.",
+            style="bold yellow",
+        )
     console.print("----- prompt (send exactly this) -----", style="dim")
     console.print(task.prompt, markup=False)
     console.print("----- end of prompt -----", style="dim")
@@ -728,6 +733,7 @@ def record(
             run,
             s.definition,
             plan_,
+            prompt_text=prompt_text,
             client_version=client_version,
             timestamp=sent_at,
             response_status=status_,
@@ -946,6 +952,14 @@ def template(
     s = Study.load(study)
     target = out or study / "exports" / "entry-template.csv"
     count = write_template_csv(s, target, force=force)
+    registered = registered_definition(s.plan)
+    if registered:
+        current = {t.id: t.prompt for t in s.definition.tasks}
+        if any(t.prompt != current.get(t.id) for t in registered.tasks):
+            console.print(
+                "Prompts in experiment.yaml have changed. The sheet uses the registered prompts.",
+                style="bold yellow",
+            )
     command = shlex.join(["mblab", "import", str(target), "-s", str(study)])
     console.print(f"Wrote {target} ({count} rows). Fill in rows, then run:", markup=False)
     console.print(command, markup=False)

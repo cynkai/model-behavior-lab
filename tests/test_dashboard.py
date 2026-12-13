@@ -168,9 +168,15 @@ def test_conditions_show_pending_manual_measurements(monkeypatch, manual_study, 
     assert pair["status"] == "insufficient data"
 
 
-def test_recording_form_saves_a_record(monkeypatch, study_dir):
+@pytest.mark.parametrize("edited", [False, True])
+def test_recording_form_saves_a_record(monkeypatch, study_dir, definition, edited):
+    original = definition.task("T1").prompt
+    if edited:
+        definition.task("T1").prompt = "Edited question"
+        (study_dir / "experiment.yaml").write_text(definition.model_dump_json())
     at = _goto(_app(monkeypatch, study_dir), "Run plan & recording")
     assert at.code[0].value.startswith("A train departs at 09:47")  # B:T1:r1 is first
+    assert any("Showing the registered prompt" in w.value for w in at.warning) == edited
     by_label = {w.label: w for w in at.text_input}
     by_label["Client (app) version"].input("1.2026.300")
     by_label["Stopwatch seconds (blank = not measured)"].input("12.5")
@@ -183,6 +189,7 @@ def test_recording_form_saves_a_record(monkeypatch, study_dir):
     assert not at.exception, at.exception
     (record,) = Study.load(study_dir).records
     assert record.run_id == "B:T1:r1"
+    assert record.prompt_text == original
     assert record.latency_seconds == 12.5 and record.latency_method == "manual_stopwatch"
     assert record.response_text == "Work.\nANSWER: 265"
     assert any(md_text("Saved B:T1:r1.") == s.value for s in at.success)

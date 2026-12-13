@@ -73,9 +73,10 @@ def test_removed_task_is_reported_before_template_write(study_dir):
     assert not (study_dir / "exports" / "entry-template.csv").exists()
 
 
-def test_valid_plan_allows_custom_order_and_current_prompt(study_dir, plan):
+def test_custom_order_keeps_registered_prompt_and_warns_about_edits(study_dir, plan):
     path = study_dir / "experiment.yaml"
     config = yaml.safe_load(path.read_text())
+    registered = config["tasks"][0]["prompt"]
     config["tasks"][0]["prompt"] += " Please check your work."
     path.write_text(yaml.safe_dump(config))
     for n, run in enumerate(reversed(plan.runs), 1):
@@ -85,9 +86,10 @@ def test_valid_plan_allows_custom_order_and_current_prompt(study_dir, plan):
     target = study_dir / "sheet.csv"
     result = CliRunner().invoke(app, ["template", "-s", str(study_dir), "--out", str(target)])
     assert result.exit_code == 0, result.output
+    assert "registered prompts" in result.output
     with target.open(encoding="utf-8-sig", newline="") as handle:
         rows = list(csv.DictReader(handle))
     assert [row["run_id"] for row in rows] == [f"custom-{n}" for n in range(1, len(rows) + 1)]
     assert {row["prompt_text"] for row in rows if row["task_id"] == config["tasks"][0]["id"]} == {
-        config["tasks"][0]["prompt"]
+        registered
     }

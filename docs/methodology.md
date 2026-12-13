@@ -328,8 +328,14 @@ counts are zero and the share is undefined.
   success rate (errors and refusals count as failures) are both compared, and the
   limitations list each condition's not-completed runs when they differ.
 - **Differences of medians:** percentile bootstrap, 2,000 resamples, seeded with the plan
-  seed. Draws are processed in batches in their seeded order. Only the per-resample
-  statistics are retained for the interval calculation. When a midpoint or a
+  seed. The calculation sorts the observations in each group and puts the two
+  samples in a deterministic order before drawing independently from each.
+  If the interval for A minus B is [L, U], the interval for B minus A is
+  [−U, −L]. For identical samples the bootstrap difference has a symmetric
+  distribution. To keep both simulated bounds, the interval extends equally far
+  on each side of zero using the larger absolute bound. Draws are processed in
+  batches. Only the per-resample statistics are retained for the interval
+  calculation. When a midpoint or a
   percentile would overflow during calculation, the calculation uses the same
   finite observations in a form that avoids that overflow.
 - **Minimum size:** groups with fewer than `analysis.min_n` observations (5 by default,

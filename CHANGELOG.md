@@ -15,6 +15,10 @@
 
 ### Fixes
 
+- Median differences now use the same bootstrap comparison in both directions.
+  Swapping the groups negates the estimate and reverses the bounds. A report
+  regenerated with the same seed may differ from one saved by an earlier version.
+
 - Changing an existing condition's selections, picker labels or API settings
   can no longer reassign historical results. Validation identifies affected
   conditions, analysis omits their records, and collection pauses until the

@@ -15,6 +15,10 @@
 
 ### Fixes
 
+- Saving or reading a manual grade must preserve its decimal value. The same
+  check applies to manual thresholds and maxima in study definitions and task
+  packs. Grade imports now stop if any existing grade is unreadable.
+
 - Median differences now use the same bootstrap comparison in both directions.
   Swapping the groups negates the estimate and reverses the bounds. A report
   regenerated with the same seed may differ from one saved by an earlier version.

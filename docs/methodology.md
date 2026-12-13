@@ -238,6 +238,14 @@ match the same rubric threshold. If a point value falls outside the rubric or
 would change when saved to the numeric grade ledger, the import reports the row
 and leaves the whole sheet unimported. Correct the sheet and retry.
 
+The same decimal check applies when reading saved points and maxima, and when
+loading manual thresholds and maxima from a study definition or a JSON task
+pack. Boolean values are invalid. For example, a saved score of
+`1.99999999999999999` cannot become a passing score of `2` by rounding.
+Validation identifies the unreadable line and analysis omits that grade.
+Ordinary and resumed imports, including previews, require a readable grade
+ledger so that every existing grader and run can be checked for duplicates.
+
 ### Manual inter-rater agreement
 
 `mblab grade agreement -s STUDY`, the Markdown report, and the dashboard's task page

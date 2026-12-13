@@ -44,7 +44,7 @@ from mblab.definition_yaml import parse_yaml_mapping, read_yaml_text
 from mblab.errors import StudyError
 from mblab.import_json import parse_import_json
 from mblab.plan import incompatible_conditions, plan_integrity_errors, undefined_plan_runs
-from mblab.schema import ExperimentDefinition, ManualGrade, RunPlan, RunRecord
+from mblab.schema import ExperimentDefinition, ManualGrade, RunPlan, RunRecord, check_grade_number
 
 DEFINITION_FILE = "experiment.yaml"
 PLAN_FILE = "plan.json"
@@ -334,14 +334,21 @@ def load_definition(path: Path) -> ExperimentDefinition:
     return load_definition_with_source(path)[0]
 
 
-# -- plan --------------------------------------------------------------------------
+# -- stored models -----------------------------------------------------------------
 
 
 def _parse_model_json(model: type[M], text: str) -> M:
     # Pydantic's JSON validation checks escapes such as unpaired UTF-16 surrogates,
     # but accepts duplicate members. Keep both checks for stored model documents.
-    parse_import_json(text)
-    return model.model_validate_json(text)
+    data = parse_import_json(text, keep_float_text=model is ManualGrade)
+    item = model.model_validate_json(text)
+    if isinstance(item, ManualGrade) and isinstance(data, dict):
+        for field in ("points", "max_points"):
+            try:
+                check_grade_number(data[field], getattr(item, field))
+            except ValueError as exc:
+                raise StudyError(f"{field}: {exc}. Check the original sheet.") from None
+    return item
 
 
 def load_plan(path: Path) -> RunPlan | None:

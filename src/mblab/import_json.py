@@ -24,9 +24,14 @@ def _reject_constant(value: str) -> NoReturn:
     raise StudyError(f"invalid JSON constant {value!r}")
 
 
-def parse_import_json(text: str) -> JsonValue:
-    """Reject duplicate members at every depth and non-JSON numeric constants."""
+def parse_import_json(text: str, *, keep_float_text: bool = False) -> JsonValue:
+    """Reject ambiguous JSON and optionally retain decimal tokens for exact comparisons."""
     try:
-        return json.loads(text, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
+        return json.loads(
+            text,
+            object_pairs_hook=_unique_object,
+            parse_constant=_reject_constant,
+            parse_float=str if keep_float_text else float,
+        )
     except (ValueError, RecursionError) as exc:
         raise StudyError(str(exc)) from None

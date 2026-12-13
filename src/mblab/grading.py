@@ -203,9 +203,9 @@ def import_blind_sheet(
     resume: bool = False,
 ) -> GradeImport:
     result = GradeImport()
-    if resume and any(error.file == study.grades_path.name for error in study.load_errors):
+    if any(error.file == study.grades_path.name for error in study.load_errors):
         raise StudyError(
-            "Cannot resume with unreadable grades.jsonl entries. "
+            "Cannot check for duplicate grades with unreadable grades.jsonl entries. "
             "Run mblab validate and repair the grade ledger before retrying."
         )
     sheet_id, entries, literal_grader_fields = _load_blind_key(study, key)

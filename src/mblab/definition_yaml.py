@@ -9,6 +9,21 @@ from typing import Any
 import yaml
 
 from mblab.errors import StudyError
+from mblab.schema import check_grade_number
+
+
+def _decimal_text(text: str) -> str:
+    """Keep the fractional digits of YAML's base-60 form, e.g. 1:02.5 is 62.5."""
+    if ":" not in text:
+        return text
+    whole, _, fraction = text.partition(".")
+    total = 0
+    try:
+        for digit in whole.replace("_", "").split(":"):
+            total = total * 60 + int(digit)
+    except ValueError:
+        raise ValueError("invalid base-60 number") from None
+    return f"{total}.{fraction}"
 
 
 class _DefinitionLoader(yaml.SafeLoader):
@@ -17,6 +32,22 @@ class _DefinitionLoader(yaml.SafeLoader):
     def __init__(self, text: str) -> None:
         super().__init__(text)
         self._keys: dict[yaml.MappingNode, set[Hashable]] = {}
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        data = super().construct_mapping(node, deep=deep)
+        if data.get("method") == "manual":
+            # SafeLoader flattens merges first, with the winning override last.
+            sources = {self.construct_object(k): v for k, v in node.value}
+            for field in ("max_points", "pass_threshold"):
+                if isinstance(data.get(field), float):
+                    scalar = sources[field]
+                    try:
+                        check_grade_number(_decimal_text(scalar.value), data[field])
+                    except ValueError as exc:
+                        raise StudyError(
+                            f"{field} at line {scalar.start_mark.line + 1}: {exc}"
+                        ) from None
+        return data
 
     def construct_object(self, node: yaml.Node, deep: bool = False) -> Any:
         try:

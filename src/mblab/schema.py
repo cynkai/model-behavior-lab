@@ -30,6 +30,7 @@ import hashlib
 import json
 import re
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any, ClassVar, Literal
 
 from pydantic import (
@@ -302,6 +303,18 @@ class SequenceScoring(StrictModel):
         return [v.strip() for v in value]
 
 
+def check_grade_number(token: object, saved: float) -> None:
+    """Compare the source decimal with the number the scoring rules will use."""
+    if isinstance(token, bool) or not isinstance(token, (int, str)):
+        raise ValueError("expected a decimal number")
+    try:
+        if Decimal(token) == Decimal(str(saved)):
+            return
+    except InvalidOperation:
+        pass
+    raise ValueError("cannot represent this value without rounding")
+
+
 class ManualScoring(StrictModel):
     method: Literal["manual"]
     rubric: str = Field(min_length=1)
@@ -309,6 +322,14 @@ class ManualScoring(StrictModel):
     pass_threshold: float = Field(
         gt=0, allow_inf_nan=False, description="Points needed to count as task success."
     )
+
+    @field_validator("max_points", "pass_threshold", mode="wrap")
+    @classmethod
+    def _exact_number(cls, value: object, handler: Any) -> float:
+        number = handler(value)
+        if not isinstance(value, float):
+            check_grade_number(value, number)
+        return number
 
     @model_validator(mode="after")
     def _threshold_in_range(self) -> ManualScoring:

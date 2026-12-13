@@ -36,12 +36,26 @@ class TaskPack(VersionedModel):
         return tasks
 
 
+class _PackFloat(float):
+    """Retain a decimal token until its containing object's method is known."""
+
+    def __new__(cls, text: str) -> _PackFloat:
+        value = super().__new__(cls, text)
+        value.text = text
+        return value
+
+
 def _unique_object(pairs: list[tuple[str, JsonValue]]) -> Mapping[str, JsonValue]:
     result: dict[str, JsonValue] = {}
     for key, value in pairs:
         if key in result:
             raise StudyError("task pack contains duplicate JSON object members; keep each key once")
         result[key] = value
+    if result.get("method") == "manual":
+        for field in ("max_points", "pass_threshold"):
+            value = result.get(field)
+            if isinstance(value, _PackFloat):
+                result[field] = value.text
     return result
 
 
@@ -68,7 +82,10 @@ def parse_task_pack(raw: bytes | str) -> TaskPack:
     try:
         document = raw.decode("utf-8") if isinstance(raw, bytes) else raw
         data = json.loads(
-            document, object_pairs_hook=_unique_object, parse_constant=_reject_constant
+            document,
+            object_pairs_hook=_unique_object,
+            parse_constant=_reject_constant,
+            parse_float=_PackFloat,
         )
         pack = TaskPack.model_validate(data)
     except ValidationError:

@@ -511,6 +511,10 @@ Everything is a local file. There is no database and no server-side component.
   must match its points, notes, scale, blind status and verified grading material.
   A conflict stops the whole import. For older grades without a material fingerprint,
   leave already imported points blank to add only the remaining rows.
+  Stored points, maxima and manual pass thresholds must retain their decimal
+  value when read. If `grades.jsonl` contains an unreadable line, all grade
+  imports pause to prevent duplicate ratings. Use `mblab validate` to locate
+  the line and recover the value from the original sheet before retrying.
 - **Spreadsheets.** CSV files written by mblab (entry template, blind grading sheet,
   results export) are UTF-8 with a byte-order mark, so spreadsheet apps read them
   correctly. Save them back as "CSV UTF-8". On import, a `prompt_text` that differs from

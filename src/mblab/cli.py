@@ -1833,71 +1833,102 @@ def change_point_cmd(
     condition: Annotated[str, typer.Option("--condition", help="Condition ID to scan.")],
     study: StudyOpt = Path("."),
     min_side: Annotated[
-        int, typer.Option("--min-side", min=1, help="Minimum scored runs on each side.")
+        int, typer.Option("--min-side", min=1, help="Minimum eligible runs on each side.")
     ] = 5,
+    metric: Annotated[
+        str, typer.Option("--metric", help="accuracy (scored) or success_rate (decided).")
+    ] = "accuracy",
+    shared_tasks: Annotated[
+        bool,
+        typer.Option(
+            "--shared-tasks", help="Compare equally weighted tasks at the selected split."
+        ),
+    ] = False,
     json_output: Annotated[
         bool, typer.Option("--json", help="Print aggregate change-point results as JSON.")
     ] = False,
 ) -> None:
-    """Explore a time boundary in scored outcomes within one condition, offline."""
+    """Explore a change in accuracy or task success within one condition, offline."""
     from mblab.change_point import summarize_change_point
 
-    result = summarize_change_point(_load_labeled_study(study, "Study"), condition, min_side)
+    result = summarize_change_point(
+        _load_labeled_study(study, "Study"),
+        condition,
+        min_side,
+        metric=metric,
+        shared_tasks=shared_tasks,
+    )
     if json_output:
         typer.echo(dump_json(result), nl=False)
         return
 
-    console.print("Exploratory change-point scan", style="bold")
+    line = functools.partial(console.print, markup=False, soft_wrap=False)
+    line("Exploratory change-point scan", style="bold")
     if result["synthetic_data"]:
-        console.print(
-            "SYNTHETIC DATA — this scan describes simulated observations.", style="bold red"
-        )
-    console.print(
+        line("SYNTHETIC DATA — this scan describes simulated observations.", style="bold red")
+    line(
         f"{result['experiment_id']}, condition {result['condition_id']}. "
         f"{result['recorded_runs']}/{result['planned_runs']} runs recorded, "
         f"{result['excluded_runs']} excluded, {result['pending_manual']} pending manual grades, "
         f"{result['not_scorable']} not scorable.",
-        markup=False,
     )
-    console.print(
-        f"Correct/scored: {result['correct_runs']}/{result['scored_runs']}. "
+    success = result["metric"] == "success_rate"
+    denominator = "decided" if success else "scored"
+    eligible = result["decided_runs"] if success else result["scored_runs"]
+    if success:
+        line(
+            "Task success counts refusals, errors and incomplete responses as failures. "
+            f"Scored responses among decided runs: {result['scored_runs']}/{eligible}."
+        )
+    line(
+        f"Correct/{denominator}: {result['correct_runs']}/{eligible}. "
         f"Candidate splits: {result['candidate_splits']}. Minimum per side: {result['min_side']}.",
-        markup=False,
     )
     if result["warnings"]:
         warnings = ", ".join(f"{code} ({count})" for code, count in result["warnings"].items())
-        console.print(
-            f"Validation warnings {warnings}. See mblab validate for details.", markup=False
-        )
+        line(f"Validation warnings {warnings}. See mblab validate for details.")
     test = result["test"]
     if test is None:
         explanations = {
             "insufficient_scored_runs": "Not enough scored runs to meet the minimum on both sides.",
+            "insufficient_decided_runs": "Not enough decided runs to meet the minimum on both sides.",
             "no_time_boundary": "No distinct timestamp boundary meets the minimum on both sides.",
-            "no_variation": "All scored outcomes have the same correctness value.",
+            "no_variation": f"All {denominator} outcomes have the same correctness value.",
         }
-        console.print(f"No test: {explanations[result['status']]}", markup=False)
+        line(f"No test: {explanations[result['status']]}")
     else:
-        console.print(
+        line(
             f"Candidate UTC interval: ({test['last_before_utc']}, {test['first_after_utc']}].",
-            markup=False,
         )
-        console.print(
-            f"Before correct/scored: {test['before_correct']}/{test['before_scored']}. "
-            f"After correct/scored: {test['after_correct']}/{test['after_scored']}.",
-            markup=False,
+        before = test["before_decided"] if success else test["before_scored"]
+        after = test["after_decided"] if success else test["after_scored"]
+        line(
+            f"Before correct/{denominator}: {test['before_correct']}/{before}. "
+            f"After correct/{denominator}: {test['after_correct']}/{after}.",
         )
         method = {"exact": "exact", "monte_carlo": "Monte Carlo"}[test["method"]]
-        console.print(
+        line(
             f"Maximum scan statistic: {test['statistic']}. Scan p-value: {test['p_value']:.6g}. "
             f"Method: {method}. Full scan recalculations: {test['permutations']}. "
             f"Seed: {result['seed']}.",
-            markup=False,
         )
-    console.print(
+        if "shared_tasks" in test:
+            shared = test["shared_tasks"]
+            if not shared["task_ids"]:
+                line("No shared tasks have eligible runs on both sides of this split.")
+            else:
+                early, late = shared["before"], shared["after"]
+                line(
+                    f"Shared tasks: {len(shared['task_ids'])} of {len(test['by_task'])} observed. "
+                    f"Equally weighted {'task success' if success else 'accuracy'} before: "
+                    f"{pct(early['rate'])} ({early['eligible_runs']} runs). "
+                    f"After: {pct(late['rate'])} ({late['eligible_runs']} runs). "
+                    "These rates describe the selected split. The p-value applies to the full scan."
+                )
+    line(
         "Exploratory analysis assumes outcomes are exchangeable over timestamps within each task. "
         "The p-value covers eligible time boundaries in this scan, without correction for trying "
-        "multiple conditions or minimum-side choices. "
+        "multiple metrics, conditions or minimum-side choices. "
         "The selected interval does not establish a causal change, model identity, or provider behavior."
     )
 

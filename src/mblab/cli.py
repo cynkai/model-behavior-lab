@@ -86,7 +86,13 @@ from mblab.records import (
     unplaced_records,
 )
 from mblab.replications import ReplicationSummary, summarize_replications
-from mblab.report import compare_reports, render_report, saved_report_text, stable_report_inputs
+from mblab.report import (
+    ReportComparison,
+    compare_reports,
+    render_report,
+    saved_report_text,
+    stable_report_inputs,
+)
 from mblab.schema import AnalysisPlan, PlannedRun, RunPlan, RunRecord
 from mblab.stats import Interval
 from mblab.study import (
@@ -343,9 +349,10 @@ def init(
                     raise StudyError(
                         "Task packs require a fresh or unplanned study without records or grades."
                     )
-            if target.exists() and not force:
-                raise StudyError(f"{target} already exists (use --force to overwrite)")
-            atomic_write_text(target, text)
+            try:
+                atomic_write_text(target, text, overwrite=force)
+            except FileExistsError:
+                raise StudyError(f"{target} already exists (use --force to overwrite)") from None
     except OSError as exc:
         raise StudyError(f"Could not initialize {directory}: {exc}") from None
     console.print(f"Created {target}")
@@ -493,11 +500,12 @@ def plan(
     with write_lock(study, "plan"):
         current = Study.load(study)
         definition = current.definition
+        conflict = (
+            f"{plan_path} already exists. Regenerating can change the run order; "
+            "use --force only if that is intended."
+        )
         if current.plan is not None and not force:
-            raise StudyError(
-                f"{plan_path} already exists. Regenerating can change the run order; "
-                "use --force only if that is intended."
-            )
+            raise StudyError(conflict)
         if current.records or current.grades or current.unrecorded_attempts or current.load_errors:
             raise StudyError(
                 "Data is already recorded in the study's records, grades or API attempt log. "
@@ -505,7 +513,12 @@ def plan(
                 "Start a new study directory to register a different plan."
             )
         new_plan = generate_plan(definition, seed=seed)
-        save_plan(new_plan, plan_path)
+        try:
+            save_plan(new_plan, plan_path, overwrite=force)
+        except FileExistsError:
+            raise StudyError(conflict) from None
+        except OSError as exc:
+            raise StudyError(f"Could not write {plan_path}: {exc}") from None
     console.print(
         f"Wrote {plan_path}: {len(new_plan.runs)} runs = {len(definition.conditions)} conditions "
         f"x {len(definition.tasks)} tasks x {definition.repetitions} repetitions "
@@ -2157,14 +2170,22 @@ def manifest(
 CHECK_DIFF_LINES = 80
 
 
-def _check_report(path: Path, text: str) -> None:
-    if not path.is_file():
-        raise StudyError(f"{path} not found (--check needs the report to compare with)")
-    existing = saved_report_text(path)
-    if existing is None:
+def _check_report(path: Path, text: str) -> ReportComparison | None:
+    """Compare silently until the archive and study have both passed stability checks."""
+    try:
+        with stable_report_inputs(path.parent, (path.name,), "Saved report"):
+            if not path.is_file():
+                raise StudyError(f"{path} not found (--check needs the report to compare with)")
+            existing = saved_report_text(path)
+            return compare_reports(existing, text) if existing is not None else None
+    except OSError as exc:
+        raise StudyError(f"Could not access report {path}: {exc.strerror}") from None
+
+
+def _print_report_check(path: Path, comparison: ReportComparison | None) -> None:
+    if comparison is None:
         console.print(f"[red]{escape(str(path))} is not valid UTF-8[/]")
         raise typer.Exit(1)
-    comparison = compare_reports(existing, text)
     current = code_version().label()
     if comparison.same:
         console.print(
@@ -2269,11 +2290,12 @@ def report(
         s = Study.load(study)
         a = analyze(s, _settings(s, confidence=confidence, min_n=min_n))
         text = render_report(a, s)
-    target = check or out or study / "reports" / "report.md"
+        comparison = _check_report(check, text) if check is not None else None
+    if check is not None:
+        _print_report_check(check, comparison)
+        return
+    target = out or study / "reports" / "report.md"
     try:
-        if check is not None:
-            _check_report(check, text)
-            return
         message = _save_study_report(s.root, target, text, force=force)
     except OSError as exc:
         raise StudyError(f"Could not access report {target}: {exc.strerror}") from None
@@ -2478,13 +2500,23 @@ def benchmark_report(
     """Write the reports benchmark.yaml lists; each covers the runs of its batches."""
     if check and force:
         raise StudyError("--check writes nothing, so it cannot be combined with --force")
+    try:
+        _benchmark_reports(directory, report_id, check=check, force=force)
+    except OSError as exc:
+        raise StudyError(f"Could not access benchmark reports in {directory}: {exc}") from None
+
+
+def _benchmark_reports(directory: Path, report_id: str | None, *, check: bool, force: bool) -> None:
     if not check:
         for path in write_reports(directory, report_id, force=force):
             console.print(f"Report ready: {escape(str(path))}")
         return
     differing = 0
     messages: list[tuple[str, bool]] = []
-    with prepare_reports(directory, report_id) as (b, reports):
+    with (
+        prepare_reports(directory, report_id) as (b, reports),
+        stable_report_inputs(b.root, [spec.path for spec, _ in reports], "Saved benchmark report"),
+    ):
         for spec, text in reports:
             path = report_path(b, spec)
             if not path.is_file():

@@ -1523,7 +1523,8 @@ def render_report(ev: Evaluation, spec: ReportSpec) -> str:
         else "The first command scores the selected batches. The second checks this report.",
         "",
     ]
-    return "\n".join(out)
+    # Match the line endings read by saved_report_text, including quoted YAML values.
+    return "\n".join(out).replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _short(comp: Comparison) -> str:
@@ -1565,6 +1566,12 @@ def _validate_report_paths(benchmark: Benchmark) -> None:
                     f"conflicting report paths: '{spec.path}' and '{previous_spec}': "
                     "a report file cannot be another report's directory"
                 )
+        # Resolving a broken parent link hides a directory that mkdir cannot create.
+        for parent in path.parents:
+            if parent == benchmark.root:
+                break
+            if parent.is_symlink() and not parent.exists():
+                raise StudyError(f"report '{spec.id}': directory link '{parent}' has no target")
         # Atomic writes replace the final directory entry, not its symlink target.
         destination = path.parent.resolve() / path.name
         ancestor = destination.parent
@@ -1632,6 +1639,24 @@ def prepare_reports(
             assert_never(unreachable)
 
 
+def _reuse_archive(path: Path, spec: ReportSpec, text: str, *, force: bool) -> bool:
+    """Check an occupied destination, including one published during the write."""
+    if path.is_file():
+        if saved_report_text(path) == text:
+            return True
+        problem = "already holds a different report"
+    elif path.is_symlink() and not path.exists():
+        problem = "is a broken symbolic link"
+    else:
+        raise StudyError(f"{path} is not a report file")
+    if not force:
+        raise StudyError(
+            f"{path} {problem}. Inspect it with "
+            f"--report {spec.id} --check or replace it with --report {spec.id} --force."
+        )
+    return False
+
+
 def write_reports(
     benchmark: Benchmark | Path, report_id: str | None = None, *, force: bool = False
 ) -> list[Path]:
@@ -1641,22 +1666,21 @@ def write_reports(
         raise StudyError(f"{root}: not a benchmark directory")
     with write_lock(root, "benchmark report"):
         with prepare_reports(benchmark, report_id) as (loaded, reports):
-            pending: list[tuple[Path, str]] = []
+            pending: list[tuple[Path, ReportSpec, str]] = []
             for spec, text in reports:
                 path = report_path(loaded, spec)
-                if path.exists():
-                    if not path.is_file():
-                        raise StudyError(f"{path} is not a report file")
-                    if saved_report_text(path) == text:
-                        continue
-                    if not force:
-                        raise StudyError(
-                            f"{path} already holds a different report. Inspect it with "
-                            f"--report {spec.id} --check or replace it with --report {spec.id} --force."
-                        )
-                pending.append((path, text))
-        for path, text in pending:
-            atomic_write_text(path, text)
+                if (path.exists() or path.is_symlink()) and _reuse_archive(
+                    path, spec, text, force=force
+                ):
+                    continue
+                pending.append((path, spec, text))
+        for path, spec, text in pending:
+            try:
+                atomic_write_text(path, text, overwrite=force)
+            except FileExistsError:
+                if force:
+                    raise
+                _reuse_archive(path, spec, text, force=False)
     return [report_path(loaded, spec) for spec, _ in reports]
 
 

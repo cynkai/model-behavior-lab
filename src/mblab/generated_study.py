@@ -83,6 +83,38 @@ def _check_destination(root: Path, plan: RunPlan, kind: str, force: bool) -> Non
             raise StudyError(f"{path} contains saved study data; choose a new directory")
 
 
+def _publish_files(root: Path, staged: Path, names: list[str], *, force: bool) -> None:
+    originals = staged / "originals"
+    if force:
+        originals.mkdir()
+        for name in names:
+            if (root / name).exists():
+                shutil.copy2(root / name, originals / name)
+
+    # Record identity before publishing, including a write interrupted just as it succeeds.
+    identities = {name: (staged / name).stat() for name in names}
+    try:
+        for name in names:
+            if force:
+                os.replace(staged / name, root / name)
+            else:
+                os.link(staged / name, root / name)
+    except BaseException:
+        for name in reversed(names):
+            path = root / name
+            try:
+                current = path.lstat()
+            except FileNotFoundError:
+                continue
+            if not os.path.samestat(current, identities[name]):
+                continue
+            if (originals / name).exists():
+                os.replace(originals / name, path)
+            else:
+                path.unlink()
+        raise
+
+
 def publish_generated_study(
     root: Path, text: str, plan: RunPlan, *, force: bool, records: list[RunRecord] | None = None
 ) -> Study:
@@ -102,23 +134,7 @@ def publish_generated_study(
                 save_plan(plan, staged / PLAN_FILE)
                 atomic_write_text(staged / DEFINITION_FILE, text)
 
-                originals = staged / "originals"
-                originals.mkdir()
-                for name in names:
-                    if (root / name).exists():
-                        shutil.copy2(root / name, originals / name)
-                published = []
-                try:
-                    for name in names:
-                        os.replace(staged / name, root / name)
-                        published.append(name)
-                except BaseException:
-                    for name in reversed(published):
-                        if (originals / name).exists():
-                            os.replace(originals / name, root / name)
-                        else:
-                            (root / name).unlink()
-                    raise
+                _publish_files(root, staged, names, force=force)
             return Study.load(root)
     except OSError as exc:
         raise StudyError(f"Could not create {kind} study in {root}: {exc}") from exc

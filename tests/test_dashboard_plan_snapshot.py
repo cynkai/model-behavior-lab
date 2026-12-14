@@ -112,3 +112,26 @@ def test_dashboard_blocks_invalid_registration_and_recovers_after_repair(
     assert not at.error
     (record,) = Study.load(study_dir).records
     assert record.response_text == "Work.\nANSWER: 265"
+
+
+def test_dashboard_flags_changed_settings_on_results_and_methodology(monkeypatch, study_dir):
+    path = study_dir / "experiment.yaml"
+    path.write_text(path.read_text().replace("confidence: 0.95", "confidence: 0.9"))
+    at = _app(monkeypatch, study_dir)
+    for page in ("Overview", "Condition comparison", "Methodology & limitations"):
+        at = _goto(at, page)
+        assert any(
+            "Exploratory analysis" in warning.value and "confidence" in warning.value
+            for warning in at.warning
+        )
+    assert not any("pre-registered equivalence margin" in m.value for m in at.markdown)
+
+
+def test_dashboard_withholds_comparison_to_unverified_snapshot(monkeypatch, study_dir):
+    plan = study_dir / "plan.json"
+    data = json.loads(plan.read_bytes())
+    data["definition_snapshot"]["analysis"]["confidence"] = 0.88
+    plan.write_text(json.dumps(data))
+    at = _app(monkeypatch, study_dir)
+    assert any("Registered settings cannot be verified" in w.value for w in at.warning)
+    assert not any("Exploratory analysis" in w.value for w in at.warning)

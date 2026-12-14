@@ -15,6 +15,10 @@
 
 ### Fixes
 
+- Older blind grading sheets now check all available material columns on
+  scored rows. A changed answer or rubric stops the whole import, including
+  preview and resume. Older sheets can still omit columns.
+
 - API token counts require nonnegative JSON integers. Blank text alone no
   longer counts toward API coverage. Stored records and imports now agree
   on rejecting explicitly blank API definition hashes.

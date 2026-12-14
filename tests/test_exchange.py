@@ -355,11 +355,24 @@ def test_thousands_separated_times_are_refused_as_ambiguous(study_dir):
     assert result.records == [] and "latency_seconds '1,050' is ambiguous" in result.errors[0]
 
 
+@pytest.mark.parametrize("field", ["latency_seconds", "thinking_seconds"])
+@pytest.mark.parametrize("value", ["1e-400", "0,99999999999999999", "9007199254740993"])
+def test_csv_rejects_measurements_that_would_change_when_saved(study_dir, field, value):
+    study, path = _one_filled_row(study_dir, **{field: value})
+
+    result = import_file(study, path)
+
+    assert not result.records
+    assert field in result.errors[0] and "without rounding" in result.errors[0]
+
+
+@pytest.mark.parametrize(
+    "display", [" \r\nThought for 1,234.5 seconds\t", " \r\nThought for 0.99999999999999999s\t"]
+)
 @pytest.mark.parametrize(("explicit", "expected"), [("", None), ("0", 0), ("1234.5", 1234.5)])
 def test_import_preserves_unparsed_thinking_text_and_explicit_seconds(
-    study_dir, explicit, expected
+    study_dir, display, explicit, expected
 ):
-    display = " \r\nThought for 1,234.5 seconds\t"
     study, path = _one_filled_row(study_dir, thinking_text=display, thinking_seconds=explicit)
 
     result = import_file(study, path)

@@ -63,6 +63,7 @@ from mblab.schema import (
     Condition,
     Difficulty,
     DocumentedFact,
+    ExactFloat,
     Hypothesis,
     Identifier,
     LatencyMethod,
@@ -299,7 +300,7 @@ class BenchmarkRun(VersionedModel):
     observed_model_label: str | None = Field(
         default=None, description="Model label the app displayed with the response, verbatim."
     )
-    latency_seconds: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    latency_seconds: ExactFloat | None = Field(default=None, ge=0)
     latency_method: LatencyMethod = "not_measured"
     raw_response: str | None = Field(
         default=None, description="The full response text; null if it was not kept."

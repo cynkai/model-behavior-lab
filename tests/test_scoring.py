@@ -163,6 +163,10 @@ def test_manual_scoring_uses_mean_of_grades(definition, plan):
         ("0s", 0),
         ("Thought for .5 seconds", 0.5),
         ("1m 12,5s", 72.5),
+        ("1.1h 0.1s", 3960.1),
+        ("0." + "0" * 323 + "1m", 6e-323),
+        ("1m 0." + "0" * 40 + "1s", None),
+        ("0." + "0" * 400 + "1s", None),
         ("Thought for 1,234.5 seconds", None),
         ("Thought for 1.234,5 seconds", None),
         ("1\u202f234 seconds", None),
@@ -182,6 +186,10 @@ def test_manual_scoring_uses_mean_of_grades(definition, plan):
 )
 def test_parse_thinking_seconds(text, seconds):
     assert parse_thinking_seconds(text) == seconds
+
+
+def test_oversized_display_does_not_overflow_during_unit_conversion():
+    assert parse_thinking_seconds("9" * 999_998 + "h") is None
 
 
 def _task(scoring, reference, **extra):

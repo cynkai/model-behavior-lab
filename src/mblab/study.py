@@ -54,7 +54,7 @@ from mblab.schema import (
     ManualGrade,
     RunPlan,
     RunRecord,
-    check_grade_number,
+    check_decimal_value,
     scoring_number_fields,
 )
 
@@ -370,7 +370,7 @@ def _check_snapshot_numbers(snapshot: JsonValue, plan: RunPlan) -> None:
                 if not isinstance(number, float):
                     continue
                 try:
-                    check_grade_number(token, number)
+                    check_decimal_value(token, number)
                 except ValueError as exc:
                     raise StudyError(
                         f"definition_snapshot.tasks[{index}].scoring.{name}: {exc}"
@@ -380,16 +380,21 @@ def _check_snapshot_numbers(snapshot: JsonValue, plan: RunPlan) -> None:
 def _parse_model_json(model: type[M], text: str) -> M:
     # Pydantic's JSON validation checks escapes such as unpaired UTF-16 surrogates,
     # but accepts duplicate members. Keep both checks for stored model documents.
-    data = parse_import_json(text, keep_float_text=model in (ManualGrade, RunPlan))
+    data = parse_import_json(text, parse_float=str)
     item = model.model_validate_json(text)
     if isinstance(item, RunPlan) and isinstance(data, dict):
         _check_snapshot_numbers(data["definition_snapshot"], item)
-    if isinstance(item, ManualGrade) and isinstance(data, dict):
-        for field in ("points", "max_points"):
+    if isinstance(data, dict):
+        # The JSON validator has already converted decimal tokens to floats. Check
+        # both study and benchmark timings against the original tokens.
+        for field in ("latency_seconds", "thinking_seconds", "points", "max_points"):
+            if field not in model.model_fields or data.get(field) is None:
+                continue
             try:
-                check_grade_number(data[field], getattr(item, field))
+                check_decimal_value(data[field], getattr(item, field))
             except ValueError as exc:
-                raise StudyError(f"{field}: {exc}. Check the original sheet.") from None
+                hint = "sheet" if isinstance(item, ManualGrade) else "measurement"
+                raise StudyError(f"{field}: {exc}. Check the original {hint}.") from None
     return item
 
 

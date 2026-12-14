@@ -9,7 +9,7 @@ from typing import Any
 import yaml
 
 from mblab.errors import StudyError
-from mblab.schema import check_grade_number, scoring_number_fields
+from mblab.schema import check_decimal_value, scoring_number_fields
 
 
 def _decimal_text(text: str) -> str:
@@ -52,7 +52,7 @@ class _DefinitionLoader(yaml.SafeLoader):
                 ):
                     continue
                 try:
-                    check_grade_number(_decimal_text(scalar.value), self.construct_object(scalar))
+                    check_decimal_value(_decimal_text(scalar.value), self.construct_object(scalar))
                 except ValueError as exc:
                     raise StudyError(
                         f"{field} at line {scalar.start_mark.line + 1}: {exc}"

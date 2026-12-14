@@ -6,8 +6,9 @@ import re
 from collections import Counter
 from collections.abc import Iterator
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 from math import inf, isfinite
+from sys import float_info
 from typing import TYPE_CHECKING, Any, assert_never
 
 from mblab.plan import incompatible_conditions
@@ -19,6 +20,7 @@ from mblab.schema import (
     ResponseStatus,
     RunPlan,
     RunRecord,
+    check_decimal_value,
 )
 
 if TYPE_CHECKING:
@@ -68,13 +70,21 @@ def _decimal_text(text: str, what: str) -> str:
     return value.replace(",", ".")
 
 
-def parse_decimal(text: str, what: str) -> float:
-    """Read a float with decimal-comma support and no ambiguous thousands separators."""
+def parse_decimal(text: str, what: str, *, measurement: bool = False) -> float:
+    """Accept a decimal point or comma. Measured seconds must be nonnegative and lossless."""
     value = _decimal_text(text, what)
     try:
-        return float(value)
+        parsed = float(value)
     except ValueError:
         raise ValueError(f"{what} {text!r} is not a number") from None
+    if measurement:
+        if not isfinite(parsed) or parsed < 0:
+            raise ValueError(f"Enter finite, nonnegative {what}.")
+        try:
+            check_decimal_value(value, parsed)
+        except ValueError as exc:
+            raise ValueError(f"{what}: {exc}") from None
+    return parsed
 
 
 def parse_exact_decimal(text: str, what: str) -> Decimal:
@@ -100,21 +110,29 @@ def parse_thinking_seconds(text: str | None) -> float | None:
         return None
     label = " ".join(text.casefold().split()).removesuffix(".").rstrip()
     duration = label.removeprefix("thought for ").removesuffix("동안 생각함").rstrip()
-    total = 0.0
+    total = Decimal(0)
     position = 0
     previous_scale = inf
-    while position < len(duration):
-        part = _DURATION_PART.match(duration, position)
-        if part is None:
-            return None
-        number, unit = part.groups()
-        scale = _UNIT_SECONDS[unit[0]]
-        if scale >= previous_scale or _GROUPED_THOUSANDS.fullmatch(number):
-            return None
-        total += float(number.replace(",", ".")) * scale
-        previous_scale = scale
-        position = part.end()
-    return total if duration and isfinite(total) else None
+    with localcontext() as context:
+        # Keep all displayed digits plus room for the factor 3600 and a carry.
+        context.prec = len(duration) + 5
+        while position < len(duration):
+            part = _DURATION_PART.match(duration, position)
+            if part is None:
+                return None
+            number, unit = part.groups()
+            scale = _UNIT_SECONDS[unit[0]]
+            if scale >= previous_scale or _GROUPED_THOUSANDS.fullmatch(number):
+                return None
+            amount = Decimal(number.replace(",", "."))
+            # Even multiplying by the unit could overflow for a very long display.
+            if amount.adjusted() > float_info.max_10_exp:
+                return None
+            total += amount * scale
+            previous_scale = scale
+            position = part.end()
+    seconds = float(total)
+    return seconds if duration and isfinite(seconds) and Decimal(str(seconds)) == total else None
 
 
 #: Fields that say which planned run a record belongs to. A record must agree with its

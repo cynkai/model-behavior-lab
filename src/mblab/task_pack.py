@@ -10,7 +10,8 @@ from typing import ClassVar, Literal, NoReturn
 from pydantic import Field, JsonValue, ValidationError, field_validator
 from pydantic_core import PydanticCustomError
 
-from mblab.schema import ExperimentDefinition, Task, VersionedModel, scoring_number_fields
+from mblab.import_json import JsonFloat
+from mblab.schema import ExperimentDefinition, Task, VersionedModel
 from mblab.study import StudyError, format_validation_error
 
 
@@ -36,27 +37,12 @@ class TaskPack(VersionedModel):
         return tasks
 
 
-class _PackFloat(float):
-    """Retain a decimal token until its containing object's method is known."""
-
-    def __new__(cls, text: str) -> _PackFloat:
-        value = super().__new__(cls, text)
-        value.text = text
-        return value
-
-
 def _unique_object(pairs: list[tuple[str, JsonValue]]) -> Mapping[str, JsonValue]:
     result: dict[str, JsonValue] = {}
     for key, value in pairs:
         if key in result:
             raise StudyError("task pack contains duplicate JSON object members; keep each key once")
         result[key] = value
-    for field in scoring_number_fields(result.get("method")):
-        value = result.get(field)
-        if isinstance(value, list):
-            result[field] = [v.text if isinstance(v, _PackFloat) else v for v in value]
-        elif isinstance(value, _PackFloat):
-            result[field] = value.text
     return result
 
 
@@ -86,7 +72,7 @@ def parse_task_pack(raw: bytes | str) -> TaskPack:
             document,
             object_pairs_hook=_unique_object,
             parse_constant=_reject_constant,
-            parse_float=_PackFloat,
+            parse_float=JsonFloat,
         )
         pack = TaskPack.model_validate(data)
     except ValidationError:

@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, Field, ValidationError
 
 from mblab.csvcells import read_csv_sheet, sheet_text, to_cell
-from mblab.import_json import parse_import_json
+from mblab.import_json import JsonFloat, parse_import_json
 from mblab.plan import registered_definition
 from mblab.records import (
     api_definition_mismatch,
@@ -360,7 +360,7 @@ def _row_to_record(row: dict[str, str], context: _ImportContext) -> RunRecord | 
 
     for col in ("thinking_seconds", "latency_seconds"):
         if not _blank(row.get(col)):
-            data[col] = parse_decimal(row[col], col)
+            data[col] = parse_decimal(row[col], col, measurement=True)
     if not _blank(row.get("latency_method")):
         data["latency_method"] = row["latency_method"].strip()
     elif "latency_seconds" in data:
@@ -460,7 +460,7 @@ def import_file(
         items: list[tuple[int, Any]] = []
         if suffix == ".json":
             try:
-                data = parse_import_json(text)
+                data = parse_import_json(text, parse_float=JsonFloat)
             except StudyError as exc:
                 result.errors.append(f"not valid JSON: {exc}")
                 return result
@@ -472,7 +472,7 @@ def import_file(
             for number, line in enumerate(text.split("\n"), start=1):
                 if line.strip(" \t\r"):
                     try:
-                        items.append((number, parse_import_json(line)))
+                        items.append((number, parse_import_json(line, parse_float=JsonFloat)))
                     except StudyError as exc:
                         result.errors.append(f"line {number}: not valid JSON: {exc}")
         for number, item in items:

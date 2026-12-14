@@ -431,7 +431,11 @@ def _record_form(study: Study, a: Analysis, run_id: str, exists: bool, prompt: s
         st.error("Not saved: answer " + "; ".join(md_text(q) for q in unanswered))
         return
     try:
-        latency = parse_decimal(latency_text, "stopwatch seconds") if latency_text.strip() else None
+        latency = (
+            parse_decimal(latency_text, "stopwatch seconds", measurement=True)
+            if latency_text.strip()
+            else None
+        )
         if sent_text.strip():
             sent = parse_aware_iso_time(sent_text)
         else:

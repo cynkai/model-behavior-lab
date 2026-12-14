@@ -239,25 +239,30 @@ def bootstrap_position(
         return None
     stat = np.mean if statistic == "mean" else _median
     xc, xd, xo = xs
-    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+    with np.errstate(over="ignore", under="ignore", invalid="ignore", divide="ignore"):
         pc, pd, po = (stat(x) for x in (xc, xd, xo))
         gap = po - pd
         estimate = float((pc - pd) / gap)
     if not np.isfinite([pc, pd, po, gap, estimate]).all() or gap == 0:
+        return None
+    if estimate == 0 and pc != pd:
+        # A nonzero ratio underflowed. Zero would place c at the default.
         return None
     rng = random.Random(seed)
     resampled = []
     for x in xs:
         resampled.append(_bootstrap_samples(x, rng, resamples, median=statistic != "mean"))
     rc, rd, ro = resampled
-    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+    with np.errstate(over="ignore", under="ignore", invalid="ignore", divide="ignore"):
         gaps = ro - rd
         usable = gaps != 0
-        positions = (rc[usable] - rd[usable]) / gaps[usable]
+        offsets = rc[usable] - rd[usable]
+        positions = offsets / gaps[usable]
     if (
         usable.sum() < 0.95 * resamples
         or not np.isfinite(gaps).all()
         or not np.isfinite(positions).all()
+        or ((positions == 0) & (offsets != 0)).any()
     ):
         return Interval(estimate, math.nan, math.nan)
     alpha = 1 - confidence
@@ -317,7 +322,10 @@ def describe(values: Sequence[float]) -> dict[str, float | int | None]:
     arr = np.asarray(list(values), dtype=float)
     if arr.size == 0:
         return {"n": 0, "median": None, "q1": None, "q3": None, "min": None, "max": None}
-    q1, med, q3 = np.quantile(arr, [0.25, 0.5, 0.75])
+    q1, q3 = np.quantile(arr, [0.25, 0.75])
+    # Linear interpolation at 0.5 can round differently from the middle-pair
+    # average used by comparisons and relative positions.
+    med = _median(arr)
     return {
         "n": int(arr.size),
         "median": float(med),

@@ -21,7 +21,7 @@ import pandas as pd
 from pydantic import ValidationError
 
 from mblab.agreement import TaskAgreement, summarize_agreement
-from mblab.formatting import confidence_label, exact_percentage
+from mblab.formatting import confidence_label, exact_percentage, position_number
 from mblab.plan import diff_snapshots, registered_definition
 from mblab.records import (
     analysis_exclusions,
@@ -1230,7 +1230,7 @@ def assess_overrides(
                     seed=settings.seed,
                 )
             if position is not None:
-                fmt["position"] = f"{position.estimate:.2f}"
+                fmt["position"] = position_number(position.estimate)
             metrics.append(
                 MetricAssessment(
                     name,

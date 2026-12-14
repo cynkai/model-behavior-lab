@@ -128,12 +128,19 @@ def pct_ci(low: float | None, high: float | None) -> str:
     return f"{100 * low:.0f}–{100 * high:.0f}%"
 
 
+def seconds_number(value: float) -> str:
+    """Display seconds without rounding a positive measurement to zero."""
+    if value == 0:
+        return "0.0"
+    return f"{value:.4g}" if value < 0.05 else f"{value:.1f}"
+
+
 def seconds(value: float | None) -> str:
     if _missing(value):
         return "—"
     if value >= 120:
         return f"{value / 60:.1f} min"
-    return f"{value:.1f} s"
+    return f"{seconds_number(value)} s"
 
 
 def _num(value: float, unit: str) -> str:
@@ -164,13 +171,21 @@ def interval_text(iv: Interval | None, unit: str) -> str:
     return f"{signed(iv.estimate, unit)} [{_num(iv.low, unit)}, {_num(iv.high, unit)}]"
 
 
+def position_number(value: float) -> str:
+    """Reserve zero for an exact match with the default reference."""
+    if value == 0:
+        return "0.00"
+    return f"{value:.4g}" if abs(value) < 0.005 else f"{value:.2f}"
+
+
 def position_text(iv: Interval | None) -> str:
     """Position between the references (0 = default-only, 1 = per-message) with its interval."""
     if iv is None:
         return "—"
+    estimate = position_number(iv.estimate)
     if _missing(iv.low) or _missing(iv.high):
-        return f"{iv.estimate:.2f} (no interval)"
-    return f"{iv.estimate:.2f} [{iv.low:.2f}, {iv.high:.2f}]"
+        return f"{estimate} (no interval)"
+    return f"{estimate} [{position_number(iv.low)}, {position_number(iv.high)}]"
 
 
 def tokens(value: int | float | None) -> str:

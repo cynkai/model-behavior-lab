@@ -163,8 +163,8 @@ mblab report -s my-study
 | `mblab analyze [--json FILE]` | 응답 채점 후 조건별 요약(불확실성 포함) |
 | `mblab replications STUDY STUDY… [--shared-tasks] [--json]` | 여러 수동 UI 실험의 조건별 분모와 실험별 비율의 중앙값·최솟값·최댓값 조회 |
 | `mblab compare LEFT RIGHT [--shared-tasks] [--json]` | 호환되는 수동 UI 실험 두 개를 읽기 전용으로 비교. `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
-| `mblab api-trend -s STUDY [--json]` | 저장된 API 응답에서 모델 ID별 결과, 과제 커버리지, 관측 기간 조회 |
-| `mblab trend -s STUDY [--json]` | 수동 UI 실험 하나의 관측을 클라이언트 버전과 조건별로 기술통계 요약. 읽기 전용이며 `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
+| `mblab api-trend -s STUDY [--shared-tasks] [--json]` | 저장된 API 응답에서 모델 ID별 결과, 과제 커버리지, 관측 기간 조회 |
+| `mblab trend -s STUDY [--shared-tasks] [--json]` | 수동 UI 실험 하나의 관측을 클라이언트 버전과 조건별로 기술통계 요약. 읽기 전용이며 `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
 | `mblab change-point -s STUDY --condition ID [--min-side N] [--json]` | 수동 UI 또는 API 실험에서 한 조건의 정답률이 변한 시점을 탐색 |
 | `mblab export [--format csv\|json]` | 회차별 점수, 프로토콜에 따른 제외 여부, 표시 라벨과 위치를 내보냅니다. 무효이거나 읽을 수 없어 파일에서 빠진 행 수도 출력합니다. |
 | `mblab report` | Markdown 보고서(`reports/report.md`). 내용이 다른 기존 보고서는 `--force` 없이 덮어쓰지 않고, `--check FILE`은 파일을 쓰지 않고 기존 보고서와 새로 만든 보고서를 비교 |
@@ -356,6 +356,7 @@ JSON에 플래그를 표시합니다.
 ```bash
 mblab trend -s my-study
 mblab trend -s my-study --json
+mblab trend -s my-study --shared-tasks
 ```
 
 버전 라벨의 앞뒤 공백을 제거하고 대소문자를 구분합니다. 누락된 라벨과 대소문자를
@@ -365,6 +366,11 @@ mblab trend -s my-study --json
 과제 성공률의 개별 분모를 표시합니다. 채점된 서로 다른 과제 수를 함께 보여 주며,
 JSON에는 과제별 채점 실행 건수도 담습니다. 전체 실험의 계획·기록·제외 건수와 검증
 경고 건수를 함께 확인하세요. 유효한 계획에 기록이 없으면 버전 그룹도 없습니다.
+
+버전마다 과제별 반복 횟수가 다르면 `--shared-tasks`를 추가하세요. 알려진 버전이 둘 이상일 때
+조건과 지표별로 **모든 버전에서 비율을 계산할 수 있는 과제**를 골라 같은 비중으로 평균을 냅니다.
+미상 그룹은 원래 요약에만 남습니다. 정확도와 과제 성공률에 포함되는 과제는 다를 수 있고,
+공통 과제가 없는 지표에는 ‘—’를 표시합니다.
 
 알려진 버전들의 수집 구간을 모든 쌍에 대해 비교하며, 같은 시각과 번갈아 나타나는
 관측도 구간 겹침으로 표시합니다. 버전별 결과를 합산하지 않으며 통계적 변화점 탐지를
@@ -684,7 +690,12 @@ mblab report -s api-study
 ```bash
 mblab api-trend -s api-study
 mblab api-trend -s api-study --json
+mblab api-trend -s api-study --shared-tasks --json
 ```
+
+`--shared-tasks`를 추가하면 조건별로 응답에 기록된 모든 모델 ID의 공통 과제를 비교합니다.
+빈 ID는 공통 과제 계산에서 제외합니다. JSON의 `shared_tasks`에서 과제별 정답 수와 분모를
+확인할 수 있습니다. [공통 과제 계산 방법](methodology.md#shared-tasks-within-a-study)(영문)
 
 등록된 API 실험 하나에서 모델 ID별 관측 기간(UTC), SDK 버전, 서비스 티어를 확인할 수
 있습니다. 각 조건의 정답률과 과제 성공률을 요청한 추론 강도와 함께 표시합니다. 모델 ID가

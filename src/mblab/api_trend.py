@@ -90,9 +90,11 @@ def _model_cohort(cohort: Cohort, efforts: dict[str, str]) -> ModelCohort:
     }
 
 
-def summarize_api_trend(study: Study) -> ApiTrend:
+def summarize_api_trend(study: Study, *, shared_tasks: bool = False) -> ApiTrend:
     """Report returned model IDs and local outcome counts for included records."""
-    totals, cohorts, overlaps = collect_cohorts(study, "official_api", _returned_model)
+    totals, cohorts, overlaps = collect_cohorts(
+        study, "official_api", _returned_model, shared_tasks=shared_tasks
+    )
     definition = study.definition
     assert definition.api is not None  # required by the official_api definition schema
     efforts: dict[str, str] = {}

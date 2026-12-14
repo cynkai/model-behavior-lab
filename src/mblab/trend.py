@@ -22,13 +22,15 @@ def _client_version(record: RunRecord) -> str | None:
     return observed_client_version(record.client_version, "manual_ui")
 
 
-def summarize_trend(study: Study) -> Trend:
+def summarize_trend(study: Study, *, shared_tasks: bool = False) -> Trend:
     """Summarize included runs without attributing differences to app updates.
 
     Versions are recorded labels, not inferred releases. Unknown versions form
     a separate cohort. Windows use sent timestamps and overlap inclusively.
     """
-    totals, cohorts, overlaps = collect_cohorts(study, "manual_ui", _client_version)
+    totals, cohorts, overlaps = collect_cohorts(
+        study, "manual_ui", _client_version, shared_tasks=shared_tasks
+    )
     return {
         **totals,
         "versions": [

@@ -30,7 +30,7 @@ from rich.text import Text
 from mblab import api_runner, install_hint
 from mblab.agreement import summarize_agreement
 from mblab.analysis import LABEL_CLASSES, Analysis, AnalysisSettings, analyze
-from mblab.api_trend import summarize_api_trend
+from mblab.api_trend import ApiTrend, summarize_api_trend
 from mblab.benchmark import (
     BENCHMARK_INPUT_FILES,
     Benchmark,
@@ -116,7 +116,7 @@ from mblab.study import (
 )
 from mblab.task_pack import TaskPack, definition_with_pack, load_task_pack
 from mblab.timestamps import estimate_sent_time, parse_aware_iso_time
-from mblab.trend import summarize_trend
+from mblab.trend import Trend, summarize_trend
 from mblab.validate import ValidationReport, validate_study, validation_summary
 
 app = typer.Typer(
@@ -154,6 +154,13 @@ SharedTasksOpt = Annotated[
     typer.Option(
         "--shared-tasks",
         help="Also show equally weighted rates for tasks with eligible runs in every study.",
+    ),
+]
+TrendTasksOpt = Annotated[
+    bool,
+    typer.Option(
+        "--shared-tasks",
+        help="Also show equal-weight task rates across all groups with a recorded label.",
     ),
 ]
 TemplateOpt = Annotated[
@@ -1376,18 +1383,31 @@ def analyze_cmd(
 def _load_labeled_study(path: Path, label: str) -> Study:
     try:
         return Study.load(path)
-    except (StudyError, OSError) as exc:
-        raise StudyError(f"{label} could not be loaded. {exc}") from None
+    except (StudyError, OSError, UnicodeError):
+        raise StudyError(
+            f"{label} could not be loaded. Run mblab validate on that directory."
+        ) from None
+
+
+def _comparison_table(*headers: str, title: str | None = None) -> Table:
+    """Wrap long cells so distinct labels, timestamps and fractions stay distinguishable."""
+    table = Table(title=title, padding=(0, 0) if console.width < 58 else (0, 1))
+    for label in headers:
+        table.add_column(label, overflow="fold")
+    return table
 
 
 def _print_shared_tasks(result: StudyComparison | ReplicationSummary) -> None:
     compact = console.width < 46
-    table = Table(
+    table = _comparison_table(
+        "Cond" if compact else "Condition",
+        "Study",
+        "Metric",
+        "Tasks",
+        "Runs",
+        "Rate",
         title="Rates on shared tasks",
-        padding=(0, 0) if console.width < 58 else (0, 1),
     )
-    for label in ("Cond" if compact else "Condition", "Study", "Metric", "Tasks", "Runs", "Rate"):
-        table.add_column(label, overflow="fold")
     for condition in result["conditions"]:
         shared = condition["shared_tasks"]
         for metric, data in (
@@ -1473,7 +1493,7 @@ def compare_cmd(
                 markup=False,
             )
 
-    table = Table(
+    table = _comparison_table(
         "Condition", "Study", "Recorded / plan", "Accuracy", "Task success", "Tasks scored"
     )
     for condition in result["conditions"]:
@@ -1514,14 +1534,10 @@ def replications_cmd(
     shared_tasks: SharedTasksOpt = False,
 ) -> None:
     """Summarize the distribution of condition rates across compatible studies."""
-    studies = []
-    for index, directory in enumerate(directories, start=1):
-        try:
-            studies.append(Study.load(directory))
-        except (OSError, StudyError, UnicodeError):
-            raise StudyError(
-                f"Study {index} could not be loaded. Run mblab validate on that directory."
-            ) from None
+    studies = [
+        _load_labeled_study(directory, f"Study {index}")
+        for index, directory in enumerate(directories, start=1)
+    ]
     result = summarize_replications(studies, shared_tasks=shared_tasks)
     if json_output:
         typer.echo(dump_json(result), nl=False)
@@ -1541,10 +1557,12 @@ def replications_cmd(
             counts = ", ".join(f"{code} ({n})" for code, n in summary["warnings"].items())
             console.print(f"  Validation warnings: {counts}.", markup=False)
 
-    detail = Table(
+    detail = _comparison_table(
         "Condition", "Study", "Recorded / plan", "Accuracy", "Task success", "Tasks scored"
     )
-    distribution = Table("Condition", "Metric", "Studies with rate", "Median", "Min", "Max")
+    distribution = _comparison_table(
+        "Condition", "Metric", "Studies with rate", "Median", "Min", "Max"
+    )
     for condition in result["conditions"]:
         label = Text(condition["condition_id"])
         for item in condition["studies"]:
@@ -1587,6 +1605,53 @@ def _version_label(version: str | None) -> str:
     return "Unknown" if version is None else json.dumps(version, ensure_ascii=False)
 
 
+def _print_shared_trends(result: Trend | ApiTrend) -> None:
+    if "versions" in result:
+        heading = "Version"
+        cohorts = [(v["client_version"], v["conditions"]) for v in result["versions"]]
+    else:
+        heading = "Model"
+        cohorts = [(m["returned_model"], m["conditions"]) for m in result["models"]]
+    named = [(label, rows) for label, rows in cohorts if label is not None]
+    if len(named) < 2:
+        console.print(
+            "Rates on shared tasks require at least two groups with a recorded label.",
+            soft_wrap=False,
+        )
+        return
+
+    active = {row["condition_id"] for _, rows in named for row in rows if row["included_runs"]}
+    table = _comparison_table(
+        heading, "Condition", "Metric", "Tasks", "Runs", "Rate", title="Rates on shared tasks"
+    )
+    for label, rows in named:
+        for row in rows:
+            if row["condition_id"] not in active:
+                continue
+            shared = row["shared_tasks"]
+            assert shared is not None
+            for metric, data in (
+                ("Accuracy", shared["accuracy"]),
+                ("Task success", shared["success_rate"]),
+            ):
+                table.add_row(
+                    Text(_version_label(label)),
+                    Text(row["condition_id"]),
+                    metric,
+                    f"{len(data['task_ids'])}/{result['total_tasks']}",
+                    str(data["eligible_runs"]),
+                    pct(data["rate"]),
+                )
+        table.add_section()
+    console.print(table)
+    console.print(
+        "Tasks show shared / total for each condition and metric. Each task with eligible runs "
+        "in every labelled group has equal weight. Runs count eligible attempts on those tasks. "
+        "A dash means no shared tasks. Unlabelled runs remain in the original summaries only.",
+        soft_wrap=False,
+    )
+
+
 @app.command("trend")
 @_errors
 def trend_cmd(
@@ -1594,9 +1659,10 @@ def trend_cmd(
     json_output: Annotated[
         bool, typer.Option("--json", help="Print client-version summaries as JSON.")
     ] = False,
+    shared_tasks: TrendTasksOpt = False,
 ) -> None:
     """Summarize observed outcomes by client version within a manual UI study."""
-    result = summarize_trend(_load_labeled_study(study, "Study"))
+    result = summarize_trend(_load_labeled_study(study, "Study"), shared_tasks=shared_tasks)
     if json_output:
         typer.echo(dump_json(result), nl=False)
         return
@@ -1620,8 +1686,10 @@ def trend_cmd(
         console.print("No included observations to summarize.")
         return
 
-    windows = Table("Client version", "First sent (UTC)", "Last sent (UTC)", "Included")
-    table = Table("Version", "Condition", "Included", "Accuracy", "Task success", "Tasks scored")
+    windows = _comparison_table("Client version", "First sent (UTC)", "Last sent (UTC)", "Included")
+    table = _comparison_table(
+        "Version", "Condition", "Included", "Accuracy", "Task success", "Tasks scored"
+    )
     for cohort in result["versions"]:
         label = _version_label(cohort["client_version"])
         windows.add_row(
@@ -1652,6 +1720,8 @@ def trend_cmd(
         "Rates describe separate samples of recorded runs. Task coverage, date and client "
         "configuration can affect the comparison."
     )
+    if shared_tasks:
+        _print_shared_trends(result)
 
 
 @app.command("api-trend")
@@ -1661,9 +1731,10 @@ def api_trend_cmd(
     json_output: Annotated[
         bool, typer.Option("--json", help="Print the API model summaries as JSON.")
     ] = False,
+    shared_tasks: TrendTasksOpt = False,
 ) -> None:
     """Summarize outcomes by the model ID returned in recorded API responses."""
-    result = summarize_api_trend(_load_labeled_study(study, "Study"))
+    result = summarize_api_trend(_load_labeled_study(study, "Study"), shared_tasks=shared_tasks)
     if json_output:
         typer.echo(dump_json(result), nl=False)
         return
@@ -1708,7 +1779,7 @@ def api_trend_cmd(
                 counts.append(f"unreported ({breakdown['missing_runs']})")
             console.print(f"  {title}: {', '.join(counts)}.", markup=False)
 
-        table = Table(
+        table = _comparison_table(
             "Condition",
             "Requested effort",
             "Accuracy",
@@ -1738,6 +1809,8 @@ def api_trend_cmd(
         "Model IDs come from API responses. Collection dates, task coverage, requested effort, "
         "SDK version and service tier can differ across samples."
     )
+    if shared_tasks:
+        _print_shared_trends(result)
 
 
 @app.command("change-point")
@@ -1755,13 +1828,7 @@ def change_point_cmd(
     """Explore a time boundary in scored outcomes within one condition, offline."""
     from mblab.change_point import summarize_change_point
 
-    try:
-        loaded = Study.load(study)
-    except (StudyError, OSError, UnicodeError):
-        raise StudyError(
-            "Study could not be loaded. Run mblab validate on that directory."
-        ) from None
-    result = summarize_change_point(loaded, condition, min_side)
+    result = summarize_change_point(_load_labeled_study(study, "Study"), condition, min_side)
     if json_output:
         typer.echo(dump_json(result), nl=False)
         return

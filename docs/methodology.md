@@ -476,9 +476,24 @@ The one-based `study_index` follows the command arguments. For each study,
 fractions. An empty intersection gives an empty task list and count maps, zero
 eligible runs and a null rate (a dash in the table).
 
+### Shared tasks within a study
+
+With `--shared-tasks`, `trend` and `api-trend` apply the same equal weighting and
+metric-specific denominators as [cross-study comparisons](#rates-on-shared-tasks).
+Each known client version or reported model ID forms one group. For each condition,
+a task must have eligible runs for that metric in **all** named groups. If one
+group has no attempts at a condition, no task qualifies for that condition.
+Unlabelled runs stay in the original summaries.
+
+Each group's condition rows gain a `shared_tasks` field in JSON. It is null for
+the unlabelled group or when fewer than two named groups are present. Otherwise,
+`accuracy` and `success_rate` each contain `task_ids`, `correct_by_task`,
+`eligible_by_task`, `eligible_runs` and `rate`. An empty list of common tasks gives
+a null rate. If every eligible attempt on the shared tasks fails, the rate is zero.
+
 ### Client-version trends
 
-`mblab trend -s STUDY [--json]` reads one non-pilot `manual_ui` study and reports
+`mblab trend -s STUDY [--shared-tasks] [--json]` reads one non-pilot `manual_ui` study and reports
 descriptive summaries by observed client version and condition. It uses the same
 valid-plan, unchanged-definition, and record-validation requirements as `compare`.
 Mixed synthetic and observed records are rejected. Synthetic data carries a text
@@ -794,7 +809,7 @@ skipped instead of being sent (and billed) twice.
 
 ### API-reported model IDs
 
-`mblab api-trend -s STUDY [--json]` uses the response's `api_reported.model` as its
+`mblab api-trend -s STUDY [--shared-tasks] [--json]` uses the response's `api_reported.model` as its
 label. The requested model and output-token cap come from the registered definition.
 The SDK version describes the client library. A provider can keep the same model ID
 when its service changes. Differences in these summaries cannot establish a model release,

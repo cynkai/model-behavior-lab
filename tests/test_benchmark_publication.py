@@ -5,11 +5,46 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from mblab import benchmark
+from mblab import benchmark, cli
 from mblab.benchmark import BENCHMARK_FILE, Benchmark
 from mblab.cli import app
 
 from .test_benchmark import _copy
+
+
+def test_check_discards_all_results_if_an_earlier_archive_changes(tmp_path, monkeypatch):
+    root = _copy(tmp_path)
+    d = Benchmark.load(root).definition
+    d.reports.append(d.reports[0].model_copy(update={"id": "other", "path": "other.md"}))
+    (root / BENCHMARK_FILE).write_text(d.model_dump_json(), encoding="utf-8")
+    assert _report(root, "--force").exit_code == 0
+    archive = root / d.reports[0].path
+    read = cli.saved_report_text
+
+    def replace_earlier_report(path):
+        if path == root / "other.md":
+            archive.write_bytes(b"updated archive")
+        return read(path)
+
+    monkeypatch.setattr(cli, "saved_report_text", replace_earlier_report)
+    result = _report(root, "--check")
+    assert result.exit_code == 2 and "Retry" in result.output, result.output
+    assert archive.name in result.output
+    assert "matches the report" not in result.output
+    assert archive.read_bytes() == b"updated archive"
+
+
+@pytest.mark.parametrize("option", ["--check", "--force"])
+def test_benchmark_archive_access_errors_are_actionable(tmp_path, monkeypatch, option):
+    root = _copy(tmp_path)
+
+    def deny_read(path):
+        raise PermissionError(13, "denied")
+
+    monkeypatch.setattr(cli if option == "--check" else benchmark, "saved_report_text", deny_read)
+    result = _report(root, option)
+    assert result.exit_code == 2 and "denied" in result.output, result.output
+    assert "Report ready" not in result.output
 
 
 def _report(root: Path, *options: str):

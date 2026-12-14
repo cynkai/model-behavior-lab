@@ -35,7 +35,6 @@ from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from itertools import permutations
@@ -49,7 +48,6 @@ from pydantic import (
     Field,
     SerializerFunctionWrapHandler,
     ValidationError,
-    field_validator,
     model_serializer,
     model_validator,
 )
@@ -71,6 +69,7 @@ from mblab.schema import (
     Identifier,
     LatencyMethod,
     SelectionOption,
+    StoredDate,
     StoredTimestamp,
     StrictModel,
     VersionedModel,
@@ -288,7 +287,7 @@ class BenchmarkRun(VersionedModel):
     message_override: str | None
     repetition: ExactInt = Field(ge=1)
     data_origin: Literal["observed"] = "observed"
-    recorded_on: date
+    recorded_on: StoredDate
     timestamp: StoredTimestamp | None = Field(
         default=None, description="When the prompt was sent, with a UTC offset; null if unknown."
     )
@@ -322,15 +321,6 @@ class BenchmarkRun(VersionedModel):
     )
     source: str = Field(min_length=1, description="How this record was made.")
     notes: str | None = None
-
-    @field_validator("recorded_on", mode="before")
-    @classmethod
-    def _recording_date(cls, value: object) -> object:
-        if type(value) is date or (
-            isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value)
-        ):
-            return value
-        raise ValueError("expected a YYYY-MM-DD date")
 
     @model_validator(mode="after")
     def _consistency(self) -> BenchmarkRun:

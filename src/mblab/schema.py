@@ -73,6 +73,18 @@ def _stored_timestamp(
 
 StoredTimestamp = Annotated[AwareDatetime, WrapValidator(_stored_timestamp)]
 
+
+def _stored_date(value: object, handler: ValidatorFunctionWrapHandler) -> date:
+    # Unquoted YAML dates arrive as date objects. A datetime can silently lose its time.
+    if type(value) is date or (
+        isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value)
+    ):
+        return handler(value)
+    raise ValueError("expected a YYYY-MM-DD date")
+
+
+StoredDate = Annotated[date, WrapValidator(_stored_date)]
+
 ExecutionMethod = Literal["manual_ui", "official_api"]
 DataOrigin = Literal["observed", "synthetic"]
 ResponseStatus = Literal["completed", "error", "refused", "incomplete"]
@@ -175,7 +187,7 @@ class DocumentedFact(StrictModel):
 
     statement: str = Field(min_length=1)
     source_url: str = Field(min_length=1)
-    accessed_on: date
+    accessed_on: StoredDate
 
 
 class Hypothesis(StrictModel):
@@ -358,7 +370,7 @@ class DateScoring(StrictModel):
     method: Literal["date"]
     extract: ExtractMode = "answer_line"
     answer_label: str = "ANSWER"
-    expected: date
+    expected: StoredDate
 
 
 class SequenceScoring(StrictModel):

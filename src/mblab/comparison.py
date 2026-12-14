@@ -4,17 +4,12 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import datetime
-from fractions import Fraction
-from typing import NamedTuple, NotRequired, TypedDict
+from typing import NotRequired, TypedDict
 
-from mblab.analysis import (
-    AnalysisSettings,
-    build_results,
-    client_version_counts,
-    summarize_conditions,
-)
+from mblab.analysis import build_results, client_version_counts
 from mblab.comparison_protocol import check_comparable, included_record_overlaps, utc_send_time
 from mblab.study import Study
+from mblab.task_rates import ConditionOutcomes, WeightedRate, rates_on_common_tasks
 from mblab.validate import ValidationReport
 
 
@@ -46,13 +41,8 @@ class StudySummary(TypedDict):
     recorded_runs: int
 
 
-class SharedStudyRate(TypedDict):
+class SharedStudyRate(WeightedRate):
     study_index: int
-    eligible_runs: int
-    rate: float | None
-    # Keep the integer counts that produced each equally weighted task rate.
-    correct_by_task: dict[str, int]
-    eligible_by_task: dict[str, int]
 
 
 class SharedMetric(TypedDict):
@@ -65,13 +55,7 @@ class SharedTasks(TypedDict):
     success_rate: SharedMetric
 
 
-class TaskOutcome(NamedTuple):
-    correct: int
-    scored: int
-    decided: int
-
-
-TaskOutcomes = dict[str, dict[str, TaskOutcome]]
+TaskOutcomes = dict[str, ConditionOutcomes]
 
 
 def shared_task_rates(condition_id: str, outcomes: list[TaskOutcomes]) -> SharedTasks:
@@ -79,26 +63,13 @@ def shared_task_rates(condition_id: str, outcomes: list[TaskOutcomes]) -> Shared
     groups = [study[condition_id] for study in outcomes]
 
     def metric(*, success: bool) -> SharedMetric:
-        eligible = [
-            {task: row.decided if success else row.scored for task, row in group.items()}
-            for group in groups
-        ]
-        common = sorted(task for task in groups[0] if all(counts[task] for counts in eligible))
-        rates: list[SharedStudyRate] = []
-        for index, (group, counts) in enumerate(zip(groups, eligible, strict=True), start=1):
-            correct = {task: group[task].correct for task in common}
-            denominators = {task: counts[task] for task in common}
-            total = sum(Fraction(correct[task], denominators[task]) for task in common)
-            rates.append(
-                {
-                    "study_index": index,
-                    "eligible_runs": sum(denominators.values()),
-                    "rate": float(total / len(common)) if common else None,
-                    "correct_by_task": correct,
-                    "eligible_by_task": denominators,
-                }
-            )
-        return {"task_ids": common, "studies": rates}
+        common, rates = rates_on_common_tasks(groups, success=success)
+        return {
+            "task_ids": common,
+            "studies": [
+                {"study_index": index, **rate} for index, rate in enumerate(rates, start=1)
+            ],
+        }
 
     return {"accuracy": metric(success=False), "success_rate": metric(success=True)}
 
@@ -127,46 +98,29 @@ def summarize_study(
     """Reuse analysis denominators without running comparisons or bootstraps."""
     definition = study.definition
     results = build_results(study)
-    summaries = summarize_conditions(
-        definition,
-        study.plan,
-        results,
-        AnalysisSettings.preregistered(definition, study.plan),
-        latency_method=None,
-    )
     included = results[~results["excluded"]]
-    scored = included[included["score_status"].isin(["scored", "format_failure"])]
+    planned = Counter(run.condition_id for run in study.plan.runs) if study.plan else Counter()
+    recorded = Counter(results["condition_id"])
+    groups = {condition.id: ConditionOutcomes() for condition in definition.conditions}
+    for condition_id, task, outcome in included[["condition_id", "task_id", "outcome"]].itertuples(
+        index=False, name=None
+    ):
+        groups[condition_id].add(task, outcome)
     if task_outcomes is not None:
-        # Count each eligible row once, without rescoring or building per-answer summaries.
-        correct = scored[scored["correct"].eq(True)]
-        decided = included[included["score_status"] != "pending_manual"]
-        correct_by_task = Counter(zip(correct["condition_id"], correct["task_id"], strict=True))
-        decided_by_task = Counter(zip(decided["condition_id"], decided["task_id"], strict=True))
+        task_outcomes.update(groups)
     counts: dict[str, Counts] = {}
-    for row in summaries.itertuples(index=False):
-        condition_id = str(row.condition_id)
-        task_counts = Counter(scored.loc[scored["condition_id"] == condition_id, "task_id"])
-        if task_outcomes is not None:
-            task_outcomes[condition_id] = {
-                task.id: TaskOutcome(
-                    correct_by_task[condition_id, task.id],
-                    task_counts[task.id],
-                    decided_by_task[condition_id, task.id],
-                )
-                for task in definition.tasks
-            }
-        n_scored = int(row.n_scored)
-        n_correct = int(row.n_correct)
-        n_pending = int(row.n_pending_manual)
-        denominator = int(row.success_denominator)
+    for condition_id, group in groups.items():
+        n_scored = group.scored.total()
+        n_correct = group.correct.total()
+        denominator = group.decided.total()
         counts[condition_id] = {
-            "planned_runs": int(row.n_planned),
-            "recorded_runs": int(row.n_recorded),
-            "excluded_runs": int(row.n_excluded),
-            "pending_manual": n_pending,
+            "planned_runs": planned[condition_id],
+            "recorded_runs": recorded[condition_id],
+            "excluded_runs": recorded[condition_id] - group.included,
+            "pending_manual": group.included - denominator,
             "scored_runs": n_scored,
-            "scored_tasks": len(task_counts),
-            "task_scored_runs": {task.id: task_counts[task.id] for task in definition.tasks},
+            "scored_tasks": len(group.scored),
+            "task_scored_runs": {task.id: group.scored[task.id] for task in definition.tasks},
             "correct_runs": n_correct,
             "accuracy": n_correct / n_scored if n_scored else None,
             "success_denominator": denominator,

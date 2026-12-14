@@ -30,7 +30,7 @@ from rich.text import Text
 from mblab import api_runner, install_hint
 from mblab.agreement import summarize_agreement
 from mblab.analysis import LABEL_CLASSES, Analysis, AnalysisSettings, analyze
-from mblab.api_trend import summarize_api_trend
+from mblab.api_trend import ApiTrend, summarize_api_trend
 from mblab.benchmark import (
     BENCHMARK_INPUT_FILES,
     Benchmark,
@@ -116,7 +116,7 @@ from mblab.study import (
 )
 from mblab.task_pack import TaskPack, definition_with_pack, load_task_pack
 from mblab.timestamps import estimate_sent_time, parse_aware_iso_time
-from mblab.trend import summarize_trend
+from mblab.trend import Trend, summarize_trend
 from mblab.validate import ValidationReport, validate_study, validation_summary
 
 app = typer.Typer(
@@ -154,6 +154,13 @@ SharedTasksOpt = Annotated[
     typer.Option(
         "--shared-tasks",
         help="Also show equally weighted rates for tasks with eligible runs in every study.",
+    ),
+]
+TrendTasksOpt = Annotated[
+    bool,
+    typer.Option(
+        "--shared-tasks",
+        help="Also show equal-weight task rates across all groups with a recorded label.",
     ),
 ]
 TemplateOpt = Annotated[
@@ -1598,6 +1605,53 @@ def _version_label(version: str | None) -> str:
     return "Unknown" if version is None else json.dumps(version, ensure_ascii=False)
 
 
+def _print_shared_trends(result: Trend | ApiTrend) -> None:
+    if "versions" in result:
+        heading = "Version"
+        cohorts = [(v["client_version"], v["conditions"]) for v in result["versions"]]
+    else:
+        heading = "Model"
+        cohorts = [(m["returned_model"], m["conditions"]) for m in result["models"]]
+    named = [(label, rows) for label, rows in cohorts if label is not None]
+    if len(named) < 2:
+        console.print(
+            "Rates on shared tasks require at least two groups with a recorded label.",
+            soft_wrap=False,
+        )
+        return
+
+    active = {row["condition_id"] for _, rows in named for row in rows if row["included_runs"]}
+    table = _comparison_table(
+        heading, "Condition", "Metric", "Tasks", "Runs", "Rate", title="Rates on shared tasks"
+    )
+    for label, rows in named:
+        for row in rows:
+            if row["condition_id"] not in active:
+                continue
+            shared = row["shared_tasks"]
+            assert shared is not None
+            for metric, data in (
+                ("Accuracy", shared["accuracy"]),
+                ("Task success", shared["success_rate"]),
+            ):
+                table.add_row(
+                    Text(_version_label(label)),
+                    Text(row["condition_id"]),
+                    metric,
+                    f"{len(data['task_ids'])}/{result['total_tasks']}",
+                    str(data["eligible_runs"]),
+                    pct(data["rate"]),
+                )
+        table.add_section()
+    console.print(table)
+    console.print(
+        "Tasks show shared / total for each condition and metric. Each task with eligible runs "
+        "in every labelled group has equal weight. Runs count eligible attempts on those tasks. "
+        "A dash means no shared tasks. Unlabelled runs remain in the original summaries only.",
+        soft_wrap=False,
+    )
+
+
 @app.command("trend")
 @_errors
 def trend_cmd(
@@ -1605,9 +1659,10 @@ def trend_cmd(
     json_output: Annotated[
         bool, typer.Option("--json", help="Print client-version summaries as JSON.")
     ] = False,
+    shared_tasks: TrendTasksOpt = False,
 ) -> None:
     """Summarize observed outcomes by client version within a manual UI study."""
-    result = summarize_trend(_load_labeled_study(study, "Study"))
+    result = summarize_trend(_load_labeled_study(study, "Study"), shared_tasks=shared_tasks)
     if json_output:
         typer.echo(dump_json(result), nl=False)
         return
@@ -1665,6 +1720,8 @@ def trend_cmd(
         "Rates describe separate samples of recorded runs. Task coverage, date and client "
         "configuration can affect the comparison."
     )
+    if shared_tasks:
+        _print_shared_trends(result)
 
 
 @app.command("api-trend")
@@ -1674,9 +1731,10 @@ def api_trend_cmd(
     json_output: Annotated[
         bool, typer.Option("--json", help="Print the API model summaries as JSON.")
     ] = False,
+    shared_tasks: TrendTasksOpt = False,
 ) -> None:
     """Summarize outcomes by the model ID returned in recorded API responses."""
-    result = summarize_api_trend(_load_labeled_study(study, "Study"))
+    result = summarize_api_trend(_load_labeled_study(study, "Study"), shared_tasks=shared_tasks)
     if json_output:
         typer.echo(dump_json(result), nl=False)
         return
@@ -1751,6 +1809,8 @@ def api_trend_cmd(
         "Model IDs come from API responses. Collection dates, task coverage, requested effort, "
         "SDK version and service tier can differ across samples."
     )
+    if shared_tasks:
+        _print_shared_trends(result)
 
 
 @app.command("change-point")

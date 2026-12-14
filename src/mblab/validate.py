@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Final, Literal, TypedDict
 
+from mblab.formatting import rubric_points
 from mblab.plan import (
     diff_snapshots,
     incompatible_conditions,
@@ -708,8 +709,8 @@ def _check_grades(study: Study, report: ValidationReport) -> None:
             report.add(
                 "error",
                 "grade_scale_mismatch",
-                f"Run {grade.run_id}: grade uses max_points={grade.max_points:g}, task "
-                f"{task.id} uses {task.scoring.max_points:g}. The grade is ignored.",
+                f"Run {grade.run_id}: grade uses max_points={rubric_points(grade.max_points)}, "
+                f"task {task.id} uses {rubric_points(task.scoring.max_points)}. The grade is ignored.",
                 grade.run_id,
             )
         elif grade.material_sha256 is not None:

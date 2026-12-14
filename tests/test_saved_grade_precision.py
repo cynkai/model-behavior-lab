@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import csv
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 from typer.testing import CliRunner
 
 from mblab.analysis import analyze
@@ -16,12 +18,46 @@ from mblab.study import Study, read_jsonl
 from .conftest import FIXED_NOW
 
 
+@pytest.mark.parametrize("field", ["points", "max_points"])
+@pytest.mark.parametrize(
+    "value", [True, False, "1.99999999999999999", Decimal("1.99999999999999999"), 9007199254740993]
+)
+def test_manual_grade_rejects_lossy_values_before_serialization(field, value):
+    fields = {"points": 0, "max_points": 1e20, field: value}
+    with pytest.raises(ValidationError, match=field):
+        ManualGrade(run_id="A:T7:r1", grader_id="g", blind=True, graded_at=FIXED_NOW, **fields)
+
+
+def test_manual_grade_accepts_exact_decimal_inputs():
+    grade = ManualGrade(
+        run_id="A:T7:r1",
+        grader_id="g",
+        points=Decimal("0.1000"),
+        max_points=Decimal("2.00"),
+        blind=True,
+        graded_at=FIXED_NOW,
+    )
+    assert grade.points == 0.1 and grade.max_points == 2
+
+
 def _line(points: str, maximum: str = "2") -> str:
     grade = ManualGrade(
         run_id="A:T7:r1", grader_id="g", points=2, max_points=2, blind=True, graded_at=FIXED_NOW
     )
     fields = grade.model_dump(mode="json") | {"points": "POINTS", "max_points": "MAXIMUM"}
     return json.dumps(fields).replace('"POINTS"', points).replace('"MAXIMUM"', maximum)
+
+
+def test_scale_mismatch_shows_the_difference_in_validation_and_report(manual_study):
+    (manual_study / "grades.jsonl").write_text(_line("1", "2.0000001"))
+    runner = CliRunner()
+    result = runner.invoke(app, ["validate", "-s", str(manual_study)])
+    message = "grade uses max_points=2.0000001, task T7 uses 2."
+    assert result.exit_code == 1
+    assert message in " ".join(result.output.split())
+    report = runner.invoke(app, ["report", "-s", str(manual_study)])
+    assert report.exit_code == 0, report.output
+    assert message in (manual_study / "reports" / "report.md").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(

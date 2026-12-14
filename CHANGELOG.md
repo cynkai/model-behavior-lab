@@ -19,6 +19,15 @@
 
 ### Fixes
 
+- Blind sheets with an export ID reject unexpected columns containing data
+  before skipping grades or filling missing grader names. Unmarked legacy
+  sheets keep their existing behavior.
+- Benchmark reports and the dashboard include documentation sources and dates.
+  Selection names that match table headings retain separate results. Duplicate
+  positions within a batch are flagged with both run IDs.
+- Documentation access dates and date scoring targets require calendar dates
+  in `YYYY-MM-DD` format in definitions and task packs.
+
 - Collection order requires an intact plan. Rate and interval labels distinguish
   near-zero and near-perfect outcomes from exact endpoints. API token summaries
   preserve fractional medians and quartiles in tables, claims and comparisons.

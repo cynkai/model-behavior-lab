@@ -199,8 +199,9 @@ named zone, check the recorded time and put the explicit UTC offset in that row.
 
 In JSON files, give send, recording, planning and grading times as ISO 8601
 strings with a UTC offset, such as `2026-11-20T10:00:00+09:00`. Numeric epochs
-and strings such as `"20250301"` are rejected. Use `YYYY-MM-DD` for the
-benchmark date `recorded_on`. Times retain microsecond precision. An ISO timestamp
+and strings such as `"20250301"` are rejected. Use `YYYY-MM-DD` for benchmark
+`recorded_on`, documentation `accessed_on` and the `expected` target of a date
+scoring rule, including in task packs. Times retain microsecond precision. An ISO timestamp
 ending in `.123456000Z` fits exactly. One ending in `.123456001Z` needs more
 precision and the import will identify the row so you can check the source. An offset
 with seconds, such as `+00:09:21`, is stored as the equivalent UTC time.
@@ -589,9 +590,11 @@ Everything is a local file. There is no database and no server-side component.
   A declared deviation preserves the supplied prompt, including indentation and
   line breaks. New entry sheets identify the full plan and the current definition in
   `template_plan_sha256` and `template_definition_sha256`. Keep both columns intact.
-  An unknown column with a value in a marked entry sheet stops the batch.
-  Check the header for typos and put extra observations in `notes`. Blank extra
-  cells are allowed. Unmarked custom CSVs still accept extra columns.
+  A value in an unknown column stops the entire import for marked entry sheets
+  and blind grading sheets with a `sheet_id`. This check runs before skipping blank
+  scores or applying `--grader`, including with `--resume`. Check the header for typos
+  and put extra observations in `notes`. Blank extra cells are allowed. Unmarked
+  custom entry CSVs and legacy grading sheets still accept extra columns.
   A filled row from a different revision stops the entire import. Older sheets without
   these columns still use the existing checks on run fields and prompt text.
   Entry sheets and grading sheets need one unique name per column and the same number

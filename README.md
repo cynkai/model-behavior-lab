@@ -197,7 +197,10 @@ For CSV timestamps without a UTC offset, pass `--default-tz +09:00` or use a nam
 such as `--default-tz Asia/Seoul`. If a clock change repeats or skips a local time in a
 named zone, check the recorded time and put the explicit UTC offset in that row.
 
-Run records store send and recording times to the microsecond. An ISO timestamp
+In JSON files, give send, recording, planning and grading times as ISO 8601
+strings with a UTC offset, such as `2026-11-20T10:00:00+09:00`. Numeric epochs
+and strings such as `"20250301"` are rejected. Use `YYYY-MM-DD` for the
+benchmark date `recorded_on`. Times retain microsecond precision. An ISO timestamp
 ending in `.123456000Z` fits exactly. One ending in `.123456001Z` needs more
 precision and the import will identify the row so you can check the source. An offset
 with seconds, such as `+00:09:21`, is stored as the equivalent UTC time.
@@ -205,9 +208,13 @@ with seconds, such as `+00:09:21`, is stored as the equivalent UTC time.
 Enter `latency_seconds` and `thinking_seconds` as finite, nonnegative seconds.
 Use zero for a measured zero and leave an unmeasured value blank in CSV or
 `null` in JSON. The lab accepts `0.1000` as `0.1` but rejects booleans and
-numbers that would change on save, such as `1e-400`. If a displayed duration
+numbers that would change on save, such as `1e-400`. For measured seconds
+and grade points, write `1.05` or `1050` explicitly. A sign or exponent leaves
+a comma such as the one in `+1,050` ambiguous. If a displayed duration
 cannot be converted exactly, the record keeps the original `thinking_text`.
 
+Use `true` or `false` for flags such as `pilot`, `new_conversation` and
+`blind`. Decimal numbers are rejected even if they round to zero or one.
 Use an integer for `schema_version` when present. Registration settings, run
 numbers and `--confidence` reject booleans and numbers that would change on
 save. For example, `0.9500` and `0.95` are equivalent, but
@@ -570,6 +577,9 @@ Everything is a local file. There is no database and no server-side component.
   A declared deviation preserves the supplied prompt, including indentation and
   line breaks. New entry sheets identify the full plan and the current definition in
   `template_plan_sha256` and `template_definition_sha256`. Keep both columns intact.
+  An unknown column with a value in a marked entry sheet stops the batch.
+  Check the header for typos and put extra observations in `notes`. Blank extra
+  cells are allowed. Unmarked custom CSVs still accept extra columns.
   A filled row from a different revision stops the entire import. Older sheets without
   these columns still use the existing checks on run fields and prompt text.
   Entry sheets and grading sheets need one unique name per column and the same number

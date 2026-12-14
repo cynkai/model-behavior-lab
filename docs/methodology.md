@@ -260,6 +260,12 @@ registered threshold. For example, grades of 1.2 and 2.4 meet a threshold of 1.8
 Reanalyzing an existing study applies this rule to its saved grades. If an older
 import rounded a point value, use the original grading sheet to check the entered value.
 
+New exports bind the private key to the SHA-256 digest of the registered plan,
+including its creation time and run order. Preview, import and resume check this
+digest before accepting grades. Two grading IDs in the key cannot point to one run.
+Several graders may still score the same grading ID. Legacy keys without this
+digest cannot distinguish plans with otherwise identical grading material.
+
 During blind-sheet import, equivalent numeric spellings such as `1.80` and `1.8`
 match the same rubric threshold. If a point value falls outside the rubric or
 would change when saved to the numeric grade ledger, the import reports the row
@@ -800,6 +806,12 @@ coverage rules below.
 Ctrl+C during an SDK request leaves its outcome unknown. The runner logs the attempt
 in `api-unrecorded.jsonl` and exits with code 130. It also logs a hold if a returned
 response cannot be converted or saved, retaining usable ID, status and token counts.
+An unreadable HTTP success response (invalid JSON, encoding, text blocks or
+SDK validation failure) also creates a hold. A value or recursion error from the
+SDK request itself can occur during decoding after dispatch. The runner holds
+these ambiguous attempts and omits raw diagnostics from the ledger. An unrecognized
+run ID in the log blocks the entire batch, even with `--resend-unrecorded`, until
+it can be reconciled with the registered plan.
 If the record write failed during a flush, the response can appear in both ledgers.
 The report uses eligible records for condition totals. Even with `--resend-unrecorded`,
 a readable record prevents a second send. If the hold write also fails, check provider

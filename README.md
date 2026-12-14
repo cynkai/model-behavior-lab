@@ -579,6 +579,10 @@ Everything is a local file. There is no database and no server-side component.
   a planned run whose record is missing must recover or review those grades before sending.
 - **Blind grading rounds.** Export keeps existing grading sheets and keys. Use
   `mblab grade export -s my-study --out-dir round-2` to start another round.
+  New private keys include a hash of the registered plan. A key from a different
+  plan stops the entire import even if the answers and run IDs match. Older keys
+  without a plan hash remain readable. Each grading ID maps to a distinct run.
+  Multiple graders can use the same grading ID for the same response.
   To continue a partially filled sheet, keep its key and fill in more rows. Run
   `mblab grade import SHEET -s my-study --resume --dry-run` to see how many grades
   are new, already saved, or blank. Remove `--dry-run` to save. Each existing grade
@@ -767,11 +771,16 @@ mblab report -s api-study
   and never printed or written to any file. Requests use `store=false`, are paced
   (`--min-interval`, default 1 s), and run in plan order. The runner saves each response
   before sending the next request. Ctrl+C during pacing or retry backoff leaves the next
-  request pending.
+  request pending. An invalid or unsupported pacing interval stops the preview or
+  batch before the first request.
   `run-api` refuses to send if `experiment.yaml` changed after the plan.
 - **Held runs.** Ctrl+C during an SDK request, a read timeout or a dropped connection can
   leave the provider's outcome unknown. The runner logs the attempt in `api-unrecorded.jsonl`
-  and skips that run on resume. If a response arrives but cannot be converted or saved,
+  and skips that run on resume. The same protection applies when the SDK cannot
+  decode or validate a successful HTTP response. If a held run ID does not match
+  the plan, `validate` flags it and `run-api` pauses the whole batch. Review the
+  log and provider activity before retrying.
+  If a response arrives but cannot be converted or saved,
   the log also keeps its usable response ID, status and token counts. After a write error,
   check both ledgers. A readable record can already exist and always prevents resending.
   If the hold itself could not be saved, check provider activity and both ledgers before

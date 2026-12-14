@@ -29,6 +29,11 @@
 
 ### Fixes
 
+- New blind grading keys identify the registered plan. Imports reject ambiguous
+  mappings and the agreement table wraps long task IDs.
+- API batches hold unreadable success responses for review. Unknown run IDs in
+  the hold log and invalid request spacing stop the batch before dispatch.
+
 - Study creation, plan registration and benchmark publication preserve files that
   appear during a write without `--force`. Generated studies check file identity
   before rolling back interrupted writes.

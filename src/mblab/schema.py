@@ -39,6 +39,8 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
     field_validator,
     model_serializer,
     model_validator,
@@ -248,20 +250,49 @@ class RegexScoring(StrictModel):
         return value
 
 
-FiniteFloat = Annotated[float, Field(allow_inf_nan=False)]
+def scoring_number_fields(method: object) -> tuple[str, ...]:
+    """Scoring inputs that must retain their decimal value when stored as floats."""
+    match method:
+        case "numeric":
+            return "expected", "abs_tolerance"
+        case "manual":
+            return "max_points", "pass_threshold"
+    return ()
+
+
+def check_grade_number(token: object, saved: float) -> None:
+    """Compare the source decimal with the number the scoring rules will use."""
+    if isinstance(token, bool) or not isinstance(token, (int, str)):
+        raise ValueError("expected a decimal number")
+    try:
+        if Decimal(token) == Decimal(str(saved)):
+            return
+    except InvalidOperation:
+        pass
+    raise ValueError("cannot represent this value without rounding")
+
+
+def _exact_number(value: object, handler: ValidatorFunctionWrapHandler) -> float:
+    number = handler(value)
+    if not isinstance(value, float):
+        check_grade_number(value, number)
+    return number
+
+
+ScoreNumber = Annotated[float, Field(allow_inf_nan=False), WrapValidator(_exact_number)]
 
 
 class NumericScoring(StrictModel):
     method: Literal["numeric"]
     extract: ExtractMode = "answer_line"
     answer_label: str = "ANSWER"
-    expected: FiniteFloat | list[FiniteFloat] = Field(
+    expected: ScoreNumber | list[ScoreNumber] = Field(
         description=(
             "One number, or a list: the answer must then hold exactly these numbers in this "
             "order, e.g. [37, 13] for a pair."
         )
     )
-    abs_tolerance: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    abs_tolerance: ScoreNumber = Field(default=0.0, ge=0)
 
     @field_validator("expected")
     @classmethod
@@ -303,33 +334,11 @@ class SequenceScoring(StrictModel):
         return [v.strip() for v in value]
 
 
-def check_grade_number(token: object, saved: float) -> None:
-    """Compare the source decimal with the number the scoring rules will use."""
-    if isinstance(token, bool) or not isinstance(token, (int, str)):
-        raise ValueError("expected a decimal number")
-    try:
-        if Decimal(token) == Decimal(str(saved)):
-            return
-    except InvalidOperation:
-        pass
-    raise ValueError("cannot represent this value without rounding")
-
-
 class ManualScoring(StrictModel):
     method: Literal["manual"]
     rubric: str = Field(min_length=1)
-    max_points: float = Field(gt=0, allow_inf_nan=False)
-    pass_threshold: float = Field(
-        gt=0, allow_inf_nan=False, description="Points needed to count as task success."
-    )
-
-    @field_validator("max_points", "pass_threshold", mode="wrap")
-    @classmethod
-    def _exact_number(cls, value: object, handler: Any) -> float:
-        number = handler(value)
-        if not isinstance(value, float):
-            check_grade_number(value, number)
-        return number
+    max_points: ScoreNumber = Field(gt=0)
+    pass_threshold: ScoreNumber = Field(gt=0, description="Points needed to count as task success.")
 
     @model_validator(mode="after")
     def _threshold_in_range(self) -> ManualScoring:

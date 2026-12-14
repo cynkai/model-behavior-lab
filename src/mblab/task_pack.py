@@ -10,7 +10,7 @@ from typing import ClassVar, Literal, NoReturn
 from pydantic import Field, JsonValue, ValidationError, field_validator
 from pydantic_core import PydanticCustomError
 
-from mblab.schema import ExperimentDefinition, Task, VersionedModel
+from mblab.schema import ExperimentDefinition, Task, VersionedModel, scoring_number_fields
 from mblab.study import StudyError, format_validation_error
 
 
@@ -51,11 +51,12 @@ def _unique_object(pairs: list[tuple[str, JsonValue]]) -> Mapping[str, JsonValue
         if key in result:
             raise StudyError("task pack contains duplicate JSON object members; keep each key once")
         result[key] = value
-    if result.get("method") == "manual":
-        for field in ("max_points", "pass_threshold"):
-            value = result.get(field)
-            if isinstance(value, _PackFloat):
-                result[field] = value.text
+    for field in scoring_number_fields(result.get("method")):
+        value = result.get(field)
+        if isinstance(value, list):
+            result[field] = [v.text if isinstance(v, _PackFloat) else v for v in value]
+        elif isinstance(value, _PackFloat):
+            result[field] = value.text
     return result
 
 

@@ -35,6 +35,10 @@
   check applies to manual thresholds and maxima in study definitions and task
   packs. Grade imports now stop if any existing grade is unreadable.
 
+- Numeric scoring targets and tolerances must preserve their decimal value in
+  study definitions, task packs and saved plans. A rounded boundary can no
+  longer turn a wrong answer into a pass or hide a changed registration.
+
 - Median differences now use the same bootstrap comparison in both directions.
   Swapping the groups negates the estimate and reverses the bounds. A report
   regenerated with the same seed may differ from one saved by an earlier version.

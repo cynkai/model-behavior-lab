@@ -252,6 +252,12 @@ reference answer, and optional answer examples and task metadata. Export preserv
 order and reads only the validated current `experiment.yaml`; it includes no responses,
 records, grades, or other run data. Review prompts and reference answers before sharing.
 
+Numeric targets (including list entries) and absolute tolerances must retain
+their decimal value in the saved study. For example, `0.10` and `1e-1` are
+equivalent. A tolerance of `0.099999999999999999` would round up to `0.1`,
+so the loader rejects it. Check the intended boundary in the source before
+planning. Restore the original plan if its scoring values were edited.
+
 To share only selected tasks, use `mblab tasks export -s my-study --task T1 --task T3`.
 Selection keeps the definition's task order and rejects unknown IDs before printing a
 pack. Use the same `--template` with `tasks validate` and `init` to check the intended

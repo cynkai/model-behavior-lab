@@ -64,6 +64,7 @@ from mblab.schema import (
     Difficulty,
     DocumentedFact,
     ExactFloat,
+    ExactInt,
     Hypothesis,
     Identifier,
     LatencyMethod,
@@ -282,13 +283,13 @@ class BenchmarkRun(VersionedModel):
     condition_id: str
     model_selection: str
     message_override: str | None
-    repetition: int = Field(ge=1)
+    repetition: ExactInt = Field(ge=1)
     data_origin: Literal["observed"] = "observed"
     recorded_on: date
     timestamp: AwareDatetime | None = Field(
         default=None, description="When the prompt was sent, with a UTC offset; null if unknown."
     )
-    run_order: int | None = Field(
+    run_order: ExactInt | None = Field(
         default=None, ge=1, description="Position of the run within its batch; null if unknown."
     )
     device_type: str | None = None

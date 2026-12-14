@@ -9,7 +9,7 @@ from typing import Any
 import yaml
 
 from mblab.errors import StudyError
-from mblab.schema import check_decimal_value, scoring_number_fields
+from mblab.schema import REGISTRATION_NUMBERS, check_decimal_value, scoring_number_fields
 
 
 def _decimal_text(text: str) -> str:
@@ -36,7 +36,9 @@ class _DefinitionLoader(yaml.SafeLoader):
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
         data = super().construct_mapping(node, deep=deep)
-        fields = scoring_number_fields(data.get("method"))
+        fields = scoring_number_fields(data.get("method")) + tuple(
+            path[-1] for path in REGISTRATION_NUMBERS if path[-1] in data
+        )
         if not fields:
             return data
         # SafeLoader flattens merges first, with the winning override last.

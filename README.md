@@ -184,7 +184,7 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 | `mblab compare LEFT RIGHT [--shared-tasks] [--json]` | Read-only comparison of two compatible manual UI studies. `--json` prints structured JSON to stdout |
 | `mblab api-trend -s STUDY [--shared-tasks] [--json]` | Inspect outcomes, task coverage and collection windows by the model ID returned in recorded API responses |
 | `mblab trend -s STUDY [--shared-tasks] [--json]` | Read-only descriptive summaries by observed client version and condition within one manual UI study. `--json` prints structured JSON to stdout |
-| `mblab change-point -s STUDY --condition ID [--min-side N] [--json]` | Scan recorded accuracy for one time boundary in a registered manual UI or API condition |
+| `mblab change-point -s STUDY --condition ID [--metric NAME] [--min-side N] [--shared-tasks] [--json]` | Explore a boundary in accuracy or task success within one registered manual UI or API condition |
 | `mblab export [--format csv\|json]` | Export per-run scores, protocol exclusions, displayed labels and their locations. Print counts of invalid and unreadable record rows omitted. |
 | `mblab report` | Markdown report (`reports/report.md`); never replaces a report with different content unless `--force`, and `--check FILE` compares an existing report with a fresh one instead of writing |
 | `mblab manifest [--out FILE \| --check FILE]` | Save or check the SHA-256 hashes of a study's input files. With no option, print the manifest as JSON. |
@@ -434,19 +434,30 @@ account, and usage limits can affect results, so differences cannot establish a
 version or platform effect. The command writes no files and makes no service requests.
 See the [trend methodology](docs/methodology.md#client-version-trends).
 
-### Explore a change in accuracy over time
+### Explore changes in accuracy or task success over time
 
 ```bash
 mblab change-point -s my-study --condition A
 mblab change-point -s my-study --condition A --min-side 5 --json
+mblab change-point -s my-study --condition A --metric success_rate --shared-tasks
 ```
 
-Choose a condition and a minimum number of scored responses on each side before
-inspecting the results. The default is five. The command orders observations by the
-time the prompt was sent and keeps simultaneous observations together. It reports
-the candidate boundary, the correct/scored counts on both sides, and a two-sided
-permutation p-value that accounts for searching across the eligible time boundaries.
-JSON includes the same counts for each scored task on each side.
+Choose a condition, metric and minimum sample size per side before inspecting
+the results. The default is five eligible runs per side. The command orders runs
+by send time and keeps simultaneous observations together.
+
+- `--metric accuracy` (default) measures correct answers among scored responses.
+- `--metric success_rate` also counts refusals, errors and incomplete responses
+  as failures. For example, six correct answers and four refusals give 6/6
+  accuracy and 6/10 task success. Both metrics omit protocol exclusions and
+  pending grades.
+- `--shared-tasks` shows a second comparison at the selected split. Each task with
+  eligible runs on both sides gets equal weight. With no common tasks, the rates
+  are unavailable. Use `--json` to inspect task IDs, numerators and denominators.
+
+The two-sided permutation p-value accounts for searching the eligible boundaries
+for the chosen metric. The shared-task comparison leaves the scan and p-value
+unchanged.
 
 For example, with `--min-side 4`, accuracy can move from 4/4 to 0/4 because the early observations
 all used an easy task and the later ones a hard task. The test preserves each task's
@@ -1039,7 +1050,7 @@ For a benchmark, use `mblab benchmark manifest DIR --out inputs.json`, then
 - [x] Descriptive client-version trends within a manual UI study — `mblab trend`
 - [x] Local JSON task packs for both templates — `mblab tasks export`, `mblab init --task-pack`
 - [x] Executable dataset plugins that turn benchmark tasks into portable study packs — `mblab tasks build`
-- [x] Exploratory accuracy change-point scan within one registered condition — `mblab change-point`
+- [x] Exploratory change-point scan for accuracy or task success within one registered condition — `mblab change-point`
 - [x] Descriptive summaries by API-reported model ID — `mblab api-trend`
 
 Not implemented yet; the data model separates execution methods so these can be added

@@ -539,21 +539,28 @@ interpreting differences between client versions.
 
 ### Accuracy change-point scan
 
-`mblab change-point` tests the time order of scored accuracy within one chosen
+`mblab change-point` tests the time order of binary outcomes within one chosen
 condition of a registered, non-pilot manual UI or official API study. It uses the
 same study-integrity checks as the trend commands. Counts refer to that condition.
 Warning codes and their counts summarize the entire study. The JSON flag
 `synthetic_data` and the terminal banner identify synthetic collections.
 
-The sample includes automatic and completed manual scores. Format failures count
-as incorrect. Missing observations, protocol deviations, pending manual grades,
-errors, refusals, and incomplete responses stay out of the accuracy denominator.
-The scan uses the recorded send time in UTC. It considers each boundary between
-distinct instants that leaves at least `--min-side` scored responses on either side.
-The result explains when the sample is too small, no boundary qualifies, or every
-outcome is identical. In those cases the test field is null.
+The default metric, `accuracy`, includes automatic and completed manual scores.
+Format failures count as incorrect. With `--metric success_rate`, refusals, errors
+and incomplete responses count as failures too. The success denominator therefore
+includes all decided runs. Both metrics omit missing observations, protocol
+exclusions and pending manual grades.
 
-Let `n` be the number of scored responses, `S` their total correct, and `S_k` the
+The scan uses the recorded send time in UTC. It considers each boundary between
+distinct instants that leaves at least `--min-side` eligible runs per side.
+Changing the metric can change the candidate set and the selected boundary.
+When the sample is too small, no boundary qualifies, or every outcome is identical,
+the result explains why the test field is null. Success scans add `decided_runs`
+and use `insufficient_decided_runs` for a small sample. At a selected split they
+add `before_decided` and `after_decided` to the totals and each `by_task` row.
+Scored counts retain their original meaning.
+
+Let `n` be the number of eligible runs, `S` their total correct, and `S_k` the
 number correct in the first `k` responses. For each eligible boundary after observation
 `k`, the statistic is `abs(n * S_k - k * S)`. The scan takes the largest statistic
 and reports the earliest boundary attaining it. The last earlier send time and first
@@ -569,8 +576,16 @@ observed maximum. For a larger space the command uses the registered plan seed a
 9,999 independent assignments with replacement. With `b` maxima at least as large as the
 observed one, the Monte Carlo p-value is `(b + 1) / 10000`. [Phipson and Smyth (2010)](https://doi.org/10.2202/1544-6115.1585)
 
-Choose the condition and minimum segment size in advance. The p-value covers the time
-boundaries in that scan. Exploring additional conditions, changing the minimum, or
+With `--shared-tasks` the command also describes the selected split in
+`test.shared_tasks`. The sorted `task_ids` are the intersection of tasks with
+positive denominators on both sides for the chosen metric. Each side reports the
+mean of those task rates, total eligible runs on those tasks, and the correct and
+eligible counts per task. An empty intersection yields two null rates and zero
+eligible runs. This comparison is descriptive. The original scan still uses all
+eligible runs and its p-value applies only to that scan.
+
+Choose the condition, metric and minimum segment size in advance. The p-value covers
+the time boundaries in that scan. Exploring extra metrics or conditions, changing the minimum, or
 retesting after each new observation introduces further selection. Shared conversations,
 sessions, bursts of errors, or changes in grading can invalidate exchangeability.
 A candidate warrants investigation of those factors before drawing conclusions about

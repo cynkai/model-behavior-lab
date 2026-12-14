@@ -1376,18 +1376,31 @@ def analyze_cmd(
 def _load_labeled_study(path: Path, label: str) -> Study:
     try:
         return Study.load(path)
-    except (StudyError, OSError) as exc:
-        raise StudyError(f"{label} could not be loaded. {exc}") from None
+    except (StudyError, OSError, UnicodeError):
+        raise StudyError(
+            f"{label} could not be loaded. Run mblab validate on that directory."
+        ) from None
+
+
+def _comparison_table(*headers: str, title: str | None = None) -> Table:
+    """Wrap long cells so distinct labels, timestamps and fractions stay distinguishable."""
+    table = Table(title=title, padding=(0, 0) if console.width < 58 else (0, 1))
+    for label in headers:
+        table.add_column(label, overflow="fold")
+    return table
 
 
 def _print_shared_tasks(result: StudyComparison | ReplicationSummary) -> None:
     compact = console.width < 46
-    table = Table(
+    table = _comparison_table(
+        "Cond" if compact else "Condition",
+        "Study",
+        "Metric",
+        "Tasks",
+        "Runs",
+        "Rate",
         title="Rates on shared tasks",
-        padding=(0, 0) if console.width < 58 else (0, 1),
     )
-    for label in ("Cond" if compact else "Condition", "Study", "Metric", "Tasks", "Runs", "Rate"):
-        table.add_column(label, overflow="fold")
     for condition in result["conditions"]:
         shared = condition["shared_tasks"]
         for metric, data in (
@@ -1473,7 +1486,7 @@ def compare_cmd(
                 markup=False,
             )
 
-    table = Table(
+    table = _comparison_table(
         "Condition", "Study", "Recorded / plan", "Accuracy", "Task success", "Tasks scored"
     )
     for condition in result["conditions"]:
@@ -1514,14 +1527,10 @@ def replications_cmd(
     shared_tasks: SharedTasksOpt = False,
 ) -> None:
     """Summarize the distribution of condition rates across compatible studies."""
-    studies = []
-    for index, directory in enumerate(directories, start=1):
-        try:
-            studies.append(Study.load(directory))
-        except (OSError, StudyError, UnicodeError):
-            raise StudyError(
-                f"Study {index} could not be loaded. Run mblab validate on that directory."
-            ) from None
+    studies = [
+        _load_labeled_study(directory, f"Study {index}")
+        for index, directory in enumerate(directories, start=1)
+    ]
     result = summarize_replications(studies, shared_tasks=shared_tasks)
     if json_output:
         typer.echo(dump_json(result), nl=False)
@@ -1541,10 +1550,12 @@ def replications_cmd(
             counts = ", ".join(f"{code} ({n})" for code, n in summary["warnings"].items())
             console.print(f"  Validation warnings: {counts}.", markup=False)
 
-    detail = Table(
+    detail = _comparison_table(
         "Condition", "Study", "Recorded / plan", "Accuracy", "Task success", "Tasks scored"
     )
-    distribution = Table("Condition", "Metric", "Studies with rate", "Median", "Min", "Max")
+    distribution = _comparison_table(
+        "Condition", "Metric", "Studies with rate", "Median", "Min", "Max"
+    )
     for condition in result["conditions"]:
         label = Text(condition["condition_id"])
         for item in condition["studies"]:
@@ -1620,8 +1631,10 @@ def trend_cmd(
         console.print("No included observations to summarize.")
         return
 
-    windows = Table("Client version", "First sent (UTC)", "Last sent (UTC)", "Included")
-    table = Table("Version", "Condition", "Included", "Accuracy", "Task success", "Tasks scored")
+    windows = _comparison_table("Client version", "First sent (UTC)", "Last sent (UTC)", "Included")
+    table = _comparison_table(
+        "Version", "Condition", "Included", "Accuracy", "Task success", "Tasks scored"
+    )
     for cohort in result["versions"]:
         label = _version_label(cohort["client_version"])
         windows.add_row(
@@ -1708,7 +1721,7 @@ def api_trend_cmd(
                 counts.append(f"unreported ({breakdown['missing_runs']})")
             console.print(f"  {title}: {', '.join(counts)}.", markup=False)
 
-        table = Table(
+        table = _comparison_table(
             "Condition",
             "Requested effort",
             "Accuracy",
@@ -1755,13 +1768,7 @@ def change_point_cmd(
     """Explore a time boundary in scored outcomes within one condition, offline."""
     from mblab.change_point import summarize_change_point
 
-    try:
-        loaded = Study.load(study)
-    except (StudyError, OSError, UnicodeError):
-        raise StudyError(
-            "Study could not be loaded. Run mblab validate on that directory."
-        ) from None
-    result = summarize_change_point(loaded, condition, min_side)
+    result = summarize_change_point(_load_labeled_study(study, "Study"), condition, min_side)
     if json_output:
         typer.echo(dump_json(result), nl=False)
         return

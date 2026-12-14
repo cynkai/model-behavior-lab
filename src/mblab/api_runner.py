@@ -65,6 +65,12 @@ def _check_log_destinations(study: Study) -> None:
     check_ledger_destinations(study.root / UNRECORDED_FILE)
 
 
+def check_min_interval(seconds: float) -> None:
+    """Keep request spacing within the platform's supported timeout range."""
+    if not 0 <= seconds <= threading.TIMEOUT_MAX:
+        raise StudyError(f"--min-interval must be between 0 and {threading.TIMEOUT_MAX} seconds.")
+
+
 def check_api_study(study: Study) -> RunPlan:
     """Refuse to send anything unless the study is a consistent official_api study."""
     definition = study.definition
@@ -88,6 +94,12 @@ def check_api_study(study: Study) -> RunPlan:
             "so no run is sent, and billed, twice"
         )
     _check_log_destinations(study)
+    if study.unrecorded_attempts and study.unrecorded_attempts.keys() - plan.by_run_id().keys():
+        raise StudyError(
+            f"{UNRECORDED_FILE} contains a run_id that does not match the registered plan. "
+            "Check the log and provider activity before sending again. A retry may incur "
+            "another charge."
+        )
     graded_without_records = {grade.run_id for grade in study.grades} - study.recorded_run_ids()
     orphaned = [run.run_id for run in plan.runs if run.run_id in graded_without_records]
     if orphaned:
@@ -213,13 +225,21 @@ def _log_unrecorded(root: Path, run: PlannedRun, response: Any, reason: str) -> 
 
     Only identifiers, the status, token counts, and the reason are kept; no text.
     """
+
+    def metadata(*path: str) -> Any:
+        # An SDK getter may itself be the reason the response could not be recorded.
+        try:
+            return _get(response, *path)
+        except Exception:
+            return None
+
     entry = {
         "run_id": run.run_id,
         "received_at": datetime.now().astimezone().isoformat(),
-        "response_id": _held_text(_get(response, "id")),
-        "status": _held_text(_get(response, "status")),
-        "input_tokens": held_token_count(_get(response, "usage", "input_tokens")),
-        "output_tokens": held_token_count(_get(response, "usage", "output_tokens")),
+        "response_id": _held_text(metadata("id")),
+        "status": _held_text(metadata("status")),
+        "input_tokens": held_token_count(metadata("usage", "input_tokens")),
+        "output_tokens": held_token_count(metadata("usage", "output_tokens")),
         "reason": reason.encode("utf-8", "backslashreplace").decode("utf-8"),
     }
     try:
@@ -333,17 +353,23 @@ def _get(obj: Any, *path: str) -> Any:
     return obj
 
 
-def _refusal(response: Any) -> str | None:
-    parts = [
-        content.refusal
-        for item in (_get(response, "output") or [])
-        if getattr(item, "type", None) == "message"
-        for content in (getattr(item, "content", None) or [])
-        if getattr(content, "type", None) == "refusal"
-    ]
-    if any(not isinstance(part, str) for part in parts):
-        raise ValueError("invalid API refusal text")
-    return "\n".join(part for part in parts if part) or None
+def _message_refusal(response: Any) -> str | None:
+    """Check text blocks even when the SDK omits malformed ones from output_text."""
+    parts = []
+    for item in _get(response, "output") or []:
+        if _get(item, "type") != "message":
+            continue
+        for content in _get(item, "content") or []:
+            kind = _get(content, "type")
+            if kind == "output_text" and not isinstance(_get(content, "text"), str):
+                raise ValueError("invalid API output text block")
+            if kind == "refusal":
+                refusal = _get(content, "refusal")
+                if not isinstance(refusal, str):
+                    raise ValueError("invalid API refusal text")
+                if refusal:
+                    parts.append(refusal)
+    return "\n".join(parts) or None
 
 
 class _UnexpectedResponseStatus(ValueError):
@@ -360,7 +386,7 @@ def response_fields(response: Any) -> dict[str, Any]:
     text = response.output_text  # the SDK returns "" when there are no text blocks
     if not isinstance(text, str):
         raise ValueError("invalid API output text")
-    refusal = _refusal(response)
+    refusal = _message_refusal(response)
     error = _get(response, "error")
     response_status = api_response_status(status, refusal_only=bool(refusal) and not text.strip())
     if response_status is None:
@@ -450,6 +476,7 @@ def send_runs(
     Stops at the first run that cannot be completed and reports why; earlier
     records are already saved.
     """
+    check_min_interval(min_interval)
     client_version = f"openai-python {getattr(sdk, '__version__', 'unknown')}"
     result = ApiRunResult()
     with study_lock(study.root):
@@ -503,9 +530,18 @@ def send_runs(
                             f"It is listed in {UNRECORDED_FILE} and will be skipped on resume. "
                             "Use --resend-unrecorded only if you intend to send another request."
                         ) from None
-                except sdk.OpenAIError as exc:
-                    message = redact(f"{type(exc).__name__}: {exc}")
-                    if _possibly_billed(exc, sdk):
+                except (sdk.OpenAIError, ValueError, RecursionError) as exc:
+                    # After dispatch, the decoder can also raise a plain ValueError
+                    # for large integers or RecursionError for deeply nested JSON.
+                    unreadable = not isinstance(exc, sdk.OpenAIError) or isinstance(
+                        exc, getattr(sdk, "APIResponseValidationError", ())
+                    )
+                    message = (
+                        "the SDK could not confirm the request outcome"
+                        if unreadable
+                        else redact(f"{type(exc).__name__}: {exc}")
+                    )
+                    if unreadable or _possibly_billed(exc, sdk):
                         with defer_interrupt():
                             _log_unrecorded(study.root, run, None, f"possibly billed: {message}")
                         result.stopped_at = run
@@ -548,7 +584,7 @@ def send_runs(
                         notes=notes,
                         **fields,
                     )
-                except (AttributeError, TypeError, ValueError) as exc:
+                except Exception as exc:
                     # An SDK getter or schema error can quote arbitrary response content.
                     detail = (
                         str(exc)

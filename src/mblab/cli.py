@@ -873,6 +873,7 @@ def run_api(
     Reads the key from OPENAI_API_KEY only and never stores it. Each request is billed by
     the provider. Runs that already have a record are skipped, so re-running resumes.
     """
+    api_runner.check_min_interval(min_interval)
     s = Study.load(study)
     plan_ = api_runner.check_api_study(s)
     d = s.definition

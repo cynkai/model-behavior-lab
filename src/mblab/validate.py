@@ -308,10 +308,11 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
             (("grade.grader_id", grade.grader_id), ("grade.notes", grade.notes)),
         )
 
+    planned = plan.by_run_id() if plan is not None else {}
     for entry in study.unrecorded_entries:
         _check_private_fields(
             report,
-            entry["run_id"],
+            entry["run_id"] if entry["run_id"] in planned else "(unregistered)",
             (
                 (
                     f"{UNRECORDED_FILE}.{key}"
@@ -377,7 +378,14 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
             )
 
     # -- records ------------------------------------------------------------------
-    planned = plan.by_run_id()
+    unknown_attempts = study.unrecorded_attempts.keys() - planned.keys()
+    if unknown_attempts:
+        report.add(
+            "error",
+            "unplanned_api_attempt",
+            f"{UNRECORDED_FILE} contains {len(unknown_attempts)} distinct run ID(s) outside "
+            "the registered plan. Check the log and provider activity before sending again.",
+        )
     seen = Counter(r.run_id for r in study.records)
     changed = incompatible_conditions(plan, definition)
     affected = {run.condition_id for run in plan.runs if run.run_id in seen} & changed

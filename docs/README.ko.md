@@ -165,7 +165,7 @@ mblab report -s my-study
 | `mblab compare LEFT RIGHT [--shared-tasks] [--json]` | 호환되는 수동 UI 실험 두 개를 읽기 전용으로 비교. `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
 | `mblab api-trend -s STUDY [--shared-tasks] [--json]` | 저장된 API 응답에서 모델 ID별 결과, 과제 커버리지, 관측 기간 조회 |
 | `mblab trend -s STUDY [--shared-tasks] [--json]` | 수동 UI 실험 하나의 관측을 클라이언트 버전과 조건별로 기술통계 요약. 읽기 전용이며 `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
-| `mblab change-point -s STUDY --condition ID [--min-side N] [--json]` | 수동 UI 또는 API 실험에서 한 조건의 정답률이 변한 시점을 탐색 |
+| `mblab change-point -s STUDY --condition ID [--metric NAME] [--min-side N] [--shared-tasks] [--json]` | 수동 UI 또는 API 실험에서 한 조건의 정답률이나 과제 성공률이 변한 시점을 탐색 |
 | `mblab export [--format csv\|json]` | 회차별 점수, 프로토콜에 따른 제외 여부, 표시 라벨과 위치를 내보냅니다. 무효이거나 읽을 수 없어 파일에서 빠진 행 수도 출력합니다. |
 | `mblab report` | Markdown 보고서(`reports/report.md`). 내용이 다른 기존 보고서는 `--force` 없이 덮어쓰지 않고, `--check FILE`은 파일을 쓰지 않고 기존 보고서와 새로 만든 보고서를 비교 |
 | `mblab manifest [--out FILE \| --check FILE]` | 실험 입력 파일의 SHA-256 해시를 JSON으로 출력하거나 새 파일에 저장하고, 받은 사본과 대조 |
@@ -378,21 +378,30 @@ JSON에는 과제별 채점 실행 건수도 담습니다. 전체 실험의 계�
 차이를 버전이나 플랫폼의 효과로 해석할 수 없습니다. 파일 쓰기나 서비스 요청은 없습니다.
 자세한 규칙은 [추이 방법론](methodology.md#client-version-trends)(영문)에 있습니다.
 
-### 한 조건에서 정답률이 변한 시점 탐색하기
+### 한 조건에서 정답률이나 과제 성공률이 변한 시점 탐색하기
 
 ```bash
 mblab change-point -s my-study --condition A
 mblab change-point -s my-study --condition A --min-side 5 --json
+mblab change-point -s my-study --condition A --metric success_rate --shared-tasks
 ```
 
-결과를 보기 전에 조건과 분할 전후에 필요한 최소 채점 건수를 정하세요. 기본값은 각 5건입니다.
-명령은 프롬프트 전송 시각을 UTC로 정렬하고 같은 시각의 응답을 한쪽에 함께 둡니다.
-출력에는 변화 후보를 사이에 둔 두 관측 시각, 전후의 정답 수와 채점 건수, 후보 시점 전체를
-고려한 양측 순열검정 p값이 나옵니다. JSON에서는 전후의 과제별 정답 수와 채점 건수도 볼 수 있습니다.
+결과를 보기 전에 조건과 지표, 분할 전후에 필요한 최소 실행 건수를 정하세요. 기본값은
+각 5건입니다. 프롬프트를 보낸 시각을 UTC로 정렬하고 같은 시각에 보낸 실행은 함께 묶습니다.
+
+- 기본값인 `--metric accuracy`는 채점한 응답 중 정답 비율을 계산합니다.
+- `--metric success_rate`는 거절·오류·미완료도 실패로 셉니다. 가령 정답 6건과 거절 4건이
+  있으면 정답률은 6/6, 과제 성공률은 6/10입니다. 두 지표 모두 실험 절차 위반으로 제외한
+  실행과 채점 대기 중인 응답은 분모에서 뺍니다.
+- `--shared-tasks`는 선택한 시점 전후에 모두 관측한 과제에 같은 가중치를 주어 비교합니다.
+  공통 과제가 없으면 비율을 계산하지 않습니다. `--json`으로 과제별 정답 수와 분모를 확인하세요.
+
+양측 순열검정의 p값은 선택한 지표에서 후보 시점 전체를 탐색한 결과입니다. 공통 과제
+비교를 추가해도 선택한 시점과 p값은 그대로입니다.
 
 가령 앞선 4건은 모두 쉬운 과제라 정답이고 뒤의 4건은 모두 어려운 과제라 오답이라면, 각 과제
 안에서 결과를 재배치해도 정답률 차이가 그대로여서 p값은 1입니다(`--min-side 4`).
-p값이 작더라도 수집 환경과 반복 측정 간 의존성을 함께 살펴보세요. 여러 조건이나 최소 건수를
+p값이 작더라도 수집 환경과 반복 측정 간 의존성을 함께 살펴보세요. 여러 지표, 조건이나 최소 건수를
 바꿔 가며 탐색한 횟수에는 보정이 적용되지 않습니다. [검정 방법과 가정](methodology.md#accuracy-change-point-scan)
 
 ### 수동 채점의 평가자 간 일치도
@@ -906,7 +915,7 @@ Streamlit 사용 통계 전송은 끈 상태로 시작합니다. 화면 구성:
 - [x] iOS·Android·웹의 수동 UI 실험 간 비교 — `mblab compare`
 - [x] 여러 수동 UI 실험의 조건별 비율 분포 — `mblab replications`
 - [x] 수동 UI 실험 하나의 클라이언트 버전별 기술통계 추이 — `mblab trend`
-- [x] 등록된 조건 하나의 정답률 변화점 탐색 — `mblab change-point`
+- [x] 등록된 조건 하나의 정답률·과제 성공률 변화점 탐색 — `mblab change-point`
 - [x] 두 템플릿에서 쓰는 로컬 JSON 문제 묶음 — `mblab tasks export`, `mblab init --task-pack`
 - [x] 설치한 데이터셋 플러그인을 실행해 벤치마크 과제를 JSON 문제 묶음으로 저장 — `mblab tasks build`
 - [x] API가 반환한 모델 ID별 기술통계 — `mblab api-trend`

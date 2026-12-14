@@ -4,6 +4,9 @@
 
 ### Trend comparisons
 
+- `change-point --metric success_rate` counts refusals, errors and incomplete
+  responses as failures. `--shared-tasks` compares equally weighted rates across
+  common tasks at the selected split. Default accuracy JSON remains unchanged.
 - `trend` and `api-trend` accept `--shared-tasks` to compare known client versions
   or returned model IDs on common tasks with equal task weights. The original
   summaries still include unlabelled observations. Trends now count scored

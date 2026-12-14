@@ -4,6 +4,10 @@
 
 ### Analysis JSON
 
+- `analysis_registration` lists the registered settings and which ones changed
+  for this analysis. It distinguishes edits to the definition from changes to
+  the applied settings and marks missing or invalid plans explicitly.
+
 - Task rows now report planned repetitions, pending grades, incomplete attempts,
   task success and the counts behind the most common answer share. Reports and
   the dashboard compare correctness only among scored responses and show how
@@ -14,6 +18,13 @@
   confounder and sensitivity results from the Markdown report.
 
 ### Fixes
+
+- Registration settings, run numbers and confidence overrides reject inputs
+  that would be rounded on save. Explicit file versions must be integers.
+
+- Dashboard pages flag exploratory settings and reload replaced study and
+  benchmark files even when their timestamps are preserved. Collection
+  methods and observation limits follow the registered definition.
 
 - Response time summaries and chart markers use the same median as comparisons.
   Small positive times stay visible. Nonzero relative positions that underflow

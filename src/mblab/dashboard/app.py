@@ -34,8 +34,7 @@ from pydantic import ValidationError
 from mblab import api_runner
 from mblab.analysis import LABEL_CLASS_TEXT, Analysis, analyze, hypothesis_tallies
 from mblab.benchmark import (
-    BENCHMARK_FILE,
-    RUNS_FILE,
+    BENCHMARK_INPUT_FILES,
     Benchmark,
     Evaluation,
     RecordingCoverage,
@@ -75,10 +74,10 @@ from mblab.pilot import PILOT_BANNER
 from mblab.plan import registered_definition
 from mblab.provenance import code_version
 from mblab.records import build_record, condition_instructions, next_pending, parse_decimal
-from mblab.report import scoring_text
+from mblab.report import input_stamp, scoring_text
 from mblab.schema import RunPlan
 from mblab.stats import Interval
-from mblab.study import UNRECORDED_FILE, Study, StudyError, format_validation_error
+from mblab.study import STUDY_INPUT_FILES, Study, StudyError, format_validation_error
 from mblab.timestamps import estimate_sent_time, parse_aware_iso_time
 
 SCOPE = (
@@ -95,9 +94,8 @@ def _initial_study_dir() -> str:
     return os.environ.get("MBLAB_STUDY", ".")
 
 
-def _stamp(root: Path) -> tuple:
-    names = ("experiment.yaml", "plan.json", "records.jsonl", "grades.jsonl", UNRECORDED_FILE)
-    return tuple((n, (root / n).stat().st_mtime_ns if (root / n).exists() else 0) for n in names)
+def _stamp(root: Path, names: tuple[str, ...] = STUDY_INPUT_FILES) -> tuple:
+    return tuple((name, input_stamp(root / name)) for name in names)
 
 
 @st.cache_resource(show_spinner=False, max_entries=4)
@@ -134,6 +132,15 @@ def _banner(a: Analysis) -> None:
         st.error(f"**{DEMO_BANNER}**", icon="⚠️")
     if a.pilot:
         st.warning(f"**{PILOT_BANNER}**", icon="🧪")
+    if a.plan_corrupt:
+        st.warning("The stored plan failed validation. Registered settings cannot be verified.")
+    elif a.plan is not None:
+        changes = a.settings.departures(a.definition, a.plan)
+        if changes:
+            st.warning(
+                "Exploratory analysis. Settings differ from registration. "
+                + md_text(", ".join(changes))
+            )
 
 
 # -- pages ---------------------------------------------------------------------------------
@@ -865,6 +872,7 @@ def page_responses(study: Study, a: Analysis) -> None:
 
 def page_methodology(study: Study, a: Analysis) -> None:
     d = a.definition
+    collection = registered_definition(a.plan) or d
     st.title("Methodology & limitations")
     _banner(a)
     st.markdown(
@@ -874,7 +882,7 @@ def page_methodology(study: Study, a: Analysis) -> None:
     c1, c2 = st.columns(2)
     with c1:
         st.subheader("Observed directly")
-        if d.execution_method == "official_api":
+        if collection.execution_method == "official_api":
             st.markdown(
                 "- The request sent (model id, reasoning.effort, prompt) and the response text\n"
                 "- Values the API returned: model id, status, echoed effort, token usage "
@@ -892,7 +900,9 @@ def page_methodology(study: Study, a: Analysis) -> None:
             )
     with c2:
         st.subheader("Not observable here")
-        for item in d.not_observable or ["Server-side model identity, routing and effort."]:
+        for item in collection.not_observable or [
+            "Server-side model identity, routing and effort."
+        ]:
             st.markdown(f"- {md_text(item)}")
     st.subheader("Claims ledger")
     names = {
@@ -931,15 +941,15 @@ def page_methodology(study: Study, a: Analysis) -> None:
         f"seed {s.seed}.\n"
         f"- Groups with fewer than {s.min_n} observations are not compared.\n"
         f"- A condition counts as consistent with a reference only within ±"
-        f"{exact_percentage(s.equivalence_fraction)} of the gap between the two references (pre-registered "
-        "equivalence margin); an interval that only includes 0 is inconclusive.\n"
+        f"{exact_percentage(s.equivalence_fraction)} of the gap between the two references "
+        "(equivalence margin). An interval that only includes 0 is inconclusive.\n"
         "- Per-message vs. default: a metric can only indicate which selection applied if the two "
         "reference conditions differ on it. The decision table is in "
         f"[docs/methodology.md]({DOCS}/methodology.md)."
     )
-    if d.latency_protocol:
+    if collection.latency_protocol:
         st.subheader("Response-time protocol")
-        st.markdown(md_text(d.latency_protocol))
+        st.markdown(md_text(collection.latency_protocol))
     st.subheader("Reproduction")
     _table(
         pd.DataFrame(
@@ -958,11 +968,6 @@ def page_methodology(study: Study, a: Analysis) -> None:
 # -- benchmark -----------------------------------------------------------------------------
 
 
-def _benchmark_stamp(root: Path) -> tuple:
-    names = (BENCHMARK_FILE, RUNS_FILE)
-    return tuple((n, (root / n).stat().st_mtime_ns if (root / n).exists() else 0) for n in names)
-
-
 @st.cache_resource(show_spinner=False, max_entries=4)
 def _load_benchmark(root: str, stamp: tuple) -> Benchmark:
     return Benchmark.load(root)
@@ -975,7 +980,7 @@ def _bullets(items: list[str]) -> None:
 
 def page_benchmark(root: Path) -> None:
     try:
-        bench = _load_benchmark(str(root.resolve()), _benchmark_stamp(root))
+        bench = _load_benchmark(str(root.resolve()), _stamp(root, BENCHMARK_INPUT_FILES))
     except StudyError as exc:
         st.error(md_text(exc))
         st.stop()

@@ -114,7 +114,8 @@ def _sha256_file(path: Path) -> str | None:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _input_stamp(path: Path) -> tuple[int, int, int, int, int] | None:
+def input_stamp(path: Path) -> tuple[int, int, int, int, int] | None:
+    """Detect edits and replacements, including files copied with their original timestamps."""
     try:
         stat = path.stat()
     except (FileNotFoundError, NotADirectoryError):
@@ -128,14 +129,14 @@ def stable_report_inputs(
 ) -> Iterator[None]:
     """Reject concurrent source edits across load, analysis, and report hashing without writes."""
     paths = [root / name for name in input_files]
-    before = [_input_stamp(path) for path in paths]
+    before = [input_stamp(path) for path in paths]
     try:
         yield
     finally:
         changed = [
             path.name
             for path, stamp in zip(paths, before, strict=True)
-            if _input_stamp(path) != stamp
+            if input_stamp(path) != stamp
         ]
         if changed:
             raise StudyError(
@@ -195,7 +196,7 @@ def _header(a: Analysis, now: datetime, code: CodeVersion) -> list[str]:
     if a.pilot:
         out += [f"> **{PILOT_BANNER}**", ""]
     departures = a.settings.departures(d, a.plan)
-    if departures:
+    if a.plan is not None and departures:
         out += [
             "> **NOT THE PRE-REGISTERED ANALYSIS:** "
             + "; ".join(departures)

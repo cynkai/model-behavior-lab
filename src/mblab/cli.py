@@ -87,7 +87,7 @@ from mblab.records import (
 )
 from mblab.replications import summarize_replications
 from mblab.report import compare_reports, render_report, saved_report_text, stable_report_inputs
-from mblab.schema import PlannedRun, RunPlan, RunRecord
+from mblab.schema import AnalysisPlan, PlannedRun, RunPlan, RunRecord
 from mblab.stats import Interval
 from mblab.study import (
     DEFAULT_TEMPLATE,
@@ -143,6 +143,12 @@ StudyOpt = Annotated[
     Path,
     typer.Option("--study", "-s", help="Study directory.", envvar="MBLAB_STUDY", show_default=True),
 ]
+ConfidenceOpt = Annotated[
+    str | None,
+    typer.Option(
+        metavar="FLOAT", help="Confidence level from 0.8 to 0.995 (default: experiment.yaml)."
+    ),
+]
 TemplateOpt = Annotated[
     str, typer.Option(help=f"Experiment template ({', '.join(available_templates())}).")
 ]
@@ -183,9 +189,13 @@ def _settings(s: Study, **overrides: Any) -> AnalysisSettings:
     """Use the working analysis settings and flag departures from the registration."""
     settings = AnalysisSettings.preregistered(s.definition, s.plan)
     given = {k: v for k, v in overrides.items() if v is not None}
-    settings = dataclasses.replace(settings, **given)
+    try:
+        applied = AnalysisPlan.model_validate(given)
+    except ValidationError as exc:
+        raise StudyError(format_validation_error(exc)) from None
+    settings = dataclasses.replace(settings, **applied.model_dump(exclude_unset=True))
     departures = settings.departures(s.definition, s.plan)
-    if departures:
+    if s.plan is not None and departures:
         err_console.print(
             "[yellow]warning:[/] not the pre-registered analysis ("
             + "; ".join(departures)
@@ -1308,12 +1318,7 @@ def analyze_cmd(
             help="Minimum observations per group to compare (default: experiment.yaml).",
         ),
     ] = None,
-    confidence: Annotated[
-        float | None,
-        typer.Option(
-            min=0.8, max=0.995, help="Confidence level for intervals (default: experiment.yaml)."
-        ),
-    ] = None,
+    confidence: ConfidenceOpt = None,
 ) -> None:
     """Score responses and summarise results per condition, with uncertainty."""
     s = Study.load(study)
@@ -2124,12 +2129,7 @@ def report(
             help="Minimum observations per group to compare (default: experiment.yaml).",
         ),
     ] = None,
-    confidence: Annotated[
-        float | None,
-        typer.Option(
-            min=0.8, max=0.995, help="Confidence level for intervals (default: experiment.yaml)."
-        ),
-    ] = None,
+    confidence: ConfidenceOpt = None,
     check: Annotated[
         Path | None,
         typer.Option(

@@ -18,11 +18,10 @@ from sys import float_info
 from typing import Any, Literal
 
 import pandas as pd
-from pydantic import ValidationError
 
 from mblab.agreement import TaskAgreement, summarize_agreement
 from mblab.formatting import confidence_label, exact_percentage, position_number
-from mblab.plan import diff_snapshots, registered_definition
+from mblab.plan import diff_snapshots, plan_integrity_errors, registered_definition
 from mblab.records import (
     analysis_exclusions,
     duplicate_api_response_runs,
@@ -101,6 +100,14 @@ class AnalysisSettings:
             seed=plan.seed if plan else 0,
         )
 
+    def changed_fields(self, baseline: AnalysisPlan) -> list[str]:
+        """Compare the settings used for this run with the three registered choices."""
+        return [
+            name
+            for name in AnalysisPlan.model_fields
+            if getattr(self, name) != getattr(baseline, name)
+        ]
+
     def departures(
         self, definition: ExperimentDefinition, plan: RunPlan | None = None
     ) -> list[str]:
@@ -108,16 +115,12 @@ class AnalysisSettings:
         if plan is None:
             baseline = definition.analysis or AnalysisPlan()
         else:
-            stored = plan.definition_snapshot.get("analysis")
-            try:
-                baseline = AnalysisPlan.model_validate({} if stored is None else stored)
-            except ValidationError:
-                # Plan validation reports the invalid snapshot.
+            if plan_integrity_errors(plan):
                 return []
+            baseline = AnalysisPlan.model_validate(plan.definition_snapshot.get("analysis") or {})
         return [
             f"{name} {getattr(self, name)!r} instead of {getattr(baseline, name)!r}"
-            for name in ("confidence", "min_n", "equivalence_fraction")
-            if getattr(self, name) != getattr(baseline, name)
+            for name in self.changed_fields(baseline)
         ]
 
 
@@ -241,6 +244,26 @@ class Analysis:
     def plan_corrupt(self) -> bool:
         return any(issue.code == "plan_corrupt" for issue in self.validation.errors)
 
+    def analysis_registration(self) -> dict[str, Any]:
+        """Separate applied setting changes from edits to the working definition."""
+        if self.plan is None or self.plan_corrupt:
+            return {
+                "status": "unplanned" if self.plan is None else "invalid_plan",
+                "registered": None,
+                "changed_fields": None,
+                "definition_matches": None,
+                "definition_sha256": None,
+            }
+        baseline = AnalysisPlan.model_validate(self.plan.definition_snapshot.get("analysis") or {})
+        changed = self.settings.changed_fields(baseline)
+        return {
+            "status": "changed" if changed else "matched",
+            "registered": baseline.model_dump(),
+            "changed_fields": changed,
+            "definition_matches": self.plan.definition_sha256 == self.definition.sha256(),
+            "definition_sha256": self.plan.definition_sha256,
+        }
+
     @property
     def registration_note(self) -> str:
         if self.plan is None:
@@ -287,7 +310,8 @@ class Analysis:
             "definition_sha256": self.definition.sha256(),
             "synthetic_data": self.synthetic,
             "pilot": self.pilot,
-            "settings": self.settings.__dict__,
+            "settings": asdict(self.settings),
+            "analysis_registration": self.analysis_registration(),
             "coverage": asdict(self.coverage),
             "order_adherence": asdict(self.order) if self.order is not None else None,
             "environment": self.environment,
@@ -1025,13 +1049,13 @@ VERDICT_TEXT = {
         "in this sample, so it cannot indicate which selection was applied."
     ),
     "consistent_with_per_message": (
-        "{cond} is within the pre-registered equivalence margin of the per-message reference "
+        "{cond} is within the equivalence margin of the per-message reference "
         "({oref}): the interval for their difference lies within ±{margin} of the gap between "
         "the two references. In this sample that pattern is consistent with the per-message "
         "selection being applied. It does not identify the model that ran on the server."
     ),
     "consistent_with_default": (
-        "{cond} is within the pre-registered equivalence margin of the default-only reference "
+        "{cond} is within the equivalence margin of the default-only reference "
         "({dref}): the interval for their difference lies within ±{margin} of the gap between "
         "the two references. In this sample that pattern is consistent with the default "
         "selection being applied. It does not identify the model that ran on the server."
@@ -1839,6 +1863,7 @@ def _pct(value: float | None) -> str:
 
 def build_claims(analysis: Analysis) -> list[Claim]:
     d = analysis.definition
+    collection = registered_definition(analysis.plan) or d
     claims: list[Claim] = []
     for fact in d.documented_facts:
         claims.append(
@@ -1885,9 +1910,9 @@ def build_claims(analysis: Analysis) -> list[Claim]:
                     origin,
                 )
             )
-    for item in d.not_observable:
+    for item in collection.not_observable:
         claims.append(Claim("not_verified", item, "not observable in this experiment"))
-    if d.execution_method == "official_api":
+    if collection.execution_method == "official_api":
         claims.append(
             Claim(
                 "not_verified",

@@ -189,6 +189,10 @@ CSV의 시각에 UTC 오프셋이 없으면 `--default-tz +09:00` 또는 `--defa
 달라지는 입력은 거부합니다. 화면에 표시된 시간을 정확히 환산할 수 없으면
 `thinking_text` 원문을 보존하고 초 단위 값을 추정하지 않습니다.
 
+파일에 `schema_version`을 명시할 때는 정수를 사용하세요. 등록 설정, 실행 번호와
+`--confidence`에는 불리언이나 저장 시 값이 달라지는 숫자를 사용할 수 없습니다.
+예를 들어 `0.9500`과 `0.95`는 같은 값이지만 `0.99500000000000001`은 신뢰수준 상한을 넘습니다.
+
 ### 분석 JSON 읽기
 
 `mblab analyze -s STUDY --json analysis.json`을 실행하면 Markdown 보고서의 근거가 되는
@@ -201,6 +205,13 @@ CSV의 시각에 UTC 오프셋이 없으면 `--default-tz +09:00` 또는 `--defa
 실측 파일럿은 계속 사용할 수 있습니다. 합성·실측 기록이 섞였다면 등록한 구분과 다른 행을
 모두 한 번에 교체하세요. `--dry-run --replace`로 결과를 먼저 확인할 수 있습니다.
 
+- `settings`는 실제 계산에 사용한 값입니다. `analysis_registration`은 `confidence`,
+  `min_n`, `equivalence_fraction`을 기본값까지 반영한 등록값(`registered`)과 비교합니다.
+  `status`는 `matched` 또는 `changed`이고, 달라진 항목은 `changed_fields`에 표시합니다.
+  이 객체의 `definition_sha256`은 등록 당시 실험 정의의 해시입니다. `definition_matches`는
+  현재 실험 정의 전체를 비교하므로 명령줄에서 신뢰수준을 등록값으로 되돌려도 `false`일
+  수 있습니다. 계획이 없거나(`unplanned`) 무결성 검사에 실패하면(`invalid_plan`)
+  `analysis_registration` 안에서 `status`를 제외한 항목은 모두 `null`입니다.
 - `order_adherence`에는 순서를 비교할 수 있는 실행 쌍의 수(`pairs`), 역순인 쌍의
   수(`discordant`), 계획 순서를 따른 비율(`share`)이 담깁니다. 시각이 같은 두 실행은
   비교에서 제외하며, 비교할 쌍이 하나도 없으면 `null`입니다.
@@ -766,7 +777,7 @@ Streamlit 사용 통계 전송은 끈 상태로 시작합니다. 화면 구성:
 - **메시지별 선택 대 기본 선택.** 예를 들어 C(Instant + Pro)에서, 어떤 지표가 어느 선택이
   적용되었는지를 가리킬 수 있으려면 먼저 두 기준 조건(A와 B)이 그 지표에서 구별되어야
   합니다. 구별되지 않으면 결과는 *references not distinguishable*입니다. 구별되면 차이의
-  구간이 사전 등록한 동등성 마진(기본값: 두 기준 차이의 절반) 안에 들어올 때만
+  구간이 분석에 적용한 동등성 마진(기본값은 두 기준 차이의 절반) 안에 들어올 때만
   *consistent with the per-message selection* 또는 *consistent with the default*이고, 두
   기준 모두와 다르면 *between the two references* 또는 *differs from both*, 그 밖에는
   *inconclusive*이며, 결코 "증명됨"이 아닙니다. 0(기본 선택 기준)에서 1(메시지별 선택

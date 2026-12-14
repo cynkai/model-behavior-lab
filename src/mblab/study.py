@@ -51,6 +51,7 @@ from mblab.plan import (
     undefined_plan_runs,
 )
 from mblab.schema import (
+    REGISTRATION_NUMBERS,
     ExperimentDefinition,
     ManualGrade,
     RunPlan,
@@ -355,9 +356,26 @@ def load_definition(path: Path) -> ExperimentDefinition:
 # -- stored models -----------------------------------------------------------------
 
 
+def _check_saved_number(token: object, saved: float | int, location: str, hint: str = "") -> None:
+    try:
+        check_decimal_value(token, saved)
+    except ValueError as exc:
+        raise StudyError(f"{location}: {exc}{hint}") from None
+
+
 def _check_snapshot_numbers(snapshot: JsonValue, plan: RunPlan) -> None:
     """Check original decimal tokens before the rounded snapshot can match its hash."""
-    tasks = snapshot.get("tasks") if isinstance(snapshot, dict) else None
+    if not isinstance(snapshot, dict):
+        return
+    for path in REGISTRATION_NUMBERS:
+        raw, parsed = snapshot, plan.definition_snapshot
+        for name in path:
+            raw = raw.get(name) if isinstance(raw, dict) else None
+            parsed = parsed.get(name) if isinstance(parsed, dict) else None
+        if isinstance(parsed, float):
+            _check_saved_number(raw, parsed, f"definition_snapshot.{'.'.join(path)}")
+
+    tasks = snapshot.get("tasks")
     if not isinstance(tasks, list):
         return  # Structural errors are reported by plan_integrity_errors.
     for index, task in enumerate(tasks):
@@ -373,34 +391,42 @@ def _check_snapshot_numbers(snapshot: JsonValue, plan: RunPlan) -> None:
                 else [(original, parsed)]
             )
             for token, number in pairs:
-                if not isinstance(number, float):
-                    continue
-                try:
-                    check_decimal_value(token, number)
-                except ValueError as exc:
-                    raise StudyError(
-                        f"definition_snapshot.tasks[{index}].scoring.{name}: {exc}"
-                    ) from None
+                if isinstance(number, float):
+                    _check_saved_number(
+                        token, number, f"definition_snapshot.tasks[{index}].scoring.{name}"
+                    )
 
 
 def _parse_model_json(model: type[M], text: str) -> M:
     # Pydantic's JSON validation checks escapes such as unpaired UTF-16 surrogates,
-    # but accepts duplicate members. Keep both checks for stored model documents.
+    # but accepts duplicate members and rounds decimals before field validation.
     data = parse_import_json(text, parse_float=str)
     item = model.model_validate_json(text)
-    if isinstance(item, RunPlan) and isinstance(data, dict):
+    if not isinstance(data, dict):
+        return item
+    if isinstance(item, RunPlan):
         _check_snapshot_numbers(data["definition_snapshot"], item)
-    if isinstance(data, dict):
-        # The JSON validator has already converted decimal tokens to floats. Check
-        # both study and benchmark timings against the original tokens.
-        for field in ("latency_seconds", "thinking_seconds", "points", "max_points"):
-            if field not in model.model_fields or data.get(field) is None:
-                continue
-            try:
-                check_decimal_value(data[field], getattr(item, field))
-            except ValueError as exc:
-                hint = "sheet" if isinstance(item, ManualGrade) else "measurement"
-                raise StudyError(f"{field}: {exc}. Check the original {hint}.") from None
+        _check_saved_number(data["seed"], item.seed, "seed")
+        for index, (raw, run) in enumerate(zip(data["runs"], item.runs, strict=True)):
+            for name in ("sequence", "block", "repetition"):
+                _check_saved_number(raw[name], getattr(run, name), f"runs[{index}].{name}")
+        return item
+    for name in (
+        "repetition",
+        "run_order",
+        "latency_seconds",
+        "thinking_seconds",
+        "points",
+        "max_points",
+    ):
+        if name not in model.model_fields or data.get(name) is None:
+            continue
+        hint = ""
+        if isinstance(item, ManualGrade):
+            hint = ". Check the original sheet."
+        elif name.endswith("_seconds"):
+            hint = ". Check the original measurement."
+        _check_saved_number(data[name], getattr(item, name), name, hint)
     return item
 
 

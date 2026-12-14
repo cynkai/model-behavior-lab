@@ -114,9 +114,13 @@ class VersionedModel(StrictModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _refuse_newer_format(cls, data: Any) -> Any:
-        version = data.get("schema_version") if isinstance(data, dict) else None
-        if type(version) is int and version > SCHEMA_VERSION:
+    def _check_schema_version(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or "schema_version" not in data:
+            return data
+        version = data["schema_version"]
+        if type(version) is not int:
+            raise ValueError("schema_version must be an integer")
+        if version > SCHEMA_VERSION:
             raise PydanticCustomError(
                 "newer_format",
                 "{kind} has schema_version {version}, a newer file format than "
@@ -261,8 +265,10 @@ def scoring_number_fields(method: object) -> tuple[str, ...]:
     return ()
 
 
-def check_decimal_value(token: object, saved: float) -> None:
+def check_decimal_value(token: object, saved: float | int) -> None:
     """Compare the source decimal with the stored number's round-trip spelling."""
+    if type(token) is int and type(saved) is int and token == saved:
+        return
     if isinstance(token, bool) or not isinstance(token, (int, str, Decimal)):
         raise ValueError("expected a decimal number")
     try:
@@ -273,16 +279,29 @@ def check_decimal_value(token: object, saved: float) -> None:
     raise ValueError("cannot represent this value without rounding")
 
 
-def _exact_number(value: object, handler: ValidatorFunctionWrapHandler) -> float:
+def _exact_number(value: object, handler: ValidatorFunctionWrapHandler) -> float | int:
     number = handler(value)
     if isinstance(value, JsonFloat):
         value = value.text
+    if isinstance(value, float) and isinstance(number, int):
+        value = str(value)
     if not isinstance(value, float):
         check_decimal_value(value, number)
     return number
 
 
 ExactFloat = Annotated[float, Field(allow_inf_nan=False), WrapValidator(_exact_number)]
+ExactInt = Annotated[int, WrapValidator(_exact_number)]
+
+# Paths in the definition snapshot whose source decimals affect registration.
+REGISTRATION_NUMBERS = (
+    ("repetitions",),
+    ("randomization", "seed"),
+    ("api", "max_output_tokens"),
+    ("analysis", "min_n"),
+    ("analysis", "confidence"),
+    ("analysis", "equivalence_fraction"),
+)
 
 
 class NumericScoring(StrictModel):
@@ -447,7 +466,7 @@ class ApiSettings(StrictModel):
 
     provider: Literal["openai"] = Field(description="Only the OpenAI Responses API is implemented.")
     model: str = Field(min_length=1, description="Model id sent with every request.")
-    max_output_tokens: int | None = Field(
+    max_output_tokens: ExactInt | None = Field(
         default=None,
         ge=1,
         description="Upper bound on output tokens per request, reasoning tokens included.",
@@ -455,7 +474,7 @@ class ApiSettings(StrictModel):
 
 
 class Randomization(StrictModel):
-    seed: int
+    seed: ExactInt
     strategy: RandomizationStrategy = "blocked_by_repetition"
 
 
@@ -476,13 +495,13 @@ class AnalysisPlan(StrictModel):
     equivalence margin cannot be chosen after seeing which one gives a verdict.
     """
 
-    confidence: float = Field(
+    confidence: ExactFloat = Field(
         default=0.95, ge=0.8, le=0.995, description="Confidence level of every interval."
     )
-    min_n: int = Field(
+    min_n: ExactInt = Field(
         default=5, ge=5, description="Fewest usable observations per group for a comparison."
     )
-    equivalence_fraction: float = Field(
+    equivalence_fraction: ExactFloat = Field(
         default=0.5,
         gt=0,
         le=0.5,
@@ -554,7 +573,7 @@ class ExperimentDefinition(VersionedModel):
     selection_options: list[SelectionOption] = Field(min_length=1)
     conditions: list[Condition] = Field(min_length=1)
     tasks: list[Task] = Field(min_length=1)
-    repetitions: int = Field(ge=1, le=100)
+    repetitions: ExactInt = Field(ge=1, le=100)
     randomization: Randomization
     confounders: list[Confounder] = Field(default_factory=list)
     latency_protocol: str | None = None
@@ -699,8 +718,8 @@ class ExperimentDefinition(VersionedModel):
 
 class PlannedRun(StrictModel):
     run_id: str
-    sequence: int = Field(ge=1)
-    block: int = Field(ge=1)
+    sequence: ExactInt = Field(ge=1)
+    block: ExactInt = Field(ge=1)
     experiment_id: str
     experiment_version: str
     platform: str
@@ -709,7 +728,7 @@ class PlannedRun(StrictModel):
     model_selection: str
     message_override: str | None
     task_id: str
-    repetition: int = Field(ge=1)
+    repetition: ExactInt = Field(ge=1)
 
 
 class RunPlan(VersionedModel):
@@ -719,7 +738,7 @@ class RunPlan(VersionedModel):
     experiment_version: str
     definition_sha256: str
     definition_snapshot: dict[str, Any]
-    seed: int
+    seed: ExactInt
     strategy: RandomizationStrategy
     generated_at: AwareDatetime
     tool_version: str
@@ -833,7 +852,7 @@ class RunRecord(VersionedModel):
     model_selection: str
     message_override: str | None = None
     task_id: str
-    repetition: int = Field(ge=1)
+    repetition: ExactInt = Field(ge=1)
     execution_method: ExecutionMethod
     timestamp: AwareDatetime = Field(description="When the prompt was sent, with a UTC offset.")
     data_origin: DataOrigin = "observed"

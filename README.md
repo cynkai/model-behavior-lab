@@ -245,7 +245,9 @@ with the wrong origin in one import and check it with `--dry-run --replace`.
   `analysis_registration` are `null`.
 - `order_adherence` gives the number of comparable attempt pairs (`pairs`), the
   number in reverse order (`discordant`) and the fraction in planned order (`share`).
-  Tied timestamps contribute no pairs. With no comparable pairs the field is `null`.
+  Tied timestamps contribute no pairs. The field is `null` when the plan is
+  missing or invalid, or when no pairs can be compared. Near zero and 100%,
+  reports show extra precision so a single exception remains visible.
 - Each override metric's `position` places the condition relative to its default-only
   reference (0) and per-message reference (1). Positions can extend beyond that
   range. An unavailable position is `null`. If only the estimate is available,
@@ -782,6 +784,8 @@ groups as successive releases would be misleading. [Methodology](docs/methodolog
 `mblab analyze`, reports and the dashboard also show missing and mismatched effort
 echoes separately. For example, if the requested effort was `high`, a blank echo counts
 as missing and `low` counts as a mismatch. Per-run exports preserve the returned text.
+Token counts are integers, but a median or quartile may fall between them.
+For example, reported counts of 0 and 1 have a median of 0.5.
 
 ### Token cost estimates
 

@@ -20,7 +20,7 @@ from typing import Any, Literal
 import pandas as pd
 
 from mblab.agreement import TaskAgreement, summarize_agreement
-from mblab.formatting import confidence_label, exact_percentage, position_number
+from mblab.formatting import confidence_label, exact_percentage, pct, position_number, tokens
 from mblab.plan import diff_snapshots, plan_integrity_errors, registered_definition
 from mblab.records import (
     analysis_exclusions,
@@ -41,7 +41,7 @@ from mblab.stats import (
     wilson_interval,
 )
 from mblab.study import Study, held_token_count
-from mblab.validate import OrderAdherence, ValidationReport, order_adherence, validate_study
+from mblab.validate import OrderAdherence, ValidationReport, validate_study
 
 LabelClass = Literal[
     "matches_override",
@@ -1616,7 +1616,7 @@ def build_limitations(analysis: Analysis) -> list[Limitation]:
         out.append(
             Limitation(
                 "data",
-                f"The runs followed the planned random order for {analysis.order.share:.0%} of "
+                f"The runs followed the planned random order for {pct(analysis.order.share)} of "
                 "run pairs, so time trends (app updates, practice, server load) can differ "
                 "between conditions.",
             )
@@ -1857,10 +1857,6 @@ def _api_data_limitations(analysis: Analysis) -> list[Limitation]:
     return out
 
 
-def _pct(value: float | None) -> str:
-    return "—" if value is None else f"{100 * value:.0f}%"
-
-
 def build_claims(analysis: Analysis) -> list[Claim]:
     d = analysis.definition
     collection = registered_definition(analysis.plan) or d
@@ -1885,8 +1881,8 @@ def build_claims(analysis: Analysis) -> list[Claim]:
                     Claim(
                         "observation",
                         f"Condition {row.condition_id}: {row.n_correct} of {row.n_scored} scored "
-                        f"responses correct ({_pct(row.accuracy)}, {confidence_label(analysis.settings.confidence)} "
-                        f"CI {_pct(row.accuracy_low)}–{_pct(row.accuracy_high)}).",
+                        f"responses correct ({pct(row.accuracy)}, {confidence_label(analysis.settings.confidence)} "
+                        f"CI {pct(row.accuracy_low)}–{pct(row.accuracy_high)}).",
                         origin,
                     )
                 )
@@ -1898,7 +1894,7 @@ def build_claims(analysis: Analysis) -> list[Claim]:
                         "observation",
                         f"Condition {row.condition_id} (reasoning.effort={row.requested_effort}): "
                         f"model id(s) reported by the API: {models}; median reported reasoning "
-                        f"tokens {row.reasoning_tokens_median:,.0f} (n={row.reasoning_tokens_n}).",
+                        f"tokens {tokens(row.reasoning_tokens_median)} (n={row.reasoning_tokens_n}).",
                         f"{origin}; values as returned by the API",
                     )
                 )
@@ -1958,6 +1954,7 @@ def analyze(study: Study, settings: AnalysisSettings | None = None) -> Analysis:
             for entry in study.unrecorded_entries
         ]
     labels = summarize_labels(definition, results)
+    validation = validate_study(study)
     analysis = Analysis(
         definition=definition,
         plan=study.plan,
@@ -1975,12 +1972,12 @@ def analyze(study: Study, settings: AnalysisSettings | None = None) -> Analysis:
         overrides=assess_overrides(definition, results, labels, settings, primary),
         environment=environment,
         api=summarize_api(study, results),
-        validation=validate_study(study),
+        validation=validation,
         primary_latency_method=primary,
         left_out=unplaced,
         grading_agreement=summarize_agreement(study, left_out),
         confounder_flags=confounder_flags(definition, results),
-        order=order_adherence(study),
+        order=validation.order,
         n_records_changed_definition=sum(
             1
             for r in study.records

@@ -53,9 +53,30 @@ def test_accuracy_axis_and_tooltip_retain_fractional_confidence(demo_analysis):
     encoding = chart.to_dict()["layer"][0]["encoding"]
     assert "99.5%" in encoding["x"]["title"]
     ci_titles = [
-        t["title"] for t in encoding["tooltip"] if t["field"] in {"accuracy_low", "accuracy_high"}
+        t["title"]
+        for t in encoding["tooltip"]
+        if t["field"] in {"accuracy_low_label", "accuracy_high_label"}
     ]
     assert len(ci_titles) == 2 and all("99.5%" in t for t in ci_titles)
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_accuracy_tooltips_keep_partial_rates_and_numeric_coordinates(demo_analysis, mode):
+    data = demo_analysis.conditions.head(1).copy()
+    data.loc[:, "n_scored"] = 201
+    data.loc[:, "n_correct"] = 200
+    data.loc[:, "accuracy"] = 200 / 201
+    data.loc[:, "accuracy_low"] = 0.97
+    data.loc[:, "accuracy_high"] = 0.99999
+    spec = charts.accuracy_chart(data, mode, 0.95).to_dict()
+    encoding = spec["layer"][0]["encoding"]
+    assert encoding["x"]["field"] == "accuracy_low"
+    assert spec["layer"][1]["encoding"]["x"]["field"] == "accuracy"
+    row = spec["datasets"][spec["data"]["name"]][0]
+    tips = {t["title"]: row[t["field"]] for t in encoding["tooltip"]}
+    assert tips["Accuracy"] == "99.5%" and tips["95% CI high"] == ">99.99%"
+    assert row["accuracy"] == 200 / 201
+    assert "accuracy_label" not in data
 
 
 @pytest.mark.parametrize("mode", ["light", "dark"])

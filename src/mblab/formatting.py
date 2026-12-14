@@ -61,8 +61,19 @@ def _missing(value: object) -> bool:
     return value is None or (isinstance(value, float) and math.isnan(value))
 
 
-def pct(value: float | None) -> str:
-    return "—" if _missing(value) else f"{100 * value:.0f}%"
+def pct(value: float | None, *, decimals: int = 0) -> str:
+    """Show extra digits when ordinary rounding would imply none or all."""
+    if _missing(value):
+        return "—"
+    if value == 0:
+        return "0%"
+    if 0 < value <= 0.005 or 0.995 <= value < 1:
+        if value < 0.0001:
+            return "<0.01%"
+        if value > 0.9999:
+            return ">99.99%"
+        return f"{100 * value:.2f}".rstrip("0") + "%"
+    return f"{100 * value:.{decimals}f}%".replace(".0%", "%")
 
 
 def counted_rate(correct: int, denominator: int, rate: float | None) -> str:
@@ -125,7 +136,7 @@ def agreement_cells(task: TaskAgreement) -> tuple[str, int, int, int, int, str, 
 def pct_ci(low: float | None, high: float | None) -> str:
     if _missing(low) or _missing(high):
         return "—"
-    return f"{100 * low:.0f}–{100 * high:.0f}%"
+    return f"{pct(low).removesuffix('%')}–{pct(high)}"
 
 
 def seconds_number(value: float) -> str:
@@ -149,7 +160,7 @@ def _num(value: float, unit: str) -> str:
         value *= 100
         text = f"{value:+.0f}"
     elif unit == "tokens":
-        text = f"{value:+,.0f}"
+        text = ("+" if value >= 0 else "-") + tokens(abs(value))
     else:
         text = f"{value:+.1f}"
     if value == 0:
@@ -189,9 +200,10 @@ def position_text(iv: Interval | None) -> str:
 
 
 def tokens(value: int | float | None) -> str:
+    """Keep integer counts exact and the quarter-token steps of interpolated quartiles."""
     if isinstance(value, int):
         return f"{value:,d}"
-    return "—" if _missing(value) else f"{value:,.0f}"
+    return "—" if _missing(value) else f"{value:,.2f}".rstrip("0").rstrip(".")
 
 
 def metric_value(value: float | None, unit: str) -> str:

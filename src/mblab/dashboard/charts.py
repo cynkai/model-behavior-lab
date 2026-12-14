@@ -18,7 +18,7 @@ import altair as alt
 import pandas as pd
 
 from mblab.analysis import LABEL_CLASS_TEXT, LABEL_CLASSES, OUTCOMES
-from mblab.formatting import confidence_label, seconds_number
+from mblab.formatting import confidence_label, pct, seconds_number
 from mblab.stats import describe
 
 FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif"
@@ -128,13 +128,15 @@ def accuracy_chart(
     data["count"] = data["n_correct"].astype(str) + "/" + data["n_scored"].astype(str)
     order = [labels[c] for c in conditions["condition_id"]]
     conf = confidence_label(confidence)
+    for field in ("accuracy", "accuracy_low", "accuracy_high"):
+        data[field + "_label"] = data[field].map(pct)
     y = alt.Y("condition:N", sort=order, title=None, axis=alt.Axis(grid=False, labelLimit=260))
     tooltip = [
         alt.Tooltip("condition:N", title="Condition"),
         alt.Tooltip("count:N", title="Correct / scored"),
-        alt.Tooltip("accuracy:Q", title="Accuracy", format=".0%"),
-        alt.Tooltip("accuracy_low:Q", title=f"{conf} CI low", format=".0%"),
-        alt.Tooltip("accuracy_high:Q", title=f"{conf} CI high", format=".0%"),
+        alt.Tooltip("accuracy_label:N", title="Accuracy"),
+        alt.Tooltip("accuracy_low_label:N", title=f"{conf} CI low"),
+        alt.Tooltip("accuracy_high_label:N", title=f"{conf} CI high"),
     ]
     base = alt.Chart(data).encode(y=y)
     interval = base.mark_rule(strokeWidth=2, strokeCap="round", color=t["series"][0]).encode(
@@ -289,6 +291,7 @@ def task_heatmap(tasks: pd.DataFrame, mode: str | None) -> alt.Chart | None:
     data = tasks[tasks["n_scored"] > 0].copy()
     if data.empty:
         return None
+    data["accuracy_label"] = data["accuracy"].map(pct)
     data["task"] = data["task_id"] + " · " + data["task_title"]
     data["count"] = data["n_correct"].astype(str) + "/" + data["n_scored"].astype(str)
     # Label ink follows the fill's lightness: dark fills get white, light fills near-black.
@@ -317,7 +320,7 @@ def task_heatmap(tasks: pd.DataFrame, mode: str | None) -> alt.Chart | None:
             alt.Tooltip("task:N", title="Task"),
             alt.Tooltip("condition_id:N", title="Condition"),
             alt.Tooltip("count:N", title="Correct / scored"),
-            alt.Tooltip("accuracy:Q", title="Accuracy", format=".0%"),
+            alt.Tooltip("accuracy_label:N", title="Accuracy"),
         ],
     )
     text = base.mark_text(fontSize=12).encode(

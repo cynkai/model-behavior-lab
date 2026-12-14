@@ -370,7 +370,7 @@ def _conditions(a: Analysis) -> list[str]:
         if a.order is not None:
             design += (
                 f" Among {a.order.pairs} comparable pairs of recorded attempts, "
-                f"{a.order.share:.0%} followed the planned order."
+                f"{pct(a.order.share)} followed the planned order."
             )
     return [
         "## 4. Experimental conditions",

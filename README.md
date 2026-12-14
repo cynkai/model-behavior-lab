@@ -519,6 +519,9 @@ Everything is a local file. There is no database and no server-side component.
   must match its points, notes, scale, blind status and verified grading material.
   A conflict stops the whole import. For older grades without a material fingerprint,
   leave already imported points blank to add only the remaining rows.
+  For older sheets without a `sheet_id`, the importer checks every supplied grading
+  field on scored rows against the current study. Missing columns cannot be verified.
+  Export a fresh sheet to bind new grades to the complete material.
   Stored points, maxima and manual pass thresholds must retain their decimal
   value when read. If `grades.jsonl` contains an unreadable line, all grade
   imports pause to prevent duplicate ratings. Use `mblab validate` to locate

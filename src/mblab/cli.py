@@ -2104,7 +2104,7 @@ def grade_agreement(study: StudyOpt = Path(".")) -> None:
     if not summaries:
         console.print("This study has no manually scored tasks.")
         return
-    table = Table(
+    table = _comparison_table(
         "Task", "Eligible", "Graded", "2+ graders", "Pairs", "Same points", "Same decision"
     )
     for task in summaries:

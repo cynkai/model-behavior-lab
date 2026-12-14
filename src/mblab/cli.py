@@ -275,7 +275,7 @@ def _prompt_stopwatch() -> tuple[float | None, datetime]:
         if not text:
             return None, now
         try:
-            seconds = parse_decimal(text, "stopwatch seconds")
+            seconds = parse_decimal(text, "stopwatch seconds", measurement=True)
             return seconds, estimate_sent_time(seconds, now)
         except ValueError as exc:
             err_console.print(str(exc), style="red", markup=False)

@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from mblab import replications
-from mblab.comparison import Counts, StudySummary, summarize_study
+from mblab.comparison import Counts, StudySummary, compare_studies, summarize_study
 from mblab.comparison_protocol import validate_manual_study
 from mblab.plan import generate_plan
 from mblab.replications import summarize_replications
@@ -171,6 +171,37 @@ def test_equivalent_recording_times_beyond_utc_calendar_overlap(collections, lef
         ]
     with pytest.raises(StudyError, match="Studies 1/2: identical included record payloads overlap"):
         summarize_replications(collections)
+
+
+@pytest.mark.parametrize("field", ["latency_seconds", "thinking_seconds"])
+def test_duration_overlap_ignores_only_the_sign_of_zero(
+    collections: list[Study], field: str
+) -> None:
+    first, second = collections[:2]
+    original = make_record(
+        first.definition,
+        first.require_plan(),
+        "A:T1:r1",
+        latency_seconds=0.0,
+        thinking_indicator="shown",
+        thinking_seconds=0.0,
+    )
+    first.records = [original]
+    copy = original.model_copy(update={field: -0.0})
+    second.records = [copy]
+    before = copy.model_dump_json()
+    assert compare_studies(first, second)["overlapping_included_records"] == 1
+    with pytest.raises(StudyError, match="identical included record payloads overlap"):
+        summarize_replications([first, second])
+    assert copy.model_dump_json() == before
+
+    for distinct in (1e-12, None):
+        payload = original.model_dump() | {field: distinct}
+        if field == "latency_seconds" and distinct is None:
+            payload.update(latency_method="not_measured", latency_confidence=None)
+        second.records = [type(original).model_validate(payload)]
+        assert compare_studies(first, second)["overlapping_included_records"] == 0
+        assert summarize_replications([first, second])["total_studies"] == 2
 
 
 def test_repeated_local_hour_matches_only_the_same_instant(collections):

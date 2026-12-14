@@ -3,12 +3,23 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import NoReturn
 
 from pydantic import JsonValue
 
 from mblab.errors import StudyError
+
+
+class JsonFloat(float):
+    """Keep a decimal token for exact fields without turning numbers into text fields."""
+
+    text: str
+
+    def __new__(cls, text: str) -> JsonFloat:
+        value = super().__new__(cls, text)
+        value.text = text
+        return value
 
 
 def _unique_object(pairs: list[tuple[str, JsonValue]]) -> Mapping[str, JsonValue]:
@@ -24,14 +35,14 @@ def _reject_constant(value: str) -> NoReturn:
     raise StudyError(f"invalid JSON constant {value!r}")
 
 
-def parse_import_json(text: str, *, keep_float_text: bool = False) -> JsonValue:
+def parse_import_json(text: str, *, parse_float: Callable[[str], float | str] = float) -> JsonValue:
     """Reject ambiguous JSON and optionally retain decimal tokens for exact comparisons."""
     try:
         return json.loads(
             text,
             object_pairs_hook=_unique_object,
             parse_constant=_reject_constant,
-            parse_float=str if keep_float_text else float,
+            parse_float=parse_float,
         )
     except (ValueError, RecursionError) as exc:
         raise StudyError(str(exc)) from None

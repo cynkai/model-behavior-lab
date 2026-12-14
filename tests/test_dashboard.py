@@ -237,7 +237,9 @@ def test_recording_form_recovers_from_invalid_send_time(monkeypatch, study_dir, 
     assert record.timestamp.isoformat() == "2026-11-20T10:00:00.123456+09:00"
 
 
-@pytest.mark.parametrize("invalid", ["1e20", "1e11", "inf", "NaN", "-0.5"])
+@pytest.mark.parametrize(
+    "invalid", ["1e20", "1e11", "inf", "NaN", "-0.5", "1e-400", "0.99999999999999999"]
+)
 def test_recording_form_recovers_from_unusable_stopwatch(monkeypatch, study_dir, invalid):
     # Given an inferred send time and a duration that cannot safely estimate it.
     at = _goto(_app(monkeypatch, study_dir), "Run plan & recording")

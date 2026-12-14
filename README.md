@@ -202,6 +202,12 @@ ending in `.123456000Z` fits exactly. One ending in `.123456001Z` needs more
 precision and the import will identify the row so you can check the source. An offset
 with seconds, such as `+00:09:21`, is stored as the equivalent UTC time.
 
+Enter `latency_seconds` and `thinking_seconds` as finite, nonnegative seconds.
+Use zero for a measured zero and leave an unmeasured value blank in CSV or
+`null` in JSON. The lab accepts `0.1000` as `0.1` but rejects booleans and
+numbers that would change on save, such as `1e-400`. If a displayed duration
+cannot be converted exactly, the record keeps the original `thinking_text`.
+
 ### Reading the analysis JSON
 
 `mblab analyze -s STUDY --json analysis.json` exports the numbers behind the

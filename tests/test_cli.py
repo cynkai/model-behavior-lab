@@ -202,6 +202,8 @@ def test_record_interactive(planned):
         ("1e20", "too large"),
         ("1e11", "too large"),
         ("1,050", "ambiguous"),
+        ("1e-400", "without rounding"),
+        ("0.99999999999999999", "without rounding"),
     ],
 )
 def test_record_reprompts_for_invalid_stopwatch_without_losing_response(planned, invalid, message):

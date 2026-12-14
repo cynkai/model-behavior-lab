@@ -21,6 +21,10 @@ def _record_digest(record: RunRecord) -> bytes:
     for name, stamp in (("timestamp", record.timestamp), ("recorded_at", record.recorded_at)):
         # An exact integer also covers instants beyond the representable UTC calendar.
         payload[name] = instant_key(stamp) // _MICROSECOND if stamp is not None else None
+    # JSON spells signed zeros differently even though they measure the same duration.
+    for name in ("latency_seconds", "thinking_seconds"):
+        if payload[name] == 0:
+            payload[name] = 0.0
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).digest()
 

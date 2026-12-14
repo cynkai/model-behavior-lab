@@ -48,6 +48,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from mblab import __version__
+from mblab.import_json import JsonFloat
 from mblab.timestamps import record_time_input, storable_time
 
 #: The newest file format (``schema_version``) this version reads and writes.
@@ -260,9 +261,9 @@ def scoring_number_fields(method: object) -> tuple[str, ...]:
     return ()
 
 
-def check_grade_number(token: object, saved: float) -> None:
-    """Compare the source decimal with the number the scoring rules will use."""
-    if isinstance(token, bool) or not isinstance(token, (int, str)):
+def check_decimal_value(token: object, saved: float) -> None:
+    """Compare the source decimal with the stored number's round-trip spelling."""
+    if isinstance(token, bool) or not isinstance(token, (int, str, Decimal)):
         raise ValueError("expected a decimal number")
     try:
         if Decimal(token) == Decimal(str(saved)):
@@ -274,25 +275,27 @@ def check_grade_number(token: object, saved: float) -> None:
 
 def _exact_number(value: object, handler: ValidatorFunctionWrapHandler) -> float:
     number = handler(value)
+    if isinstance(value, JsonFloat):
+        value = value.text
     if not isinstance(value, float):
-        check_grade_number(value, number)
+        check_decimal_value(value, number)
     return number
 
 
-ScoreNumber = Annotated[float, Field(allow_inf_nan=False), WrapValidator(_exact_number)]
+ExactFloat = Annotated[float, Field(allow_inf_nan=False), WrapValidator(_exact_number)]
 
 
 class NumericScoring(StrictModel):
     method: Literal["numeric"]
     extract: ExtractMode = "answer_line"
     answer_label: str = "ANSWER"
-    expected: ScoreNumber | list[ScoreNumber] = Field(
+    expected: ExactFloat | list[ExactFloat] = Field(
         description=(
             "One number, or a list: the answer must then hold exactly these numbers in this "
             "order, e.g. [37, 13] for a pair."
         )
     )
-    abs_tolerance: ScoreNumber = Field(default=0.0, ge=0)
+    abs_tolerance: ExactFloat = Field(default=0.0, ge=0)
 
     @field_validator("expected")
     @classmethod
@@ -337,8 +340,8 @@ class SequenceScoring(StrictModel):
 class ManualScoring(StrictModel):
     method: Literal["manual"]
     rubric: str = Field(min_length=1)
-    max_points: ScoreNumber = Field(gt=0)
-    pass_threshold: ScoreNumber = Field(gt=0, description="Points needed to count as task success.")
+    max_points: ExactFloat = Field(gt=0)
+    pass_threshold: ExactFloat = Field(gt=0, description="Points needed to count as task success.")
 
     @model_validator(mode="after")
     def _threshold_in_range(self) -> ManualScoring:
@@ -845,10 +848,10 @@ class RunRecord(VersionedModel):
     observed_label_location: str | None = None
     thinking_indicator: ThinkingIndicator = "unknown"
     thinking_text: str | None = None
-    thinking_seconds: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    thinking_seconds: ExactFloat | None = Field(default=None, ge=0)
 
     # Timing, with the instrument that produced it.
-    latency_seconds: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    latency_seconds: ExactFloat | None = Field(default=None, ge=0)
     latency_method: LatencyMethod = "not_measured"
     latency_confidence: Confidence | None = None
 

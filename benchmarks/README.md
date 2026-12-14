@@ -65,6 +65,13 @@ recorded:
 | `solution_summary` | The experimenter's summary of the solution, verbatim |
 | `source` | How the record was made |
 
+Use `null` for `raw_response` when only the summary was kept. A blank string
+cannot represent a full response. Each entry in `answers` and each reference
+answer must contain one answer line. For example, a stored count of `"23\n24"`
+is unreadable. In a full response, a label can still introduce an answer on
+the next line. Use JSON integers for `reported_breakdown` so rounding cannot
+make a different count match the verifier.
+
 ## Checking a benchmark
 
 ```bash

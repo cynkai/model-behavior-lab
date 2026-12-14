@@ -729,6 +729,9 @@ class RunPlan(VersionedModel):
 # ---------------------------------------------------------------------------
 
 
+TokenCount = Annotated[int, Field(strict=True, ge=0)]
+
+
 class ApiReported(StrictModel):
     """Values the official API returned for one request, copied as returned.
 
@@ -750,16 +753,20 @@ class ApiReported(StrictModel):
     error: str | None = Field(
         default=None, description="Error code and message of a failed response."
     )
-    input_tokens: int | None = Field(default=None, ge=0)
-    cached_input_tokens: int | None = Field(default=None, ge=0)
-    output_tokens: int | None = Field(default=None, ge=0)
-    reasoning_tokens: int | None = Field(default=None, ge=0)
-    total_tokens: int | None = Field(default=None, ge=0)
+    input_tokens: TokenCount | None = None
+    cached_input_tokens: TokenCount | None = None
+    output_tokens: TokenCount | None = None
+    reasoning_tokens: TokenCount | None = None
+    total_tokens: TokenCount | None = None
 
     @property
     def has_values(self) -> bool:
-        """Whether the provider supplied any field, including a measured zero."""
-        return any(getattr(self, name) is not None for name in type(self).model_fields)
+        """Count measured zeroes and nonblank text without changing the raw response."""
+        for name in type(self).model_fields:
+            value = getattr(self, name)
+            if value is not None and (not isinstance(value, str) or value.strip()):
+                return True
+        return False
 
     @property
     def usage_problem(self) -> Literal["inconsistent_usage", "invalid_cached_tokens"] | None:
@@ -871,7 +878,6 @@ class RunRecord(VersionedModel):
         "notes",
         "recorded_by",
         "message_override",
-        "definition_sha256",
         mode="before",
     )
     @classmethod
@@ -882,6 +888,10 @@ class RunRecord(VersionedModel):
 
     @model_validator(mode="after")
     def _consistency(self) -> RunRecord:
+        if self.definition_sha256 is not None and not self.definition_sha256.strip():
+            if self.execution_method == "official_api":
+                raise ValueError("definition_sha256 is blank. Check the original API record")
+            self.definition_sha256 = None
         if self.latency_method == "not_measured":
             if self.latency_seconds is not None:
                 raise ValueError("latency_seconds is set but latency_method is 'not_measured'")

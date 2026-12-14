@@ -15,6 +15,10 @@
 
 ### Fixes
 
+- API token counts require nonnegative JSON integers. Blank text alone no
+  longer counts toward API coverage. Stored records and imports now agree
+  on rejecting explicitly blank API definition hashes.
+
 - Reports, analysis and scored exports retain pilot and demo warnings after
   definition edits. Scored CSV and JSON rows now include a `pilot` flag.
   Only records matched to the plan contribute recorder names. Damaged plans

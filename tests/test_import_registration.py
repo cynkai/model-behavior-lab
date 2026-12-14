@@ -128,6 +128,41 @@ def test_foreign_api_record_does_not_change_scores_or_usage(tmp_path, field):
     assert "private-shared" not in str(result.to_dict())
 
 
+@pytest.mark.parametrize(
+    "field",
+    ["input_tokens", "cached_input_tokens", "output_tokens", "reasoning_tokens", "total_tokens"],
+)
+@pytest.mark.parametrize("value", [True, False, "1", 1.0, -1])
+def test_api_counts_require_nonnegative_json_integers(tmp_path, field, value):
+    study = _api_study(tmp_path, "private-valid", "private-invalid")
+    valid, invalid = [r.model_dump(mode="json") for r in study.records]
+    invalid["api_reported"][field] = value
+    source = tmp_path / "input.jsonl"
+    source.write_text(json.dumps(valid) + "\n" + json.dumps(invalid) + "\n")
+    assert field in _reject_batch(study, source)
+
+    study.records_path.write_bytes(source.read_bytes())
+    loaded = Study.load(tmp_path)
+    assert [(e.file, e.line) for e in loaded.load_errors] == [("records.jsonl", 2)]
+    analysis = analyze(loaded)
+    assert analysis.coverage.unreadable_rows == 1
+    assert analysis.api.usage_n.sum() == 1
+    assert analysis.api.input_tokens_sum.sum() == 100
+
+
+def test_stored_api_hash_distinguishes_blank_from_legacy_missing_or_null(tmp_path):
+    study = _api_study(tmp_path, "a", "b", "c")
+    blank, legacy, missing = [r.model_dump(mode="json") for r in study.records]
+    blank["definition_sha256"] = " \t"
+    legacy["definition_sha256"] = None
+    del missing["definition_sha256"]
+    study.records_path.write_text("".join(json.dumps(r) + "\n" for r in [blank, legacy, missing]))
+    loaded = Study.load(tmp_path)
+    assert [e.line for e in loaded.load_errors] == [1]
+    assert "definition_sha256" in loaded.load_errors[0].message
+    assert analyze(loaded).coverage.included == 2
+
+
 @pytest.mark.parametrize("source", ["stored", "same batch"])
 def test_api_import_checks_new_collisions_in_the_proposed_ledger(tmp_path, source):
     study = _api_study(tmp_path, "private-id", "second", "third")

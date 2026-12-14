@@ -481,14 +481,7 @@ def import_file(
             except ValidationError as exc:
                 result.errors.append(f"item {number}: {format_validation_error(exc)}")
                 continue
-            if (
-                record.execution_method == "official_api"
-                and record.definition_sha256 is None
-                and item.get("definition_sha256") is not None
-            ):
-                problem = "definition_sha256 is blank. Check the original API record"
-            else:
-                problem = _plan_problem(record, context) or context.observation_problem(record)
+            problem = _plan_problem(record, context) or context.observation_problem(record)
             if problem:
                 result.errors.append(f"item {number}: run {record.run_id}: {problem}")
             else:

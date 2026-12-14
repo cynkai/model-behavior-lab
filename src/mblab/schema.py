@@ -957,8 +957,8 @@ class ManualGrade(VersionedModel):
     file_kind: ClassVar[str] = "this grade"
     schema_version: Literal[1] = 1
     run_id: str = Field(min_length=1)
-    points: float = Field(ge=0, allow_inf_nan=False)
-    max_points: float = Field(gt=0, allow_inf_nan=False)
+    points: ExactFloat = Field(ge=0)
+    max_points: ExactFloat = Field(gt=0)
     grader_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
     blind: bool
     graded_at: AwareDatetime

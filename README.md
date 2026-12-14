@@ -544,7 +544,9 @@ Everything is a local file. There is no database and no server-side component.
   field on scored rows against the current study. Missing columns cannot be verified.
   Export a fresh sheet to bind new grades to the complete material.
   Stored points, maxima and manual pass thresholds must retain their decimal
-  value when read. If `grades.jsonl` contains an unreadable line, all grade
+  value when read. When creating a `ManualGrade` in Python, pass a decimal
+  string or `Decimal` to check the original digits before conversion to a float.
+  If `grades.jsonl` contains an unreadable line, all grade
   imports pause to prevent duplicate ratings. Use `mblab validate` to locate
   the line and recover the value from the original sheet before retrying.
 - **Spreadsheets.** CSV files written by mblab (entry template, blind grading sheet,

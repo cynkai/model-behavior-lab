@@ -46,6 +46,8 @@
 - Saving or reading a manual grade must preserve its decimal value. The same
   check applies to manual thresholds and maxima in study definitions and task
   packs. Grade imports now stop if any existing grade is unreadable.
+  Direct Python grade construction now checks the original points and maximum.
+  Validation messages retain the digits that distinguish mismatched scales.
 
 - Numeric scoring targets and tolerances must preserve their decimal value in
   study definitions, task packs and saved plans. A rounded boundary can no

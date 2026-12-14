@@ -216,7 +216,10 @@ and comma thousands separators in the integer part (`1,234.5`). A comma after a
 decimal fraction or exponent separates values. Repeated equal measurements count as
 one distinct number for a scalar rule. Answers retain their exact decimal value, including digits
 beyond floating-point precision; study targets and tolerances use the decimal spelling
-of the finite numbers accepted by the schema. Numeric lists preserve order and repeats.
+of the finite numbers accepted by the schema. A target, tolerance or manual grading
+boundary that would change when parsed is rejected. The same check applies to
+numeric list entries and the scoring values saved in the plan snapshot, before
+checking the registered hash. Numeric lists preserve order and repeats.
 If grouping thousands gives the registered number of entries, that reading applies.
 Otherwise a tuple or list such as `(37,130, 7)` or `[37,130, 7]` uses each comma as
 a separator when all the answer's numbers are inside it. Spaces around the commas

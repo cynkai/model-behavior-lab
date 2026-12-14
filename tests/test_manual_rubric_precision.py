@@ -66,13 +66,13 @@ def test_yaml_base_60_grade_keeps_the_fraction():
         parse_definition(_definition(rule.replace("1:02.5", "1:02.50000000000000001")))
 
 
-def test_pack_keeps_equivalent_spellings_and_non_grade_number_handling():
+def test_pack_keeps_equivalent_spellings_across_scoring_methods():
     pack = parse_task_pack(
         '{"schema_version":1,"tasks":['
         '{"id":"M","title":"Task","prompt":"Explain",'
         '"scoring":{"pass_threshold":1.80,"max_points":2e0,"method":"manual","rubric":"Check"}},'
         '{"id":"N","title":"Task","prompt":"Count",'
-        '"scoring":{"method":"numeric","expected":[1.0000000000000001,1e-400]}}]}'
+        '"scoring":{"method":"numeric","expected":[1.00000,0e-400]}}]}'
     )
     assert pack.tasks[0].scoring.pass_threshold == 1.8
     assert pack.tasks[1].scoring.expected == [1.0, 0.0]

@@ -26,6 +26,7 @@ import json
 import os
 import shutil
 import socket
+import stat
 import sys
 import tempfile
 import threading
@@ -484,11 +485,47 @@ def write_jsonl(path: Path, items: Iterable[BaseModel]) -> None:
     atomic_write_text(path, text)
 
 
+def check_record_destinations(path: Path, *, backup: bool) -> None:
+    """Require an independent regular file or an unused name for each write."""
+    targets = (path.with_name(path.name + ".bak"), path) if backup else (path,)
+    for target in targets:
+        try:
+            with contextlib.suppress(FileNotFoundError):
+                info = target.lstat()
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise StudyError(f"{target} must be a regular file without links.")
+            # Another input may itself be a link to a destination, even an absent backup.
+            reserved = tuple(name for name in STUDY_INPUT_FILES if name != target.name)
+            check_output_path(path.parent, target, reserved=reserved)
+        except (OSError, RuntimeError) as exc:
+            raise StudyError(f"Could not check {target}: {exc}") from None
+
+
 def rewrite_jsonl_lines(path: Path, lines: Sequence[bytes], backup: bool = True) -> None:
-    """Replace a JSON-lines file in one step; the previous version is kept as ``<name>.bak``."""
-    if backup and path.exists():
-        shutil.copy2(path, path.with_name(path.name + ".bak"))
-    atomic_write_bytes(path, b"".join(line + b"\n" for line in lines))
+    """Publish a complete backup before replacing the ledger under its write lock."""
+    data = b"".join(line + b"\n" for line in lines)
+    try:
+        if not backup or not path.exists():
+            atomic_write_bytes(path, data)
+            return
+
+        target = path.with_name(path.name + ".bak")
+        with tempfile.TemporaryDirectory(prefix=".mblab-rewrite-", dir=path.parent) as tmp:
+            previous = Path(tmp) / "previous"
+            if target.exists():
+                shutil.copy2(target, previous, follow_symlinks=False)
+            atomic_write_bytes(target, path.read_bytes())
+            try:
+                atomic_write_bytes(path, data)
+            except OSError:
+                # An interrupt can arrive after the rename. Keep the new backup then.
+                if previous.exists():
+                    os.replace(previous, target)
+                else:
+                    target.unlink()
+                raise
+    except OSError as exc:
+        raise StudyError(f"Could not replace {path} and its backup: {exc}") from exc
 
 
 def _append_lines(path: Path, payloads: Sequence[bytes]) -> None:

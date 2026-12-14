@@ -33,7 +33,7 @@ _DURATION_PART = re.compile(
 )
 _UNIT_SECONDS = {"h": 3600, "시": 3600, "m": 60, "분": 60, "s": 1, "초": 1}
 #: "1,050" could be 1050 (thousands separator) or 1.050 (decimal comma).
-_GROUPED_THOUSANDS = re.compile(r"\d{1,3}(?:,\d{3})+")
+_GROUPED_THOUSANDS = re.compile(r"[+-]?\d{1,3}(?:,\d{3})+(?:[eE][+-]?\d+)?")
 
 
 def observed_api_text(value: str | None) -> str | None:
@@ -62,7 +62,7 @@ def _decimal_text(text: str, what: str) -> str:
     thousands separator 1050, and guessing would silently be off by a factor of 1000.
     """
     value = text.strip()
-    if _GROUPED_THOUSANDS.fullmatch(value):
+    if _GROUPED_THOUSANDS.fullmatch(value.replace("_", "")):
         raise ValueError(
             f"{what} {text!r} is ambiguous (1050 or 1.05?); write it without a thousands "
             "separator, e.g. 1050 or 1.05"

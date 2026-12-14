@@ -20,7 +20,7 @@ from typing import Any, Literal
 import pandas as pd
 
 from mblab.agreement import TaskAgreement, summarize_agreement
-from mblab.formatting import confidence_label, exact_percentage, position_number
+from mblab.formatting import confidence_label, exact_percentage, position_number, tokens
 from mblab.plan import diff_snapshots, plan_integrity_errors, registered_definition
 from mblab.records import (
     analysis_exclusions,
@@ -1898,7 +1898,7 @@ def build_claims(analysis: Analysis) -> list[Claim]:
                         "observation",
                         f"Condition {row.condition_id} (reasoning.effort={row.requested_effort}): "
                         f"model id(s) reported by the API: {models}; median reported reasoning "
-                        f"tokens {row.reasoning_tokens_median:,.0f} (n={row.reasoning_tokens_n}).",
+                        f"tokens {tokens(row.reasoning_tokens_median)} (n={row.reasoning_tokens_n}).",
                         f"{origin}; values as returned by the API",
                     )
                 )

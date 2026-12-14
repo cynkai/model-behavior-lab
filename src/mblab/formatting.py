@@ -149,7 +149,7 @@ def _num(value: float, unit: str) -> str:
         value *= 100
         text = f"{value:+.0f}"
     elif unit == "tokens":
-        text = f"{value:+,.0f}"
+        text = ("+" if value >= 0 else "-") + tokens(abs(value))
     else:
         text = f"{value:+.1f}"
     if value == 0:
@@ -189,9 +189,10 @@ def position_text(iv: Interval | None) -> str:
 
 
 def tokens(value: int | float | None) -> str:
+    """Keep integer counts exact and the quarter-token steps of interpolated quartiles."""
     if isinstance(value, int):
         return f"{value:,d}"
-    return "—" if _missing(value) else f"{value:,.0f}"
+    return "—" if _missing(value) else f"{value:,.2f}".rstrip("0").rstrip(".")
 
 
 def metric_value(value: float | None, unit: str) -> str:

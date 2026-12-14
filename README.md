@@ -180,8 +180,8 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 | `mblab grade export` / `mblab grade import SHEET [--dry-run] [--resume]` | Export a blind grading sheet. Preview an import or continue a partially imported sheet by adding its new grades. |
 | `mblab grade agreement -s STUDY` | Per-task manual grading coverage, exact point agreement, and pass/fail agreement |
 | `mblab analyze [--json FILE]` | Score responses and summarise per condition, with uncertainty |
-| `mblab replications STUDY STUDY… [--json]` | Show each manual UI study’s condition counts and the median and range of the observed study rates |
-| `mblab compare LEFT RIGHT [--json]` | Read-only comparison of two compatible manual UI studies. `--json` prints structured JSON to stdout |
+| `mblab replications STUDY STUDY… [--shared-tasks] [--json]` | Show each manual UI study’s condition counts and the median and range of the observed study rates |
+| `mblab compare LEFT RIGHT [--shared-tasks] [--json]` | Read-only comparison of two compatible manual UI studies. `--json` prints structured JSON to stdout |
 | `mblab api-trend -s STUDY [--json]` | Inspect outcomes, task coverage and collection windows by the model ID returned in recorded API responses |
 | `mblab trend -s STUDY [--json]` | Read-only descriptive summaries by observed client version and condition within one manual UI study. `--json` prints structured JSON to stdout |
 | `mblab change-point -s STUDY --condition ID [--min-side N] [--json]` | Scan recorded accuracy for one time boundary in a registered manual UI or API condition |
@@ -351,6 +351,7 @@ mblab record -s android-study
 # Continue recording the planned runs, then compare.
 mblab compare ios-study android-study
 mblab compare ios-study android-study --json
+mblab compare ios-study android-study --shared-tasks
 ```
 
 Each study keeps its own accuracy and task success denominators. Format failures count
@@ -366,11 +367,20 @@ for each study. Collection period, client version, account, and usage limits can
 the rates and prevent attributing a difference to the platform alone. See the
 [comparison methodology](docs/methodology.md#cross-study-manual-ui-comparison).
 
+Add `--shared-tasks` to `compare` or `replications` when task coverage or repetition
+counts differ. For each condition and metric, the extra table gives equal
+weight to each task with eligible runs in **every** study. Suppose two studies both
+get task A right and task B wrong every time. If one tries A three times and B once,
+and the other does the reverse, their raw accuracies are 75% and 25%. Both score 50%
+with equal task weights. A dash (JSON `null`) means no task qualifies. See
+[shared task rates](docs/methodology.md#rates-on-shared-tasks) for the counts behind each rate.
+
 ### Summarizing several collections
 
 ```bash
 mblab replications ios-study android-study web-study
 mblab replications ios-study android-study web-study --json
+mblab replications ios-study android-study web-study --shared-tasks --json
 ```
 
 Use two or more separately collected `manual_ui` studies that meet the `compare` protocol

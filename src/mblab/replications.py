@@ -5,9 +5,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 from statistics import median
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
-from mblab.comparison import Counts, StudySummary, summarize_study
+from mblab.comparison import (
+    Counts,
+    SharedTasks,
+    StudySummary,
+    TaskOutcomes,
+    shared_task_rates,
+    summarize_study,
+)
 from mblab.comparison_protocol import (
     check_matching_protocol,
     included_record_overlaps,
@@ -41,6 +48,7 @@ class ReplicationCondition(TypedDict):
     studies: list[IndexedCounts]
     accuracy: RateSummary
     success_rate: RateSummary
+    shared_tasks: NotRequired[SharedTasks]
 
 
 class ReplicationSummary(TypedDict):
@@ -63,7 +71,9 @@ def _rate_summary(rates: Sequence[float | None]) -> RateSummary:
     }
 
 
-def summarize_replications(studies: Sequence[Study]) -> ReplicationSummary:
+def summarize_replications(
+    studies: Sequence[Study], *, shared_tasks: bool = False
+) -> ReplicationSummary:
     """Summarize unweighted study rates without pooling observations.
 
     Reject reused resolved roots and overlapping canonical full included record
@@ -93,8 +103,10 @@ def summarize_replications(studies: Sequence[Study]) -> ReplicationSummary:
         first, second = overlap
         raise StudyError(f"Studies {first}/{second}: identical included record payloads overlap.")
 
+    outcomes: list[TaskOutcomes] = [{} for _ in studies] if shared_tasks else []
     summaries = [
-        summarize_study(study, report) for study, report in zip(studies, reports, strict=True)
+        summarize_study(study, report, task_outcomes=outcomes[i] if shared_tasks else None)
+        for i, (study, report) in enumerate(zip(studies, reports, strict=True))
     ]
     indexed_studies: list[IndexedStudySummary] = [
         {**summary, "study_index": index} for index, (summary, _) in enumerate(summaries, start=1)
@@ -120,6 +132,9 @@ def summarize_replications(studies: Sequence[Study]) -> ReplicationSummary:
                 "success_rate": _rate_summary([item["counts"]["success_rate"] for item in counts]),
             }
         )
+    if shared_tasks:
+        for row in conditions:
+            row["shared_tasks"] = shared_task_rates(row["condition_id"], outcomes)
     return {
         "synthetic_data": studies[0].is_synthetic(),
         "independence_verified": False,

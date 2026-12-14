@@ -161,8 +161,8 @@ mblab report -s my-study
 | `mblab grade export` / `mblab grade import SHEET [--dry-run] [--resume]` | 조건 정보를 뺀 블라인드 채점지를 만들고, 가져올 점수를 미리 확인하거나 새로 채점한 행을 이어서 저장합니다. |
 | `mblab grade agreement -s STUDY` | 과제별 수동 채점 현황, 점수 일치도, 통과 여부 일치도 |
 | `mblab analyze [--json FILE]` | 응답 채점 후 조건별 요약(불확실성 포함) |
-| `mblab replications STUDY STUDY… [--json]` | 여러 수동 UI 실험의 조건별 분모와 실험별 비율의 중앙값·최솟값·최댓값 조회 |
-| `mblab compare LEFT RIGHT [--json]` | 호환되는 수동 UI 실험 두 개를 읽기 전용으로 비교. `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
+| `mblab replications STUDY STUDY… [--shared-tasks] [--json]` | 여러 수동 UI 실험의 조건별 분모와 실험별 비율의 중앙값·최솟값·최댓값 조회 |
+| `mblab compare LEFT RIGHT [--shared-tasks] [--json]` | 호환되는 수동 UI 실험 두 개를 읽기 전용으로 비교. `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
 | `mblab api-trend -s STUDY [--json]` | 저장된 API 응답에서 모델 ID별 결과, 과제 커버리지, 관측 기간 조회 |
 | `mblab trend -s STUDY [--json]` | 수동 UI 실험 하나의 관측을 클라이언트 버전과 조건별로 기술통계 요약. 읽기 전용이며 `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
 | `mblab change-point -s STUDY --condition ID [--min-side N] [--json]` | 수동 UI 또는 API 실험에서 한 조건의 정답률이 변한 시점을 탐색 |
@@ -307,6 +307,7 @@ mblab record -s android-study
 # 계획된 실행의 기록을 계속한 뒤 비교합니다.
 mblab compare ios-study android-study
 mblab compare ios-study android-study --json
+mblab compare ios-study android-study --shared-tasks
 ```
 
 정확도와 과제 성공률은 실험별 분모로 계산합니다. 형식 실패는 정확도에서 오답으로 셉니다.
@@ -319,10 +320,19 @@ mblab compare ios-study android-study --json
 계정, 사용량 제한도 비율에 영향을 줄 수 있어 차이를 플랫폼만의 효과로 해석할 수 없습니다.
 자세한 규칙은 [비교 방법론](methodology.md#cross-study-manual-ui-comparison)(영문)에 있습니다.
 
+`compare`와 `replications`에 `--shared-tasks`를 추가하면 과제별 반복 횟수가 달라도
+같은 비중으로 비교할 수 있습니다. 조건과 지표별로 **모든 실험**에서 비율을 계산할 수 있는
+과제만 골라 과제별 비율의 평균을 별도 표에 표시합니다. 예를 들어 두 실험 모두 A는 항상
+맞히고 B는 항상 틀렸다고 가정합니다. A를 세 번, B를 한 번 실행한 실험의 정답률은 75%이고
+반대로 실행한 실험은 25%입니다. 과제별 비중을 같게 두면 둘 다 50%입니다. 공통 과제가
+없으면 표에 ‘—’, JSON에 `null`을 표시합니다. [공통 과제별 집계 방법](methodology.md#rates-on-shared-tasks)(영문)에서
+지표별 분모와 과제별 건수를 확인할 수 있습니다.
+
 ### 여러 실험의 결과 요약
 
 ```bash
 mblab replications ios-study android-study web-study --json
+mblab replications ios-study android-study web-study --shared-tasks --json
 ```
 
 `compare`와 같은 프로토콜 검사를 통과하는 수동 UI 실험 두 개 이상을 지정하세요.

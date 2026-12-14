@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import datetime
-from typing import TypedDict
+from fractions import Fraction
+from typing import NamedTuple, NotRequired, TypedDict
 
 from mblab.analysis import (
     AnalysisSettings,
@@ -45,12 +46,70 @@ class StudySummary(TypedDict):
     recorded_runs: int
 
 
+class SharedStudyRate(TypedDict):
+    study_index: int
+    eligible_runs: int
+    rate: float | None
+    # Keep the integer counts that produced each equally weighted task rate.
+    correct_by_task: dict[str, int]
+    eligible_by_task: dict[str, int]
+
+
+class SharedMetric(TypedDict):
+    task_ids: list[str]
+    studies: list[SharedStudyRate]
+
+
+class SharedTasks(TypedDict):
+    accuracy: SharedMetric
+    success_rate: SharedMetric
+
+
+class TaskOutcome(NamedTuple):
+    correct: int
+    scored: int
+    decided: int
+
+
+TaskOutcomes = dict[str, dict[str, TaskOutcome]]
+
+
+def shared_task_rates(condition_id: str, outcomes: list[TaskOutcomes]) -> SharedTasks:
+    """Standardize each study over the same tasks, separately for each denominator."""
+    groups = [study[condition_id] for study in outcomes]
+
+    def metric(*, success: bool) -> SharedMetric:
+        eligible = [
+            {task: row.decided if success else row.scored for task, row in group.items()}
+            for group in groups
+        ]
+        common = sorted(task for task in groups[0] if all(counts[task] for counts in eligible))
+        rates: list[SharedStudyRate] = []
+        for index, (group, counts) in enumerate(zip(groups, eligible, strict=True), start=1):
+            correct = {task: group[task].correct for task in common}
+            denominators = {task: counts[task] for task in common}
+            total = sum(Fraction(correct[task], denominators[task]) for task in common)
+            rates.append(
+                {
+                    "study_index": index,
+                    "eligible_runs": sum(denominators.values()),
+                    "rate": float(total / len(common)) if common else None,
+                    "correct_by_task": correct,
+                    "eligible_by_task": denominators,
+                }
+            )
+        return {"task_ids": common, "studies": rates}
+
+    return {"accuracy": metric(success=False), "success_rate": metric(success=True)}
+
+
 class ConditionComparison(TypedDict):
     condition_id: str
     model_selection: str
     message_override: str | None
     left: Counts
     right: Counts
+    shared_tasks: NotRequired[SharedTasks]
 
 
 class StudyComparison(TypedDict):
@@ -63,7 +122,7 @@ class StudyComparison(TypedDict):
 
 
 def summarize_study(
-    study: Study, validation: ValidationReport
+    study: Study, validation: ValidationReport, *, task_outcomes: TaskOutcomes | None = None
 ) -> tuple[StudySummary, dict[str, Counts]]:
     """Reuse analysis denominators without running comparisons or bootstraps."""
     definition = study.definition
@@ -77,10 +136,25 @@ def summarize_study(
     )
     included = results[~results["excluded"]]
     scored = included[included["score_status"].isin(["scored", "format_failure"])]
+    if task_outcomes is not None:
+        # Count each eligible row once, without rescoring or building per-answer summaries.
+        correct = scored[scored["correct"].eq(True)]
+        decided = included[included["score_status"] != "pending_manual"]
+        correct_by_task = Counter(zip(correct["condition_id"], correct["task_id"], strict=True))
+        decided_by_task = Counter(zip(decided["condition_id"], decided["task_id"], strict=True))
     counts: dict[str, Counts] = {}
     for row in summaries.itertuples(index=False):
         condition_id = str(row.condition_id)
         task_counts = Counter(scored.loc[scored["condition_id"] == condition_id, "task_id"])
+        if task_outcomes is not None:
+            task_outcomes[condition_id] = {
+                task.id: TaskOutcome(
+                    correct_by_task[condition_id, task.id],
+                    task_counts[task.id],
+                    decided_by_task[condition_id, task.id],
+                )
+                for task in definition.tasks
+            }
         n_scored = int(row.n_scored)
         n_correct = int(row.n_correct)
         n_pending = int(row.n_pending_manual)
@@ -117,7 +191,7 @@ def summarize_study(
     return summary, counts
 
 
-def compare_studies(left: Study, right: Study) -> StudyComparison:
+def compare_studies(left: Study, right: Study, *, shared_tasks: bool = False) -> StudyComparison:
     """Validate compatibility and summarize each collection independently.
 
     Accuracy includes format failures, while task success also includes recorded
@@ -125,8 +199,13 @@ def compare_studies(left: Study, right: Study) -> StudyComparison:
     excluded records and pending manual grades are absent from both denominators.
     """
     left_validation, right_validation = check_comparable(left, right)
-    left_summary, left_counts = summarize_study(left, left_validation)
-    right_summary, right_counts = summarize_study(right, right_validation)
+    outcomes: list[TaskOutcomes] = [{}, {}] if shared_tasks else []
+    left_summary, left_counts = summarize_study(
+        left, left_validation, task_outcomes=outcomes[0] if shared_tasks else None
+    )
+    right_summary, right_counts = summarize_study(
+        right, right_validation, task_outcomes=outcomes[1] if shared_tasks else None
+    )
     definition = left.definition
     conditions: list[ConditionComparison] = [
         {
@@ -142,6 +221,9 @@ def compare_studies(left: Study, right: Study) -> StudyComparison:
         }
         for condition in definition.conditions
     ]
+    if shared_tasks:
+        for row in conditions:
+            row["shared_tasks"] = shared_task_rates(row["condition_id"], outcomes)
     return {
         "synthetic_data": left.is_synthetic() or right.is_synthetic(),
         "overlapping_included_records": sum(1 for _ in included_record_overlaps((left, right))),

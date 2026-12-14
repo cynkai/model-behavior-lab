@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Trend comparisons
+
+- `trend` and `api-trend` accept `--shared-tasks` to compare known client versions
+  or returned model IDs on common tasks with equal task weights. The original
+  summaries still include unlabelled observations. Trends now count scored
+  outcomes once across all groups.
+- Comparison and trend tables wrap long identifiers, timestamps and rates.
+  Loading errors identify the affected input and direct users to local
+  validation without printing private paths or field names.
+
 ### Analysis JSON
 
 - `analysis_registration` lists the registered settings and which ones changed

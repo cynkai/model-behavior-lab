@@ -182,8 +182,8 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 | `mblab analyze [--json FILE]` | Score responses and summarise per condition, with uncertainty |
 | `mblab replications STUDY STUDY… [--shared-tasks] [--json]` | Show each manual UI study’s condition counts and the median and range of the observed study rates |
 | `mblab compare LEFT RIGHT [--shared-tasks] [--json]` | Read-only comparison of two compatible manual UI studies. `--json` prints structured JSON to stdout |
-| `mblab api-trend -s STUDY [--json]` | Inspect outcomes, task coverage and collection windows by the model ID returned in recorded API responses |
-| `mblab trend -s STUDY [--json]` | Read-only descriptive summaries by observed client version and condition within one manual UI study. `--json` prints structured JSON to stdout |
+| `mblab api-trend -s STUDY [--shared-tasks] [--json]` | Inspect outcomes, task coverage and collection windows by the model ID returned in recorded API responses |
+| `mblab trend -s STUDY [--shared-tasks] [--json]` | Read-only descriptive summaries by observed client version and condition within one manual UI study. `--json` prints structured JSON to stdout |
 | `mblab change-point -s STUDY --condition ID [--min-side N] [--json]` | Scan recorded accuracy for one time boundary in a registered manual UI or API condition |
 | `mblab export [--format csv\|json]` | Export per-run scores, protocol exclusions, displayed labels and their locations. Print counts of invalid and unreadable record rows omitted. |
 | `mblab report` | Markdown report (`reports/report.md`); never replaces a report with different content unless `--force`, and `--check FILE` compares an existing report with a fresh one instead of writing |
@@ -408,6 +408,7 @@ studies carry a banner in text output and a flag in JSON.
 ```bash
 mblab trend -s my-study
 mblab trend -s my-study --json
+mblab trend -s my-study --shared-tasks
 ```
 
 Version labels are trimmed and remain case-sensitive. Missing labels and any spelling
@@ -419,6 +420,12 @@ denominators by condition. Distinct scored task counts accompany the rates, with
 per-task scored run counts in JSON. Study-wide planned, recorded, and excluded counts
 and validation warning counts provide context for incomplete collection. A valid plan
 with no records yields no version groups.
+
+Use `--shared-tasks` to compare versions when the number of attempts per task
+varies. For each condition, the additional table averages task rates with equal
+weight across tasks covered by **every known version**. Accuracy and task success
+can cover different tasks. Unknown versions stay in the original summary. The
+comparison needs at least two known versions. A dash means no task qualifies.
 
 Known-version collection windows are checked pairwise for overlap, including shared
 timestamps and interleaving observations. The summaries keep versions separate and
@@ -785,7 +792,13 @@ mblab report -s api-study
 ```bash
 mblab api-trend -s api-study
 mblab api-trend -s api-study --json
+mblab api-trend -s api-study --shared-tasks --json
 ```
+
+Use `--shared-tasks` to compare all reported model IDs on the same tasks within
+each condition. Only nonblank returned IDs enter this comparison. The JSON
+[shared task counts](docs/methodology.md#shared-tasks-within-a-study) show which
+tasks and attempts contributed.
 
 Inspect which model IDs the provider returned for one registered `official_api` study.
 The command works offline. Each group shows its collection window in UTC, SDK versions,

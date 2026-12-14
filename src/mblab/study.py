@@ -37,7 +37,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any, TypeVar
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, JsonValue, ValidationError
 
 from mblab import __version__
 from mblab.definition_yaml import parse_yaml_mapping, read_yaml_text
@@ -49,7 +49,14 @@ from mblab.plan import (
     registered_definition,
     undefined_plan_runs,
 )
-from mblab.schema import ExperimentDefinition, ManualGrade, RunPlan, RunRecord, check_grade_number
+from mblab.schema import (
+    ExperimentDefinition,
+    ManualGrade,
+    RunPlan,
+    RunRecord,
+    check_grade_number,
+    scoring_number_fields,
+)
 
 DEFINITION_FILE = "experiment.yaml"
 PLAN_FILE = "plan.json"
@@ -342,11 +349,41 @@ def load_definition(path: Path) -> ExperimentDefinition:
 # -- stored models -----------------------------------------------------------------
 
 
+def _check_snapshot_numbers(snapshot: JsonValue, plan: RunPlan) -> None:
+    """Check original decimal tokens before the rounded snapshot can match its hash."""
+    tasks = snapshot.get("tasks") if isinstance(snapshot, dict) else None
+    if not isinstance(tasks, list):
+        return  # Structural errors are reported by plan_integrity_errors.
+    for index, task in enumerate(tasks):
+        rule = task.get("scoring") if isinstance(task, dict) else None
+        if not isinstance(rule, dict):
+            continue
+        saved = plan.definition_snapshot["tasks"][index]["scoring"]
+        for name in scoring_number_fields(rule.get("method")):
+            original, parsed = rule.get(name), saved.get(name)
+            pairs = (
+                zip(original, parsed, strict=True)
+                if isinstance(original, list)
+                else [(original, parsed)]
+            )
+            for token, number in pairs:
+                if not isinstance(number, float):
+                    continue
+                try:
+                    check_grade_number(token, number)
+                except ValueError as exc:
+                    raise StudyError(
+                        f"definition_snapshot.tasks[{index}].scoring.{name}: {exc}"
+                    ) from None
+
+
 def _parse_model_json(model: type[M], text: str) -> M:
     # Pydantic's JSON validation checks escapes such as unpaired UTF-16 surrogates,
     # but accepts duplicate members. Keep both checks for stored model documents.
-    data = parse_import_json(text, keep_float_text=model is ManualGrade)
+    data = parse_import_json(text, keep_float_text=model in (ManualGrade, RunPlan))
     item = model.model_validate_json(text)
+    if isinstance(item, RunPlan) and isinstance(data, dict):
+        _check_snapshot_numbers(data["definition_snapshot"], item)
     if isinstance(item, ManualGrade) and isinstance(data, dict):
         for field in ("points", "max_points"):
             try:

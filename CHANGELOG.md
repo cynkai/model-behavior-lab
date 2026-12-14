@@ -15,6 +15,10 @@
 
 ### Fixes
 
+- Older blind grading sheets now check all available material columns on
+  scored rows. A changed answer or rubric stops the whole import, including
+  preview and resume. Older sheets can still omit columns.
+
 - API token counts require nonnegative JSON integers. Blank text alone no
   longer counts toward API coverage. Stored records and imports now agree
   on rejecting explicitly blank API definition hashes.
@@ -34,6 +38,10 @@
 - Saving or reading a manual grade must preserve its decimal value. The same
   check applies to manual thresholds and maxima in study definitions and task
   packs. Grade imports now stop if any existing grade is unreadable.
+
+- Numeric scoring targets and tolerances must preserve their decimal value in
+  study definitions, task packs and saved plans. A rounded boundary can no
+  longer turn a wrong answer into a pass or hide a changed registration.
 
 - Median differences now use the same bootstrap comparison in both directions.
   Swapping the groups negates the estimate and reverses the bounds. A report

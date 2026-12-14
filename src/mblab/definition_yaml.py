@@ -9,7 +9,7 @@ from typing import Any
 import yaml
 
 from mblab.errors import StudyError
-from mblab.schema import check_grade_number
+from mblab.schema import check_grade_number, scoring_number_fields
 
 
 def _decimal_text(text: str) -> str:
@@ -17,13 +17,14 @@ def _decimal_text(text: str) -> str:
     if ":" not in text:
         return text
     whole, _, fraction = text.partition(".")
+    sign = "-" if whole.startswith("-") else ""
     total = 0
     try:
-        for digit in whole.replace("_", "").split(":"):
+        for digit in whole.lstrip("+-").replace("_", "").split(":"):
             total = total * 60 + int(digit)
     except ValueError:
         raise ValueError("invalid base-60 number") from None
-    return f"{total}.{fraction}"
+    return f"{sign}{total}.{fraction}"
 
 
 class _DefinitionLoader(yaml.SafeLoader):
@@ -35,18 +36,27 @@ class _DefinitionLoader(yaml.SafeLoader):
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
         data = super().construct_mapping(node, deep=deep)
-        if data.get("method") == "manual":
-            # SafeLoader flattens merges first, with the winning override last.
-            sources = {self.construct_object(k): v for k, v in node.value}
-            for field in ("max_points", "pass_threshold"):
-                if isinstance(data.get(field), float):
-                    scalar = sources[field]
-                    try:
-                        check_grade_number(_decimal_text(scalar.value), data[field])
-                    except ValueError as exc:
-                        raise StudyError(
-                            f"{field} at line {scalar.start_mark.line + 1}: {exc}"
-                        ) from None
+        fields = scoring_number_fields(data.get("method"))
+        if not fields:
+            return data
+        # SafeLoader flattens merges first, with the winning override last.
+        sources = {self.construct_object(k): v for k, v in node.value}
+        for field in fields:
+            source = sources.get(field)
+            # Lists may still be empty while their child nodes await construction.
+            items = source.value if isinstance(source, yaml.SequenceNode) else [source]
+            for scalar in items:
+                if (
+                    not isinstance(scalar, yaml.ScalarNode)
+                    or scalar.tag != "tag:yaml.org,2002:float"
+                ):
+                    continue
+                try:
+                    check_grade_number(_decimal_text(scalar.value), self.construct_object(scalar))
+                except ValueError as exc:
+                    raise StudyError(
+                        f"{field} at line {scalar.start_mark.line + 1}: {exc}"
+                    ) from None
         return data
 
     def construct_object(self, node: yaml.Node, deep: bool = False) -> Any:

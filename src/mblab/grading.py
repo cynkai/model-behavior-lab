@@ -247,14 +247,17 @@ def import_blind_sheet(
         if not isinstance(task.scoring, ManualScoring):
             result.errors.append(f"row {number}: task {task.id} is not manually graded")
             continue
-        if sheet_id is not None:
-            changed_field = _material_difference(row, grading_material(task, task.scoring, record))
-            if changed_field is not None:
-                result.errors.append(
-                    f"row {number}: {changed_field} does not match the current study. "
-                    "Export a fresh sheet to grade a changed response or rubric"
-                )
-                continue
+        expected = grading_material(task, task.scoring, record)
+        if sheet_id is None:
+            # Legacy sheets can omit material columns. Check every column they do carry.
+            expected = {name: value for name, value in expected.items() if name in row}
+        changed_field = _material_difference(row, expected)
+        if changed_field is not None:
+            result.errors.append(
+                f"row {number}: {changed_field} does not match the current study. "
+                "Export a fresh sheet to grade a changed response or rubric"
+            )
+            continue
         grader = (row.get("grader_id") or "").strip() or (grader_id or "").strip()
         if not grader:
             result.errors.append(f"row {number}: grader_id missing (column or --grader)")

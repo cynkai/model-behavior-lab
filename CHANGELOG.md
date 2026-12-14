@@ -19,6 +19,10 @@
 
 ### Fixes
 
+- Collection order requires an intact plan. Rate and interval labels distinguish
+  near-zero and near-perfect outcomes from exact endpoints. API token summaries
+  preserve fractional medians and quartiles in tables, claims and comparisons.
+
 - Generated entry sheets now flag populated columns with unknown names before
   skipping blank rows. Signed and scientific measurements and grades use the
   same decimal-comma ambiguity checks as plain numbers.

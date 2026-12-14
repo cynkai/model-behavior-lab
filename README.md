@@ -855,6 +855,11 @@ The full write-up is [docs/methodology.md](docs/methodology.md).
   across tasks cannot tilt a comparison); percentile bootstrap (seeded) for differences
   of medians. Reversing a median comparison reverses the sign and the interval
   bounds, so both directions agree on whether the interval includes zero.
+  Summaries, dashboard median markers and comparisons use the same middle-pair
+  average. Durations below 0.05 seconds keep extra digits to distinguish them
+  from a measured zero. If a nonzero relative position is too small to store,
+  the analysis leaves it unavailable. A lost value in the bootstrap draws
+  suppresses the interval while keeping a usable point estimate.
   For proportions, the counts and minimum of 5 observations per group
   use only tasks with eligible observations in every condition being compared. An
   override assessment uses the tasks shared with both references. Intervals assume

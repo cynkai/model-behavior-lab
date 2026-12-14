@@ -89,6 +89,35 @@ def test_latency_chart_keeps_zero_second_responses(tmp_path):
     results.loc[rows, "latency_seconds"] = 0.0
     chart = charts.latency_chart(results, a.conditions, method, None)
     spec = chart.to_dict()
-    values = next(iter(spec["datasets"].values()))
+    values = spec["datasets"][spec["layer"][0]["data"]["name"]]
     assert sum(1 for v in values if v["latency_seconds"] == 0) == 3
     assert spec["layer"][0]["encoding"]["x"]["scale"]["type"] == "symlog"
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_latency_chart_keeps_small_measurements_and_median_visible(demo_analysis, mode):
+    a = demo_analysis
+    rows = a.results.loc[~a.results["excluded"]].iloc[:3].copy()
+    rows["condition_id"] = "A"
+    rows["latency_method"] = "manual_stopwatch"
+    rows["latency_seconds"] = [-0.0, 0.001, 0.002]
+    spec = charts.latency_chart(rows, a.conditions, "manual_stopwatch", mode).to_dict()
+    axis = spec["layer"][0]["encoding"]["x"]["axis"]
+    assert axis["values"] == [0.0, 0.002]
+    svg = vlc.vegalite_to_svg(spec, vl_version=vlc.get_vegalite_versions()[-1])
+    assert "Seconds: 0.002" in svg
+    assert "Median seconds: 0.001" in svg
+    dots = spec["datasets"][spec["layer"][0]["data"]["name"]]
+    assert [dot["seconds_text"] for dot in dots] == ["0.0", "0.001", "0.002"]
+
+
+def test_latency_tick_uses_the_comparison_median_for_a_subnormal_pair(demo_analysis):
+    a = demo_analysis
+    rows = a.results.loc[~a.results["excluded"]].iloc[:2].copy()
+    rows["condition_id"] = "A"
+    rows["latency_method"] = "manual_stopwatch"
+    rows["latency_seconds"] = [5e-324, 1e-323]
+    spec = charts.latency_chart(rows, a.conditions, "manual_stopwatch", "light").to_dict()
+    (tick,) = spec["datasets"][spec["layer"][1]["data"]["name"]]
+    assert tick["n"] == 2
+    assert tick["median"] == float(tick["seconds_text"]) == 1e-323

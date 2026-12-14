@@ -18,7 +18,8 @@ import altair as alt
 import pandas as pd
 
 from mblab.analysis import LABEL_CLASS_TEXT, LABEL_CLASSES, OUTCOMES
-from mblab.formatting import confidence_label
+from mblab.formatting import confidence_label, seconds_number
+from mblab.stats import describe
 
 FONT = "system-ui, -apple-system, 'Segoe UI', sans-serif"
 THEMES: dict[str, dict] = {
@@ -176,25 +177,36 @@ def latency_chart(
     t = theme(mode)
     if method is None or results.empty:
         return None
-    data = results[
+    data = results.loc[
         (~results["excluded"])
         & (results["latency_method"] == method)
-        & results["latency_seconds"].notna()
+        & results["latency_seconds"].notna(),
+        ["condition_id", "task_id", "run_id", "latency_seconds"],
     ].copy()
     if data.empty:
         return None
     labels = condition_axis_labels(conditions)
     data["condition"] = data["condition_id"].map(labels)
     data["jitter"] = data["run_id"].map(_jitter)
+    data["seconds_text"] = data["latency_seconds"].map(seconds_number)
+    # Use the report's middle-pair rounding even when the renderer would
+    # interpolate between the two central observations differently.
+    summary = (
+        data.groupby("condition", sort=False)["latency_seconds"]
+        .agg(n="size", median=lambda values: describe(values.tolist())["median"])
+        .reset_index()
+    )
+    summary["seconds_text"] = summary["median"].map(seconds_number)
     order = [labels[c] for c in conditions["condition_id"]]
     y = alt.Y("condition:N", sort=order, title=None, axis=alt.Axis(grid=False, labelLimit=260))
     lo, hi = float(data["latency_seconds"].min()), float(data["latency_seconds"].max())
     ticks = ([0] if lo == 0 else []) + [v for v in LOG_TICKS if lo / 1.5 <= v <= hi * 1.5]
-    ticks = ticks or [lo, hi]
+    if hi < 1 or not ticks:
+        ticks = [lo] if lo == hi else [lo, hi]
     x = alt.X(
         "latency_seconds:Q",
         scale=alt.Scale(type="symlog", constant=1),
-        axis=alt.Axis(values=ticks, format="~s"),
+        axis=alt.Axis(values=ticks, format="~g" if hi < 1 else "~s"),
         title=f"Seconds (log scale) — {method.replace('_', ' ')}"
         + ("" if method == "client_timer" else ", low precision"),
     )
@@ -210,20 +222,20 @@ def latency_chart(
             tooltip=[
                 alt.Tooltip("run_id:N", title="Run"),
                 alt.Tooltip("task_id:N", title="Task"),
-                alt.Tooltip("latency_seconds:Q", title="Seconds", format=".1f"),
+                alt.Tooltip("seconds_text:N", title="Seconds"),
             ],
         )
     )
     medians = (
-        alt.Chart(data)
+        alt.Chart(summary)
         .mark_tick(color=t["ink"], thickness=2, size=26)
         .encode(
-            x=alt.X("median(latency_seconds):Q"),
+            x=alt.X("median:Q"),
             y=y,
             tooltip=[
                 alt.Tooltip("condition:N", title="Condition"),
-                alt.Tooltip("median(latency_seconds):Q", title="Median seconds", format=".1f"),
-                alt.Tooltip("count():Q", title="n"),
+                alt.Tooltip("seconds_text:N", title="Median seconds"),
+                alt.Tooltip("n:Q", title="n"),
             ],
         )
     )

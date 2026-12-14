@@ -15,6 +15,10 @@
 
 ### Fixes
 
+- Response time summaries and chart markers use the same median as comparisons.
+  Small positive times stay visible. Nonzero relative positions that underflow
+  are withheld, and usable estimates survive when only the bounds are unavailable.
+
 - Record replacements check both destinations during preview and save.
   They publish an exact backup before replacing the ledger and stop if a
   link or directory would redirect the write. Grade imports and the API

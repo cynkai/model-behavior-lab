@@ -42,6 +42,7 @@ from mblab.study import (
     StudyError,
     append_json_object,
     append_jsonl,
+    check_ledger_destinations,
     held_token_count,
     read_unrecorded_log,
     write_lock,
@@ -57,6 +58,11 @@ _KEY_PATTERN = re.compile(r"\bsk-[A-Za-z0-9_*-]{8,}")
 
 
 # -- requests ----------------------------------------------------------------------
+
+
+def _check_log_destinations(study: Study) -> None:
+    check_ledger_destinations(study.records_path)
+    check_ledger_destinations(study.root / UNRECORDED_FILE)
 
 
 def check_api_study(study: Study) -> RunPlan:
@@ -81,6 +87,7 @@ def check_api_study(study: Study) -> RunPlan:
             f"study files have unreadable lines ({where}); fix them first (`mblab validate`) "
             "so no run is sent, and billed, twice"
         )
+    _check_log_destinations(study)
     graded_without_records = {grade.run_id for grade in study.grades} - study.recorded_run_ids()
     orphaned = [run.run_id for run in plan.runs if run.run_id in graded_without_records]
     if orphaned:
@@ -217,7 +224,7 @@ def _log_unrecorded(root: Path, run: PlannedRun, response: Any, reason: str) -> 
     }
     try:
         append_json_object(root / UNRECORDED_FILE, entry)
-    except (OSError, UnicodeError):
+    except (OSError, UnicodeError, StudyError):
         raise StudyError(
             f"Could not confirm the hold for {run.run_id} in {UNRECORDED_FILE}. Check provider "
             f"activity, records.jsonl and {UNRECORDED_FILE} before sending again. A retry may "
@@ -475,6 +482,7 @@ def send_runs(
                     wait = min_interval - (clock() - last_start)
                     if wait > 0:
                         sleep(wait)
+                _check_log_destinations(study)
                 last_start = clock()
                 sent_at = datetime.now().astimezone()
                 started = time.perf_counter()
@@ -557,7 +565,7 @@ def send_runs(
                     return result
                 try:
                     append_jsonl(study.records_path, [record])
-                except (OSError, UnicodeError, PydanticSerializationError) as exc:
+                except (OSError, UnicodeError, PydanticSerializationError, StudyError) as exc:
                     reason = f"could not confirm the write to {study.records_path.name} ({type(exc).__name__})"
                     _log_unrecorded(study.root, run, response, reason)
                     result.stopped_at = run

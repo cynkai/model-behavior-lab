@@ -78,6 +78,28 @@ def test_cli_reserves_absent_evidence_paths(study_dir, command, name):
     assert not target.exists()
 
 
+@pytest.mark.parametrize(
+    "command",
+    [("report", "--out"), ("manifest", "--out"), ("grade", "export", "--out-dir")],
+)
+def test_output_cannot_create_an_input_directory_before_dot_dot(manual_study, command):
+    missing = manual_study / "grades.jsonl"
+    target = missing / "nested" / ".." / ".." / "artifact"
+    result = invoke(command, manual_study, target)
+    assert result.exit_code == 2 and "grades.jsonl" in result.output
+    assert not missing.exists() and not (manual_study / "artifact").exists()
+    assert Study.load(manual_study).grades == []
+
+
+def test_safe_relative_output_remains_available(study_dir):
+    reports = study_dir / "reports"
+    reports.mkdir()
+    target = reports / ".." / "inputs.json"
+    result = invoke(("manifest", "--out"), study_dir, target)
+    assert result.exit_code == 0, result.output
+    assert (study_dir / "inputs.json").is_file()
+
+
 @pytest.mark.parametrize("command", COMMANDS)
 @pytest.mark.parametrize("alias", ["symlink", "hardlink", "directory", "relative"])
 def test_cli_refuses_evidence_aliases(study_dir, tmp_path, monkeypatch, command, alias):

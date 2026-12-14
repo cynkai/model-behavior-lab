@@ -483,6 +483,50 @@ def test_key_is_never_written_or_echoed(api_study, fake):
             assert FAKE_KEY not in path.read_text(encoding="utf-8"), path
 
 
+@pytest.mark.parametrize("filename", ["records.jsonl", "api-unrecorded.jsonl"])
+def test_linked_ledgers_block_api_preview_and_send(api_study, fake, filename):
+    study = Study.load(api_study)
+    runs = api_runner.check_api_study(study).runs[:1]
+    external = api_study.parent / "external.jsonl"
+    (api_study / filename).symlink_to(external)
+
+    preview = runner.invoke(app, ["run-api", "-s", str(api_study), "--dry-run"], env=ENV)
+    assert preview.exit_code == 2 and filename in preview.output
+    with pytest.raises(StudyError, match="regular file"):
+        api_runner.send_runs(study, runs, client=fake.client, sdk=fake.module, min_interval=0)
+    assert not external.exists() and not fake.client.calls
+
+
+def test_record_link_appearing_during_request_holds_the_response(api_study, fake, monkeypatch):
+    external = api_study.parent / "external.jsonl"
+    create = fake.client.responses.create
+
+    def respond(**kwargs):
+        response = create(**kwargs)
+        (api_study / "records.jsonl").symlink_to(external)
+        return response
+
+    monkeypatch.setattr(fake.client.responses, "create", respond)
+    result = _send(api_study, fake, limit=2)
+    assert not external.exists() and len(fake.client.calls) == 1
+    assert not result.recorded and result.stopped_at is not None
+    (held,) = api_runner.read_unrecorded(api_study)
+    assert held["run_id"] == result.stopped_at.run_id
+
+
+def test_hold_link_appearing_between_requests_stops_the_next_send(api_study, fake):
+    external = api_study.parent / "external.jsonl"
+
+    def after_record(_outcome):
+        if len(fake.client.calls) == 1:
+            (api_study / api_runner.UNRECORDED_FILE).symlink_to(external)
+
+    with pytest.raises(StudyError, match="regular file"):
+        _send(api_study, fake, limit=2, min_interval=0, on_record=after_record)
+    assert len(fake.client.calls) == 1 and not external.exists()
+    assert len(Study.load(api_study).records) == 1
+
+
 def test_corrupt_registration_blocks_preview_and_send(api_study, fake):
     study = Study.load(api_study)
     plan = study.require_plan()

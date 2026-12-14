@@ -45,6 +45,7 @@ from mblab.study import (
     StudyError,
     append_jsonl,
     atomic_output_path,
+    check_ledger_destinations,
     format_validation_error,
     load_definition,
     load_model_lines,
@@ -636,6 +637,7 @@ def merge_records(
                     "Duplicate API response ID among included observations for incoming runs "
                     f"{', '.join(sorted(collisions))}. Check the source records. Nothing was imported."
                 )
+        check_ledger_destinations(path, backup=bool(replacements))
         _check_graded_material(study.grades_path, originals, incoming)
         if dry_run:
             return result

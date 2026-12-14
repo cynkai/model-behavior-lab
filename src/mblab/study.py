@@ -447,8 +447,8 @@ def load_plan(path: Path) -> RunPlan | None:
         raise StudyError(f"{path}: not valid JSON: {exc}") from None
 
 
-def save_plan(plan: RunPlan, path: Path) -> None:
-    atomic_write_text(path, plan.model_dump_json(indent=2) + "\n")
+def save_plan(plan: RunPlan, path: Path, *, overwrite: bool = True) -> None:
+    atomic_write_text(path, plan.model_dump_json(indent=2) + "\n", overwrite=overwrite)
 
 
 # -- JSON lines --------------------------------------------------------------------

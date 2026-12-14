@@ -343,9 +343,10 @@ def init(
                     raise StudyError(
                         "Task packs require a fresh or unplanned study without records or grades."
                     )
-            if target.exists() and not force:
-                raise StudyError(f"{target} already exists (use --force to overwrite)")
-            atomic_write_text(target, text)
+            try:
+                atomic_write_text(target, text, overwrite=force)
+            except FileExistsError:
+                raise StudyError(f"{target} already exists (use --force to overwrite)") from None
     except OSError as exc:
         raise StudyError(f"Could not initialize {directory}: {exc}") from None
     console.print(f"Created {target}")
@@ -493,11 +494,12 @@ def plan(
     with write_lock(study, "plan"):
         current = Study.load(study)
         definition = current.definition
+        conflict = (
+            f"{plan_path} already exists. Regenerating can change the run order; "
+            "use --force only if that is intended."
+        )
         if current.plan is not None and not force:
-            raise StudyError(
-                f"{plan_path} already exists. Regenerating can change the run order; "
-                "use --force only if that is intended."
-            )
+            raise StudyError(conflict)
         if current.records or current.grades or current.unrecorded_attempts or current.load_errors:
             raise StudyError(
                 "Data is already recorded in the study's records, grades or API attempt log. "
@@ -505,7 +507,12 @@ def plan(
                 "Start a new study directory to register a different plan."
             )
         new_plan = generate_plan(definition, seed=seed)
-        save_plan(new_plan, plan_path)
+        try:
+            save_plan(new_plan, plan_path, overwrite=force)
+        except FileExistsError:
+            raise StudyError(conflict) from None
+        except OSError as exc:
+            raise StudyError(f"Could not write {plan_path}: {exc}") from None
     console.print(
         f"Wrote {plan_path}: {len(new_plan.runs)} runs = {len(definition.conditions)} conditions "
         f"x {len(definition.tasks)} tasks x {definition.repetitions} repetitions "

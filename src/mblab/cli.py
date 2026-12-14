@@ -873,6 +873,7 @@ def run_api(
     Reads the key from OPENAI_API_KEY only and never stores it. Each request is billed by
     the provider. Runs that already have a record are skipped, so re-running resumes.
     """
+    api_runner.check_min_interval(min_interval)
     s = Study.load(study)
     plan_ = api_runner.check_api_study(s)
     d = s.definition
@@ -2104,7 +2105,7 @@ def grade_agreement(study: StudyOpt = Path(".")) -> None:
     if not summaries:
         console.print("This study has no manually scored tasks.")
         return
-    table = Table(
+    table = _comparison_table(
         "Task", "Eligible", "Graded", "2+ graders", "Pairs", "Same points", "Same decision"
     )
     for task in summaries:

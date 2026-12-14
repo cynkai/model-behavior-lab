@@ -17,6 +17,7 @@ import io
 import json
 import os
 import random
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
@@ -38,6 +39,9 @@ from mblab.study import (
     check_output_path,
     write_lock,
 )
+
+# The opaque ID distinguishes a missing plan hash from a pre-binding export.
+_PLAN_BOUND_PREFIX = "sheet-v2-"
 
 SHEET_COLUMNS = [
     "grading_id",
@@ -71,7 +75,7 @@ def export_blind_sheet(
     out_dir = out_dir or study.root / GRADING_DIR
     sheet = out_dir / "blind-sheet.csv"
     key = out_dir / "blind-key.json"
-    sheet_id = f"sheet-{uuid4().hex}"
+    sheet_id = f"{_PLAN_BOUND_PREFIX}{uuid4().hex}"
     entries: dict[str, str] = {}
     # UTF-8 with a byte-order mark, so graders' spreadsheet apps read the text correctly.
     # Cells go through to_cell: a response such as "=HYPERLINK(...)" or "- item" is shown
@@ -99,6 +103,7 @@ def export_blind_sheet(
         json.dumps(
             {
                 "experiment_id": study.definition.experiment_id,
+                "plan_sha256": plan.sha256(),
                 "created_at": datetime.now().astimezone().isoformat(),
                 "sheet": sheet.name,
                 "sheet_id": sheet_id,
@@ -168,6 +173,14 @@ def _load_blind_key(study: Study, key: Path) -> tuple[str | None, dict[str, str]
         raise StudyError(f"invalid grading key {key}")
     if data.get("experiment_id") != study.definition.experiment_id:
         raise StudyError("grading key belongs to a different experiment")
+    if len(set(entries.values())) != len(entries):
+        raise StudyError("invalid grading key: multiple grading IDs refer to the same run")
+    if "plan_sha256" in data or (sheet_id and sheet_id.startswith(_PLAN_BOUND_PREFIX)):
+        digest = data.get("plan_sha256")
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise StudyError("invalid grading key: missing or invalid plan_sha256")
+        if digest != study.require_plan().sha256():
+            raise StudyError("grading key belongs to a different run plan")
     return sheet_id, entries, literal_grader_fields
 
 

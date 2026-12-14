@@ -69,6 +69,28 @@ def test_grade_roundtrip_feeds_the_analysis(manual_study):
     assert len(again.errors) == 5 and "already graded" in again.errors[0]
 
 
+@pytest.mark.parametrize("width", [48, 80])
+def test_agreement_keeps_long_task_ids_distinct(manual_study, width):
+    study = Study.load(manual_study)
+    definition = study.definition
+    names = [f"comprehension_instruction_following_{i}" for i in (0, 1)]
+    source = definition.tasks.pop()
+    definition.tasks.extend(source.model_copy(update={"id": name}) for name in names)
+    (manual_study / "experiment.yaml").write_text(definition.model_dump_json(), encoding="utf-8")
+    study.records_path.unlink()
+    study.plan_path.unlink()
+    result = CliRunner().invoke(
+        app,
+        ["grade", "agreement", "-s", str(manual_study)],
+        env={"COLUMNS": str(width), "NO_COLOR": "1"},
+    )
+    assert result.exit_code == 0, result.output
+    first_column = "".join(
+        row.split("│")[1].strip() for row in result.output.splitlines() if row.startswith("│")
+    )
+    assert first_column == "".join(names), result.output
+
+
 def test_agreement_command_after_two_blind_imports(manual_study, tmp_path):
     runner = CliRunner()
     study_args = ["-s", str(manual_study)]

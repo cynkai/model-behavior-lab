@@ -43,7 +43,7 @@ from mblab.benchmark import (
 )
 from mblab.benchmark_results import benchmark_results
 from mblab.clipboard import copy_text, paste_text
-from mblab.comparison import compare_studies
+from mblab.comparison import StudyComparison, compare_studies
 from mblab.costs import estimate_costs
 from mblab.csvcells import to_cell
 from mblab.dataset_plugins import build_dataset_pack, list_dataset_plugins
@@ -85,7 +85,7 @@ from mblab.records import (
     parse_decimal,
     unplaced_records,
 )
-from mblab.replications import summarize_replications
+from mblab.replications import ReplicationSummary, summarize_replications
 from mblab.report import compare_reports, render_report, saved_report_text, stable_report_inputs
 from mblab.schema import AnalysisPlan, PlannedRun, RunPlan, RunRecord
 from mblab.stats import Interval
@@ -147,6 +147,13 @@ ConfidenceOpt = Annotated[
     str | None,
     typer.Option(
         metavar="FLOAT", help="Confidence level from 0.8 to 0.995 (default: experiment.yaml)."
+    ),
+]
+SharedTasksOpt = Annotated[
+    bool,
+    typer.Option(
+        "--shared-tasks",
+        help="Also show equally weighted rates for tasks with eligible runs in every study.",
     ),
 ]
 TemplateOpt = Annotated[
@@ -1373,6 +1380,41 @@ def _load_labeled_study(path: Path, label: str) -> Study:
         raise StudyError(f"{label} could not be loaded. {exc}") from None
 
 
+def _print_shared_tasks(result: StudyComparison | ReplicationSummary) -> None:
+    compact = console.width < 46
+    table = Table(
+        title="Rates on shared tasks",
+        padding=(0, 0) if console.width < 58 else (0, 1),
+    )
+    for label in ("Cond" if compact else "Condition", "Study", "Metric", "Tasks", "Runs", "Rate"):
+        table.add_column(label, overflow="fold")
+    for condition in result["conditions"]:
+        shared = condition["shared_tasks"]
+        for metric, data in (
+            ("Accuracy", shared["accuracy"]),
+            ("Success" if compact else "Task success", shared["success_rate"]),
+        ):
+            for study in data["studies"]:
+                index = study["study_index"]
+                table.add_row(
+                    Text(condition["condition_id"]),
+                    ("Left", "Right")[index - 1] if "left" in result else str(index),
+                    metric,
+                    f"{len(data['task_ids'])}/{result['total_tasks']}",
+                    str(study["eligible_runs"]),
+                    pct(study["rate"]),
+                )
+        table.add_section()
+    console.print(table)
+    console.print(
+        "Tasks show shared / total for each condition and metric. Runs count eligible attempts "
+        "on those tasks. Each study gives equal weight to tasks with eligible runs in every "
+        "study. A dash means no shared tasks. These descriptive rates do not pool runs across "
+        "studies or test differences.",
+        soft_wrap=False,
+    )
+
+
 @app.command("compare")
 @_errors
 def compare_cmd(
@@ -1381,10 +1423,13 @@ def compare_cmd(
     json_output: Annotated[
         bool, typer.Option("--json", help="Print the comparison as JSON.")
     ] = False,
+    shared_tasks: SharedTasksOpt = False,
 ) -> None:
     """Compare two manual client studies with matching tasks and conditions."""
     result = compare_studies(
-        _load_labeled_study(left, "Left study"), _load_labeled_study(right, "Right study")
+        _load_labeled_study(left, "Left study"),
+        _load_labeled_study(right, "Right study"),
+        shared_tasks=shared_tasks,
     )
     if json_output:
         typer.echo(dump_json(result), nl=False)
@@ -1453,6 +1498,8 @@ def compare_cmd(
         "Each rate describes its recorded sample. Coverage, collection conditions and client "
         "versions can differ between studies."
     )
+    if shared_tasks:
+        _print_shared_tasks(result)
 
 
 @app.command("replications")
@@ -1464,6 +1511,7 @@ def replications_cmd(
     json_output: Annotated[
         bool, typer.Option("--json", help="Print the study counts and rate summaries as JSON.")
     ] = False,
+    shared_tasks: SharedTasksOpt = False,
 ) -> None:
     """Summarize the distribution of condition rates across compatible studies."""
     studies = []
@@ -1474,7 +1522,7 @@ def replications_cmd(
             raise StudyError(
                 f"Study {index} could not be loaded. Run mblab validate on that directory."
             ) from None
-    result = summarize_replications(studies)
+    result = summarize_replications(studies, shared_tasks=shared_tasks)
     if json_output:
         typer.echo(dump_json(result), nl=False)
         return
@@ -1531,6 +1579,8 @@ def replications_cmd(
         "Each study with a defined rate contributes one value per metric. "
         "Independence of collection is unverified. Task coverage, dates and client versions may differ."
     )
+    if shared_tasks:
+        _print_shared_tasks(result)
 
 
 def _version_label(version: str | None) -> str:

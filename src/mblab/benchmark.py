@@ -75,6 +75,7 @@ from mblab.schema import (
     VersionedModel,
     _drop_unset,
     condition_problems,
+    normalize_label,
 )
 from mblab.scoring import extract_answer, parse_single_decimal, strip_markdown_edges
 from mblab.study import (
@@ -230,9 +231,21 @@ class BenchmarkDefinition(VersionedModel):
                 return cond
         raise KeyError(condition_id)
 
+    def unused_label(self, preferred: str, fallback: str) -> str:
+        """Keep generated captions distinct from the client's verbatim selections."""
+        labels = {normalize_label(opt.label) for opt in self.selection_options}
+        if normalize_label(preferred) not in labels:
+            return preferred
+        title = fallback
+        index = 2
+        while normalize_label(title) in labels:
+            title = f"{fallback} ({index})"
+            index += 1
+        return title
+
     def option_label(self, option_id: str | None) -> str:
         if option_id is None:
-            return "none"
+            return self.unused_label("none", "no per-message selection")
         for opt in self.selection_options:
             if opt.id == option_id:
                 return opt.label
@@ -345,6 +358,7 @@ def run_problems(definition: BenchmarkDefinition, runs: list[BenchmarkRun]) -> l
     verifier = VERIFIERS[definition.task.verifier]
     run_ids: set[str] = set()
     repetitions: dict[tuple[str, int], str] = {}
+    positions: dict[tuple[str, int], str] = {}
     for run in runs:
         where = f"run '{run.run_id}'"
         if run.benchmark_id != definition.benchmark_id:
@@ -352,6 +366,15 @@ def run_problems(definition: BenchmarkDefinition, runs: list[BenchmarkRun]) -> l
         if run.run_id in run_ids:
             problems.append(f"duplicate run id '{run.run_id}'")
         run_ids.add(run.run_id)
+        if run.run_order is not None:
+            position = (run.batch, run.run_order)
+            if position in positions:
+                problems.append(
+                    f"runs '{positions[position]}' and '{run.run_id}' both claim "
+                    f"run_order {run.run_order} in batch '{run.batch}'"
+                )
+            else:
+                positions[position] = run.run_id
         try:
             cond = definition.condition(run.condition_id)
         except KeyError:
@@ -949,12 +972,13 @@ def runs_frame(ev: Evaluation) -> pd.DataFrame:
 def selection_grid(ev: Evaluation) -> pd.DataFrame:
     """Rows: default selection; columns: per-message selection; cells: condition and outcome."""
     d = ev.definition
-    columns = ["none"] + [o.label for o in d.selection_options]
+    used = {cond.message_override for cond in d.conditions}
+    keys = [key for key in (None, *(opt.id for opt in d.selection_options)) if key in used]
+    columns = [d.unused_label("default selection", "default selection (rows)")]
+    columns.extend(d.option_label(key) for key in keys)
     rows = []
     for opt in d.selection_options:
-        row: dict[str, str] = {"default selection": opt.label}
-        for col in columns:
-            row[col] = ""
+        cells: dict[str | None, str] = {}
         for cond in d.conditions:
             if cond.model_selection != opt.id:
                 continue
@@ -964,11 +988,9 @@ def selection_grid(ev: Evaluation) -> pd.DataFrame:
                 cell += f" (count {_counts_text(results)})"
             else:
                 cell = f"{cond.id}: not run"
-            row[d.option_label(cond.message_override)] = cell
-        rows.append(row)
-    frame = pd.DataFrame(rows)
-    used = [c for c in columns if (frame[c] != "").any()]
-    return frame[["default selection", *used]]
+            cells[cond.message_override] = cell
+        rows.append([opt.label, *(cells.get(key, "") for key in keys)])
+    return pd.DataFrame(rows, columns=columns)
 
 
 def breakdown_frame(ev: Evaluation) -> pd.DataFrame:
@@ -1176,7 +1198,7 @@ def render_report(ev: Evaluation, spec: ReportSpec) -> str:
                 d.option_label(cond.model_selection),
                 d.option_label(cond.message_override)
                 if cond.message_override
-                else "none (normal send)",
+                else d.unused_label("none (normal send)", "no per-message selection"),
                 cond.role,
                 len(ev.of_condition(cond.id)),
             ]

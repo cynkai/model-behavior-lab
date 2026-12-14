@@ -2350,10 +2350,10 @@ def benchmark_show(
         f"Ground truth, computed by checking every order: {truth.count} valid orders; the first "
         f"is {truth.lexicographic_first}; by first task {by_first}."
     )
-    table = Table(show_lines=False)
+    table = Table(padding=(0, 0) if console.width < 100 else (0, 1))
     for name in ("Run", "Default", "Per-message", "Count", "Exact count", "First order",
                  "Second order", "Full success", "Error"):  # fmt: skip
-        table.add_column(name)
+        table.add_column(name, overflow="fold")
     for row in runs_frame(ev).itertuples():
         count = "—" if row.count_given is None else str(row.count_given)
         table.add_row(

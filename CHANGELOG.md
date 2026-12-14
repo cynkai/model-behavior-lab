@@ -413,6 +413,11 @@
 
 ### Task coverage in comparisons
 
+- `mblab compare` and `mblab replications` accept `--shared-tasks` to show
+  accuracy and task success with equal weight for each task observed for that
+  metric in every study. JSON includes the per-task counts for each study.
+  The option preserves the original summaries.
+
 - Pairwise proportion comparisons report the number of observations on shared tasks
   and apply the registered minimum to those counts. Override assessments use tasks
   observed in the condition and both references for every rate, difference, and position.

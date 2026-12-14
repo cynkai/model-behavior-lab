@@ -387,8 +387,8 @@ counts are zero and the share is undefined.
 
 ### Cross-study manual UI comparison
 
-`mblab compare LEFT RIGHT [--json]` reads two different study directories and displays separate
-condition summaries. `--json` prints structured JSON to stdout. The command writes no
+`mblab compare LEFT RIGHT [--shared-tasks] [--json]` reads two different study directories
+and displays separate condition summaries. `--json` prints structured JSON to stdout. The command writes no
 files and makes no service requests.
 
 Both definitions must use `manual_ui` for the same service. The platforms may match or
@@ -429,8 +429,8 @@ Keep the original study's plan, records, and grades in their original directory.
 
 ### Multi-study replication summaries
 
-`mblab replications STUDY STUDY… [--json]` applies the manual comparison protocol to
-each collection. Study numbers follow the argument order so separate directories can
+`mblab replications STUDY STUDY… [--shared-tasks] [--json]` applies the manual comparison
+protocol to each collection. Study numbers follow the argument order so separate directories can
 retain the same experiment ID. Each study has its own counts, exclusion decisions,
 per-task coverage and denominators, using the scoring rules described above.
 
@@ -450,6 +450,31 @@ retain both studies and give the number of matching included observations in
 `overlapping_included_records`. Edited copies can escape exact
 matching. Independence remains unverified, and the distribution reflects the tasks,
 platforms, accounts, and dates represented in the supplied collections.
+
+### Rates on shared tasks
+
+Use `--shared-tasks` with `compare` or `replications` when some tasks have more
+repetitions than others or collection is incomplete. The original summaries,
+including the replication median and range, stay unchanged.
+
+1. For each condition, find the tasks with a positive denominator in **every**
+   input study. Do this separately for accuracy and task success. For example,
+   a task with only refusals in one study can contribute to task success in all
+   studies while dropping out of the accuracy comparison.
+2. Within each study, divide correct responses by eligible runs for each shared
+   task. Average these fractions with equal weight per task. For instance,
+   3/3 and 0/1 give (1 + 0) / 2 = 50%, alongside the original 3/4 = 75%.
+3. Check the number of shared tasks against the total. Adding a study can change
+   the set for all earlier studies. Results describe that subset only. Differences
+   in collection conditions and uncertainty from few attempts still matter.
+
+With `--json`, each condition gains `shared_tasks.accuracy` and
+`shared_tasks.success_rate`. Each contains sorted `task_ids` and a `studies` list.
+The one-based `study_index` follows the command arguments. For each study,
+`correct_by_task` and `eligible_by_task` give the numerators and denominators,
+`eligible_runs` sums those denominators and `rate` is the mean of the per-task
+fractions. An empty intersection gives an empty task list and count maps, zero
+eligible runs and a null rate (a dash in the table).
 
 ### Client-version trends
 

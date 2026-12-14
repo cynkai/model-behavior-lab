@@ -993,6 +993,9 @@ def page_benchmark(root: Path) -> None:
         st.caption(f"model-behavior-lab {code_version().label()}")
     d = bench.definition
     st.title(md_text(d.title))
+    if d.documented_facts:
+        st.subheader("Documented facts")
+        _table(pd.DataFrame([f.model_dump(mode="json") for f in d.documented_facts]))
     if not chosen:
         st.info("Select a batch to view its results." if batches else "No runs recorded yet.")
         return

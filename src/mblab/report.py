@@ -50,6 +50,7 @@ from mblab.provenance import CodeVersion, code_version
 from mblab.schema import (
     AnalysisPlan,
     DateScoring,
+    DocumentedFact,
     ExactMatchScoring,
     ManualScoring,
     NumericScoring,
@@ -233,6 +234,19 @@ def _header(a: Analysis, now: datetime, code: CodeVersion) -> list[str]:
     return out
 
 
+def documented_facts_table(facts: Sequence[DocumentedFact]) -> str:
+    """Keep documentation sources and access dates together, apart from observed outcomes."""
+
+    def literal(value: str) -> str:
+        # md_table handles pipes and line breaks. Keep links and images as entered text.
+        return re.sub(r"([\\\[\]<>])", r"\\\1", value)
+
+    return md_table(
+        ["Statement", "Source", "Accessed"],
+        [[literal(f.statement), literal(f.source_url), f.accessed_on.isoformat()] for f in facts],
+    )
+
+
 def _research_and_hypotheses(a: Analysis) -> list[str]:
     d = a.definition
     out = ["## 1. Research question", ""]
@@ -250,15 +264,7 @@ def _research_and_hypotheses(a: Analysis) -> list[str]:
             out.append(f"  - Prediction: {p}")
     out += ["", "**Documented facts** (verified in official documentation):", ""]
     if d.documented_facts:
-        out.append(
-            md_table(
-                ["Statement", "Source", "Accessed"],
-                [
-                    [f.statement, f.source_url, f.accessed_on.isoformat()]
-                    for f in d.documented_facts
-                ],
-            )
-        )
+        out.append(documented_facts_table(d.documented_facts))
     else:
         out.append(
             "_None recorded. Nothing in this report should be read as a documented fact about "

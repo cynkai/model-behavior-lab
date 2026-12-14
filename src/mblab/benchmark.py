@@ -58,7 +58,7 @@ from mblab import task_ordering
 from mblab.analysis import _find_reference
 from mblab.definition_yaml import parse_yaml_mapping, read_yaml_text
 from mblab.formatting import pct
-from mblab.report import md_table, saved_report_text, stable_report_inputs
+from mblab.report import documented_facts_table, md_table, saved_report_text, stable_report_inputs
 from mblab.schema import (
     LATENCY_METHODS_BY_EXECUTION,
     BooleanFlag,
@@ -1130,9 +1130,10 @@ def render_report(ev: Evaluation, spec: ReportSpec) -> str:
         else "The hypotheses are stated, not tested: with this many runs the report only "
         "describes which pattern the outcomes match.",
         "",
-        "## Experimental Setup",
-        "",
     ]
+    if d.documented_facts:
+        out += ["## Documented facts", "", documented_facts_table(d.documented_facts), ""]
+    out += ["## Experimental Setup", ""]
     chat_counts = Counter(r.new_conversation for r in runs)
     if chat_counts[True] == n:
         chats = "a new chat for every run"

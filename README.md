@@ -464,6 +464,9 @@ Everything is a local file. There is no database and no server-side component.
 - **Damaged lines are never deleted.** A line that cannot be read stays exactly as it
   was, a rewrite keeps the previous file as `records.jsonl.bak`, and `mblab validate`
   reports the line so you can fix it.
+- **Keep input paths clear.** Outputs cannot use a study or benchmark input
+  as a directory, even with `..` later in the path. For example, use
+  `reports/summary.md` instead of `grades.jsonl/../summary.md`.
 - **Use each field once per mapping.** A repeated key in a study or benchmark YAML
   definition stops loading and reports its line and column. YAML anchors and explicit
   overrides of merged defaults still work. A repeated JSON key also invalidates a saved

@@ -15,6 +15,9 @@
 
 ### Fixes
 
+- Output paths can no longer create a directory in place of a study or benchmark
+  input before a later `..` brings the path back to its parent.
+
 - Older blind grading sheets now check all available material columns on
   scored rows. A changed answer or rubric stops the whole import, including
   preview and resume. Older sheets can still omit columns.

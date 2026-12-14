@@ -46,6 +46,16 @@ def test_stdout_hashes_raw_bytes_and_missing_runs(benchmark: Path) -> None:
     assert snapshot(benchmark) == before
 
 
+def test_manifest_does_not_create_runs_directory_before_dot_dot(benchmark: Path) -> None:
+    before = snapshot(benchmark)
+    target = benchmark / "runs.jsonl" / ".." / "out.json"
+    result = CliRunner().invoke(
+        app, ["benchmark", "manifest", str(benchmark), "--out", str(target)]
+    )
+    assert result.exit_code == 2 and "runs.jsonl" in result.output
+    assert snapshot(benchmark) == before
+
+
 def test_empty_runs_have_digest_instead_of_absence(benchmark: Path) -> None:
     (benchmark / "runs.jsonl").touch()
     before = snapshot(benchmark)

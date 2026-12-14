@@ -147,12 +147,17 @@ def check_output_path(
 ) -> Path:
     """Protect the lock and reserved files. The first reserved name is the definition."""
     target = path.resolve()
+    candidates = {target, *target.parents}
+    if ".." in path.parts:
+        # mkdir(parents=True) can create a missing input as a directory even
+        # when a subsequent ".." removes it from the resolved destination.
+        candidates.update(parent.resolve() for parent in path.parents)
     definition = root / reserved[0]
     case_insensitive = _same_file(definition.with_name(definition.name.upper()), definition)
     for name in (*reserved, LOCK_FILE):
         source = root / name
         resolved_source = source.resolve()
-        for candidate in (target, *target.parents):
+        for candidate in candidates:
             if (
                 candidate == resolved_source
                 or _same_file(candidate, source)

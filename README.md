@@ -677,7 +677,11 @@ mblab report -s api-study
   service tier, incomplete reason, and token usage (including reasoning tokens) into
   `api_reported` — exactly as returned; a value the API did not return stays empty.
   A run with any reported field counts toward API coverage, even when the response
-  status is missing. A reported zero counts as a measurement.
+  status is missing. Blank text alone does not count. A reported zero counts as a
+  measurement. Token counts must be nonnegative JSON integers. A boolean, quoted
+  number or decimal stops the import. If a saved row contains one of these values
+  or an explicitly blank API definition hash, validation identifies the unreadable
+  line. Check the original response before correcting it.
   When reported token counts conflict, such as 900 reasoning tokens within only
   20 output tokens, the response remains eligible for task scoring. Token summaries
   and cost estimates omit its usage. Per-run exports keep the reported counts and

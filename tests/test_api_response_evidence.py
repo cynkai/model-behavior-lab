@@ -228,6 +228,22 @@ def test_api_import_requires_at_least_one_reported_field(tmp_path):
     assert len(result.errors) == 1 and empty.run_id in result.errors[0]
 
 
+def test_whitespace_only_provider_fields_do_not_count_as_measurements(tmp_path):
+    study = study_with_ids(tmp_path, ["a", "b"])
+    blank, measured = study.records
+    blank.api_reported = ApiReported(model=" ", response_id="\t", reasoning_effort="\u3000")
+    measured.api_reported = ApiReported(model=" ", input_tokens=0, output_tokens=0)
+    path = tmp_path / "responses.json"
+    path.write_text("[" + blank.model_dump_json() + "," + measured.model_dump_json() + "]")
+    result = import_file(study, path)
+    assert result.records == [measured]
+    assert len(result.errors) == 1 and blank.run_id in result.errors[0]
+    analysis = analyze(study)
+    assert analysis.api.n_api_values.sum() == analysis.api.usage_n.sum() == 1
+    assert any(i.code == "missing_api_values" for i in analysis.validation.warnings)
+    assert blank.api_reported.model_dump()["response_id"] == "\t"
+
+
 def test_stored_status_conflict_is_invalid_for_performance_and_grading(tmp_path):
     study = study_with_ids(tmp_path, ["resp_unique", "resp_valid"], manual=True)
     invalid, valid = study.records

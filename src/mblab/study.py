@@ -485,7 +485,7 @@ def write_jsonl(path: Path, items: Iterable[BaseModel]) -> None:
     atomic_write_text(path, text)
 
 
-def check_record_destinations(path: Path, *, backup: bool) -> None:
+def check_ledger_destinations(path: Path, *, backup: bool = False) -> None:
     """Require an independent regular file or an unused name for each write."""
     targets = (path.with_name(path.name + ".bak"), path) if backup else (path,)
     for target in targets:
@@ -495,7 +495,8 @@ def check_record_destinations(path: Path, *, backup: bool) -> None:
                 if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                     raise StudyError(f"{target} must be a regular file without links.")
             # Another input may itself be a link to a destination, even an absent backup.
-            reserved = tuple(name for name in STUDY_INPUT_FILES if name != target.name)
+            inputs = (*STUDY_INPUT_FILES, f"{RECORDS_FILE}.bak")
+            reserved = tuple(name for name in inputs if name != target.name)
             check_output_path(path.parent, target, reserved=reserved)
         except (OSError, RuntimeError) as exc:
             raise StudyError(f"Could not check {target}: {exc}") from None
@@ -530,6 +531,8 @@ def rewrite_jsonl_lines(path: Path, lines: Sequence[bytes], backup: bool = True)
 
 def _append_lines(path: Path, payloads: Sequence[bytes]) -> None:
     """Append lines, first ending a last line that lacks its newline, then flush to disk."""
+    # The destination can change while a provider is processing a request.
+    check_ledger_destinations(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     needs_newline = False
     if path.exists() and path.stat().st_size > 0:

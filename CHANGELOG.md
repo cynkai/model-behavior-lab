@@ -17,7 +17,8 @@
 
 - Record replacements check both destinations during preview and save.
   They publish an exact backup before replacing the ledger and stop if a
-  link or directory would redirect the write.
+  link or directory would redirect the write. Grade imports and the API
+  runner check their log destinations before saving grades or sending requests.
 
 - Output paths can no longer create a directory in place of a study or benchmark
   input before a later `..` brings the path back to its parent.

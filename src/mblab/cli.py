@@ -103,6 +103,7 @@ from mblab.study import (
     atomic_write_bytes,
     atomic_write_text,
     available_templates,
+    check_ledger_destinations,
     check_output_path,
     dump_json,
     format_validation_error,
@@ -1942,8 +1943,10 @@ def grade_import(
             for err in result.errors:
                 err_console.print(f"[red]{escape(err)}[/]")  # errors quote file values
             raise StudyError(f"{len(result.errors)} invalid row(s); no grades were imported")
-        if result.grades and not dry_run:
-            append_jsonl(s.grades_path, result.grades)
+        if result.grades:
+            check_ledger_destinations(s.grades_path)
+            if not dry_run:
+                append_jsonl(s.grades_path, result.grades)
     action = "Would import" if dry_run else "Imported"
     console.print(
         f"{action} {len(result.grades)} grade(s); {result.skipped_blank} row(s) without points."

@@ -41,6 +41,19 @@ def save_first_grade(study: Study, sheet: Path, key: Path, rows: list[dict[str, 
     return Study.load(study.root)
 
 
+def test_linked_grades_block_preview_and_save(resume_sheet: ResumeSheet, tmp_path: Path) -> None:
+    study, sheet, _, rows = resume_sheet
+    write_sheet(sheet, rows)
+    external = tmp_path / "external.jsonl"
+    study.grades_path.symlink_to(external)
+    for options in (["--dry-run"], []):
+        result = CliRunner().invoke(
+            app, ["grade", "import", str(sheet), "-s", str(study.root), *options]
+        )
+        assert result.exit_code == 2 and "grades.jsonl" in result.output
+        assert not external.exists()
+
+
 def test_resume_completes_partial_sheet_and_exact_retry_preserves_ledger(
     resume_sheet: ResumeSheet,
 ) -> None:

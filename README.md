@@ -468,6 +468,8 @@ Everything is a local file. There is no database and no server-side component.
   checks both destinations, including during `import --dry-run --replace`.
   If either is linked to another file, inspect the link and restore an independent
   copy before retrying. The backup is published before the corrected records.
+  Grade imports also check the grade ledger. Before sending a request, the API
+  runner checks both `records.jsonl` and the held-attempt log `api-unrecorded.jsonl`.
 - **Keep input paths clear.** Outputs cannot use a study or benchmark input
   as a directory, even with `..` later in the path. For example, use
   `reports/summary.md` instead of `grades.jsonl/../summary.md`.

@@ -305,8 +305,9 @@ def test_accepts_compatible_order_metadata_and_sample_size_changes(
     assert [condition["condition_id"] for condition in result["conditions"]] == ["A", "B", "C", "D"]
 
 
+@pytest.mark.parametrize("shared_tasks", [False, True])
 def test_validates_and_analyzes_each_collection_once(
-    collections: list[Study], monkeypatch: pytest.MonkeyPatch
+    collections: list[Study], monkeypatch: pytest.MonkeyPatch, shared_tasks: bool
 ) -> None:
     # Given: instrument the real operations without replacing their behavior.
     validations: list[Path] = []
@@ -316,14 +317,16 @@ def test_validates_and_analyzes_each_collection_once(
         validations.append(study.root)
         return validate_manual_study(study, label)
 
-    def summarize(study: Study, report: ValidationReport) -> tuple[StudySummary, dict[str, Counts]]:
+    def summarize(
+        study: Study, report: ValidationReport, **kwargs
+    ) -> tuple[StudySummary, dict[str, Counts]]:
         analyses.append(study.root)
-        return summarize_study(study, report)
+        return summarize_study(study, report, **kwargs)
 
     monkeypatch.setattr(replications, "validate_manual_study", validate)
     monkeypatch.setattr(replications, "summarize_study", summarize)
     # When
-    summarize_replications(collections)
+    summarize_replications(collections, shared_tasks=shared_tasks)
     # Then
     assert validations == [study.root for study in collections]
     assert analyses == [study.root for study in collections]

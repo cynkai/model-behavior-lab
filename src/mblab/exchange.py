@@ -478,7 +478,7 @@ def import_file(
                         result.errors.append(f"line {number}: not valid JSON: {exc}")
         for number, item in items:
             try:
-                record = RunRecord.model_validate(item)
+                record = RunRecord.model_validate(item, context="json_import")
             except ValidationError as exc:
                 result.errors.append(f"item {number}: {format_validation_error(exc)}")
                 continue

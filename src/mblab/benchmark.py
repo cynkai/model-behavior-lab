@@ -46,10 +46,10 @@ from unicodedata import normalize
 
 import pandas as pd
 from pydantic import (
-    AwareDatetime,
     Field,
     SerializerFunctionWrapHandler,
     ValidationError,
+    field_validator,
     model_serializer,
     model_validator,
 )
@@ -60,6 +60,7 @@ from mblab.definition_yaml import parse_yaml_mapping, read_yaml_text
 from mblab.report import md_table, saved_report_text, stable_report_inputs
 from mblab.schema import (
     LATENCY_METHODS_BY_EXECUTION,
+    BooleanFlag,
     Condition,
     Difficulty,
     DocumentedFact,
@@ -69,6 +70,7 @@ from mblab.schema import (
     Identifier,
     LatencyMethod,
     SelectionOption,
+    StoredTimestamp,
     StrictModel,
     VersionedModel,
     _drop_unset,
@@ -286,7 +288,7 @@ class BenchmarkRun(VersionedModel):
     repetition: ExactInt = Field(ge=1)
     data_origin: Literal["observed"] = "observed"
     recorded_on: date
-    timestamp: AwareDatetime | None = Field(
+    timestamp: StoredTimestamp | None = Field(
         default=None, description="When the prompt was sent, with a UTC offset; null if unknown."
     )
     run_order: ExactInt | None = Field(
@@ -296,7 +298,7 @@ class BenchmarkRun(VersionedModel):
     device_model: str | None = None
     operating_system: str | None = None
     app_version: str | None = None
-    new_conversation: bool | None = None
+    new_conversation: BooleanFlag | None = None
     prompt_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     observed_model_label: str | None = Field(
         default=None, description="Model label the app displayed with the response, verbatim."
@@ -319,6 +321,15 @@ class BenchmarkRun(VersionedModel):
     )
     source: str = Field(min_length=1, description="How this record was made.")
     notes: str | None = None
+
+    @field_validator("recorded_on", mode="before")
+    @classmethod
+    def _recording_date(cls, value: object) -> object:
+        if type(value) is date or (
+            isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value)
+        ):
+            return value
+        raise ValueError("expected a YYYY-MM-DD date")
 
     @model_validator(mode="after")
     def _consistency(self) -> BenchmarkRun:

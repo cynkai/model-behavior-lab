@@ -55,11 +55,13 @@ def _checked_iso_parts(value: str) -> re.Match[str] | None:
     return matched
 
 
-def record_time_input(value: str) -> str | datetime:
-    """Allow explicit offset seconds in a native record, keeping its usual parser otherwise."""
+def record_time_input(value: str, *, require_iso: bool = False) -> str | datetime:
+    """Check text before the native parser can infer an epoch or drop precision."""
     if _RECORD_SECOND_OFFSET.fullmatch(value):
         return parse_iso_time(value)
-    _checked_iso_parts(value)
+    parts = _checked_iso_parts(value)
+    if require_iso and (parts is None or not parts["offset"]):
+        raise ValueError("expected an ISO 8601 timestamp with a UTC offset")
     return value
 
 

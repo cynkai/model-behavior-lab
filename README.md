@@ -208,6 +208,11 @@ Use zero for a measured zero and leave an unmeasured value blank in CSV or
 numbers that would change on save, such as `1e-400`. If a displayed duration
 cannot be converted exactly, the record keeps the original `thinking_text`.
 
+Use an integer for `schema_version` when present. Registration settings, run
+numbers and `--confidence` reject booleans and numbers that would change on
+save. For example, `0.9500` and `0.95` are equivalent, but
+`0.99500000000000001` exceeds the allowed confidence limit.
+
 ### Reading the analysis JSON
 
 `mblab analyze -s STUDY --json analysis.json` exports the numbers behind the
@@ -222,6 +227,15 @@ API previews. An observed pilot can still rehearse the protocol. Use a separate
 study for real measurements. When repairing mixed records, replace all rows
 with the wrong origin in one import and check it with `--dry-run --replace`.
 
+- `settings` holds the values used for this analysis. `analysis_registration`
+  compares `confidence`, `min_n` and `equivalence_fraction` with their saved
+  values (`registered`), including defaults. Its `status` is `matched` or
+  `changed`, and `changed_fields` lists the differences. The nested
+  `definition_sha256` identifies the registered definition. `definition_matches`
+  checks the whole working definition, so it can be false even when a command-line
+  option restores the registered confidence. If the plan is missing (`unplanned`)
+  or fails integrity checks (`invalid_plan`), the other fields in
+  `analysis_registration` are `null`.
 - `order_adherence` gives the number of comparable attempt pairs (`pairs`), the
   number in reverse order (`discordant`) and the fraction in planned order (`share`).
   Tied timestamps contribute no pairs. With no comparable pairs the field is `null`.
@@ -869,7 +883,7 @@ The full write-up is [docs/methodology.md](docs/methodology.md).
   only indicate which selection applied if the two reference conditions (A and B) differ
   on it. If they do not, the result is *references not distinguishable*. Otherwise it is
   *consistent with the per-message selection* or *with the default* only when the interval
-  for the difference fits inside a pre-registered equivalence margin (half the gap
+  for the difference fits inside the applied equivalence margin (half the gap
   between the references by default), *between the two references* or *differs from
   both* when it differs from both, and *inconclusive* otherwise — never "proven". A
   position from 0 (default-only) to 1 (per-message) shows where the condition lies. The

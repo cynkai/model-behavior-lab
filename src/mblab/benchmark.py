@@ -35,7 +35,6 @@ from collections import Counter
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date
 from decimal import Decimal, localcontext
 from fractions import Fraction
 from itertools import permutations
@@ -49,7 +48,6 @@ from pydantic import (
     Field,
     SerializerFunctionWrapHandler,
     ValidationError,
-    field_validator,
     model_serializer,
     model_validator,
 )
@@ -58,7 +56,7 @@ from mblab import task_ordering
 from mblab.analysis import _find_reference
 from mblab.definition_yaml import parse_yaml_mapping, read_yaml_text
 from mblab.formatting import pct
-from mblab.report import md_table, saved_report_text, stable_report_inputs
+from mblab.report import documented_facts_table, md_table, saved_report_text, stable_report_inputs
 from mblab.schema import (
     LATENCY_METHODS_BY_EXECUTION,
     BooleanFlag,
@@ -71,11 +69,13 @@ from mblab.schema import (
     Identifier,
     LatencyMethod,
     SelectionOption,
+    StoredDate,
     StoredTimestamp,
     StrictModel,
     VersionedModel,
     _drop_unset,
     condition_problems,
+    normalize_label,
 )
 from mblab.scoring import extract_answer, parse_single_decimal, strip_markdown_edges
 from mblab.study import (
@@ -231,9 +231,21 @@ class BenchmarkDefinition(VersionedModel):
                 return cond
         raise KeyError(condition_id)
 
+    def unused_label(self, preferred: str, fallback: str) -> str:
+        """Keep generated captions distinct from the client's verbatim selections."""
+        labels = {normalize_label(opt.label) for opt in self.selection_options}
+        if normalize_label(preferred) not in labels:
+            return preferred
+        title = fallback
+        index = 2
+        while normalize_label(title) in labels:
+            title = f"{fallback} ({index})"
+            index += 1
+        return title
+
     def option_label(self, option_id: str | None) -> str:
         if option_id is None:
-            return "none"
+            return self.unused_label("none", "no per-message selection")
         for opt in self.selection_options:
             if opt.id == option_id:
                 return opt.label
@@ -288,7 +300,7 @@ class BenchmarkRun(VersionedModel):
     message_override: str | None
     repetition: ExactInt = Field(ge=1)
     data_origin: Literal["observed"] = "observed"
-    recorded_on: date
+    recorded_on: StoredDate
     timestamp: StoredTimestamp | None = Field(
         default=None, description="When the prompt was sent, with a UTC offset; null if unknown."
     )
@@ -323,15 +335,6 @@ class BenchmarkRun(VersionedModel):
     source: str = Field(min_length=1, description="How this record was made.")
     notes: str | None = None
 
-    @field_validator("recorded_on", mode="before")
-    @classmethod
-    def _recording_date(cls, value: object) -> object:
-        if type(value) is date or (
-            isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value)
-        ):
-            return value
-        raise ValueError("expected a YYYY-MM-DD date")
-
     @model_validator(mode="after")
     def _consistency(self) -> BenchmarkRun:
         if self.latency_method == "not_measured":
@@ -355,6 +358,7 @@ def run_problems(definition: BenchmarkDefinition, runs: list[BenchmarkRun]) -> l
     verifier = VERIFIERS[definition.task.verifier]
     run_ids: set[str] = set()
     repetitions: dict[tuple[str, int], str] = {}
+    positions: dict[tuple[str, int], str] = {}
     for run in runs:
         where = f"run '{run.run_id}'"
         if run.benchmark_id != definition.benchmark_id:
@@ -362,6 +366,15 @@ def run_problems(definition: BenchmarkDefinition, runs: list[BenchmarkRun]) -> l
         if run.run_id in run_ids:
             problems.append(f"duplicate run id '{run.run_id}'")
         run_ids.add(run.run_id)
+        if run.run_order is not None:
+            position = (run.batch, run.run_order)
+            if position in positions:
+                problems.append(
+                    f"runs '{positions[position]}' and '{run.run_id}' both claim "
+                    f"run_order {run.run_order} in batch '{run.batch}'"
+                )
+            else:
+                positions[position] = run.run_id
         try:
             cond = definition.condition(run.condition_id)
         except KeyError:
@@ -959,12 +972,13 @@ def runs_frame(ev: Evaluation) -> pd.DataFrame:
 def selection_grid(ev: Evaluation) -> pd.DataFrame:
     """Rows: default selection; columns: per-message selection; cells: condition and outcome."""
     d = ev.definition
-    columns = ["none"] + [o.label for o in d.selection_options]
+    used = {cond.message_override for cond in d.conditions}
+    keys = [key for key in (None, *(opt.id for opt in d.selection_options)) if key in used]
+    columns = [d.unused_label("default selection", "default selection (rows)")]
+    columns.extend(d.option_label(key) for key in keys)
     rows = []
     for opt in d.selection_options:
-        row: dict[str, str] = {"default selection": opt.label}
-        for col in columns:
-            row[col] = ""
+        cells: dict[str | None, str] = {}
         for cond in d.conditions:
             if cond.model_selection != opt.id:
                 continue
@@ -974,11 +988,9 @@ def selection_grid(ev: Evaluation) -> pd.DataFrame:
                 cell += f" (count {_counts_text(results)})"
             else:
                 cell = f"{cond.id}: not run"
-            row[d.option_label(cond.message_override)] = cell
-        rows.append(row)
-    frame = pd.DataFrame(rows)
-    used = [c for c in columns if (frame[c] != "").any()]
-    return frame[["default selection", *used]]
+            cells[cond.message_override] = cell
+        rows.append([opt.label, *(cells.get(key, "") for key in keys)])
+    return pd.DataFrame(rows, columns=columns)
 
 
 def breakdown_frame(ev: Evaluation) -> pd.DataFrame:
@@ -1130,9 +1142,10 @@ def render_report(ev: Evaluation, spec: ReportSpec) -> str:
         else "The hypotheses are stated, not tested: with this many runs the report only "
         "describes which pattern the outcomes match.",
         "",
-        "## Experimental Setup",
-        "",
     ]
+    if d.documented_facts:
+        out += ["## Documented facts", "", documented_facts_table(d.documented_facts), ""]
+    out += ["## Experimental Setup", ""]
     chat_counts = Counter(r.new_conversation for r in runs)
     if chat_counts[True] == n:
         chats = "a new chat for every run"
@@ -1185,7 +1198,7 @@ def render_report(ev: Evaluation, spec: ReportSpec) -> str:
                 d.option_label(cond.model_selection),
                 d.option_label(cond.message_override)
                 if cond.message_override
-                else "none (normal send)",
+                else d.unused_label("none (normal send)", "no per-message selection"),
                 cond.role,
                 len(ev.of_condition(cond.id)),
             ]

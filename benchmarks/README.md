@@ -26,7 +26,9 @@ benchmark-001-constraint-reasoning/
 
 - The research questions, hypotheses (with the pattern each predicts), and what is not
   observable or was not recorded. `documented_facts` lists only statements checked in
-  official documentation, with URL and date; it is empty unless someone did that.
+  official documentation. Reports and the dashboard show each statement alongside
+  its source URL and access date (`YYYY-MM-DD`). Leave the list empty if you have
+  no documented facts.
 - `selection_options` and `conditions`, as in an experiment definition. A condition is a
   default selection plus an optional per-message selection (long-press on send). Labels
   are what the app showed; they name a setting, not the model that produced a response.
@@ -64,6 +66,9 @@ recorded:
 | `reported_breakdown` | Intermediate counts the response reported, by verifier key (for example `first:A`) |
 | `solution_summary` | The experimenter's summary of the solution, verbatim |
 | `source` | How the record was made |
+
+Within one batch, each recorded `run_order` must be unique. Positions may have gaps,
+and another batch can reuse the same numbers. Use `null` when the position is unknown.
 
 Use `null` for `raw_response` when only the summary was kept. A blank string
 cannot represent a full response. Each entry in `answers` and each reference

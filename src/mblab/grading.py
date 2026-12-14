@@ -224,12 +224,23 @@ def import_blind_sheet(
     )
     if ("sheet_id" in columns) != (sheet_id is not None):
         raise StudyError("grading sheet and key are from different exports")
+    extra_columns = (
+        [name for name in columns if name not in SHEET_COLUMNS] if sheet_id is not None else []
+    )
     for number, row in enumerate(rows, start=2):
         if all(not value.strip() for value in row.values()):
             result.skipped_blank += 1
             continue
         if sheet_id is not None and row.get("sheet_id") != sheet_id:
             raise StudyError(f"row {number}: grading sheet and key are from different exports")
+        # Check before treating a score as blank or falling back to the default grader.
+        unknown = next((name for name in extra_columns if row[name].strip()), None)
+        if unknown is not None:
+            result.errors.append(
+                f"row {number}: unrecognized grading sheet column {unknown!r}. "
+                "Check the original blind sheet."
+            )
+            continue
         gid = (row.get("grading_id") or "").strip()
         points_text = (row.get("points") or "").strip()
         if not points_text:

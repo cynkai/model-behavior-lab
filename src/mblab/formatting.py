@@ -61,8 +61,19 @@ def _missing(value: object) -> bool:
     return value is None or (isinstance(value, float) and math.isnan(value))
 
 
-def pct(value: float | None) -> str:
-    return "—" if _missing(value) else f"{100 * value:.0f}%"
+def pct(value: float | None, *, decimals: int = 0) -> str:
+    """Show extra digits when ordinary rounding would imply none or all."""
+    if _missing(value):
+        return "—"
+    if value == 0:
+        return "0%"
+    if 0 < value <= 0.005 or 0.995 <= value < 1:
+        if value < 0.0001:
+            return "<0.01%"
+        if value > 0.9999:
+            return ">99.99%"
+        return f"{100 * value:.2f}".rstrip("0") + "%"
+    return f"{100 * value:.{decimals}f}%".replace(".0%", "%")
 
 
 def counted_rate(correct: int, denominator: int, rate: float | None) -> str:
@@ -125,7 +136,7 @@ def agreement_cells(task: TaskAgreement) -> tuple[str, int, int, int, int, str, 
 def pct_ci(low: float | None, high: float | None) -> str:
     if _missing(low) or _missing(high):
         return "—"
-    return f"{100 * low:.0f}–{100 * high:.0f}%"
+    return f"{pct(low).removesuffix('%')}–{pct(high)}"
 
 
 def seconds_number(value: float) -> str:

@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Final, Literal, TypedDict
 
-from mblab.formatting import rubric_points
+from mblab.formatting import pct, rubric_points
 from mblab.plan import (
     diff_snapshots,
     incompatible_conditions,
@@ -37,7 +37,7 @@ from mblab.records import (
     observed_client_version,
     unplaced_records,
 )
-from mblab.schema import ManualGrade, RunRecord
+from mblab.schema import ManualGrade, RunPlan, RunRecord
 from mblab.scoring import grading_material_sha256, usable_manual_grades
 from mblab.study import RECORDS_FILE, UNRECORDED_FILE, Study
 from mblab.timestamps import instant_key
@@ -65,6 +65,7 @@ class ValidationReport:
     n_missing: int = 0
     n_excluded: int = 0
     n_unreadable_records: int = 0
+    order: OrderAdherence | None = None
 
     def add(self, severity: Severity, code: str, message: str, run_id: str | None = None) -> None:
         self.issues.append(Issue(severity, code, redact_text(message), run_id))
@@ -173,12 +174,16 @@ def order_adherence(study: Study) -> OrderAdherence | None:
 
     Over pairs of unique, placed attempts with different timestamps: the share done
     in planned order. Protocol deviations remain attempts; ambiguous identities and
-    repeated API responses cannot establish separate timestamps. None when fewer
-    than two attempts can be compared.
+    repeated API responses cannot establish separate timestamps. None without a
+    valid registration or when fewer than two attempts can be compared.
     """
     plan = study.plan
-    if plan is None:
+    if plan is None or plan_integrity_errors(plan):
         return None
+    return _order_from_valid_plan(study, plan)
+
+
+def _order_from_valid_plan(study: Study, plan: RunPlan) -> OrderAdherence | None:
     planned = plan.by_run_id()
     unplaced = {run_id for ids in unplaced_records(study).values() for run_id in ids}
     unavailable = unplaced | duplicate_api_response_runs(
@@ -196,7 +201,7 @@ def order_adherence(study: Study) -> OrderAdherence | None:
     if pairs <= 0:
         return None
     discordant = _inversions(stamps)
-    return OrderAdherence(1 - discordant / pairs, discordant, pairs)
+    return OrderAdherence((pairs - discordant) / pairs, discordant, pairs)
 
 
 def changed_since_planning(study: Study, records: list[RunRecord]) -> str:
@@ -337,8 +342,11 @@ def validate_study(study: Study, now: datetime | None = None) -> ValidationRepor
         return report
 
     report.n_planned = len(plan.runs)
-    for message in plan_integrity_errors(plan):
+    plan_errors = plan_integrity_errors(plan)
+    for message in plan_errors:
         report.add("error", "plan_corrupt", message)
+    if not plan_errors and study.records:
+        report.order = _order_from_valid_plan(study, plan)
 
     task_ids = {t.id for t in definition.tasks}
     orphans = undefined_plan_runs(plan, definition)
@@ -587,12 +595,12 @@ def _check_dataset_level(study: Study, report: ValidationReport) -> None:
             "they are summarised separately and never pooled.",
         )
 
-    adherence = order_adherence(study)
+    adherence = report.order
     if adherence is not None and adherence.share < 1:
         report.add(
             "warning" if adherence.share < ORDER_WARNING_BELOW else "info",
             "order_deviation",
-            f"The planned random order was followed for {adherence.share:.0%} of run pairs "
+            f"The planned random order was followed for {pct(adherence.share)} of run pairs "
             f"({adherence.discordant} of {adherence.pairs} pairs were done in the reverse "
             "order), considering only comparable recorded attempts with distinct timestamps. "
             "Time trends (app updates, practice, server load) can then differ "

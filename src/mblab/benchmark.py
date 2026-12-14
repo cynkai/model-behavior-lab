@@ -57,6 +57,7 @@ from pydantic import (
 from mblab import task_ordering
 from mblab.analysis import _find_reference
 from mblab.definition_yaml import parse_yaml_mapping, read_yaml_text
+from mblab.formatting import pct
 from mblab.report import md_table, saved_report_text, stable_report_inputs
 from mblab.schema import (
     LATENCY_METHODS_BY_EXECUTION,
@@ -1001,7 +1002,7 @@ def breakdown_frame(ev: Evaluation) -> pd.DataFrame:
 
 
 def _share(k: int, n: int) -> str:
-    return f"{k / n:.1%}".replace(".0%", "%")
+    return pct(k / n, decimals=1)
 
 
 def _pct(k: int, n: int) -> str:

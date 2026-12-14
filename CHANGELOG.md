@@ -77,6 +77,10 @@
   position too large to represent is reported as unavailable. Very small reference
   gaps retain the registered equivalence margin when assigning a verdict.
 
+- Benchmarks now evaluate the full value of each structured answer. Multiple
+  answer lines are unreadable. A blank raw response and non-integer intermediate
+  counts are rejected before a report can be verified.
+
 ### Performance
 
 - Bootstrap intervals draw their resampling indices in bulk from the same

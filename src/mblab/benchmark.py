@@ -41,7 +41,7 @@ from fractions import Fraction
 from itertools import permutations
 from pathlib import Path, PurePosixPath
 from types import ModuleType
-from typing import Any, ClassVar, Literal, assert_never
+from typing import Annotated, Any, ClassVar, Literal, assert_never
 from unicodedata import normalize
 
 import pandas as pd
@@ -308,7 +308,7 @@ class BenchmarkRun(VersionedModel):
         default_factory=dict,
         description="Each answer line's value as the response gave it, by answer id.",
     )
-    reported_breakdown: dict[str, int] = Field(
+    reported_breakdown: dict[str, Annotated[int, Field(strict=True)]] = Field(
         default_factory=dict,
         description="Intermediate counts the response reported, by verifier breakdown key.",
     )
@@ -329,6 +329,8 @@ class BenchmarkRun(VersionedModel):
             raise ValueError(f"latency_method '{self.latency_method}' is not valid for a UI run")
         if self.raw_response is None and not self.answers:
             raise ValueError("a run needs raw_response or answers")
+        if self.raw_response is not None and not self.raw_response.strip():
+            raise ValueError("raw_response is blank. Use null when only the answers were kept.")
         return self
 
 
@@ -464,10 +466,13 @@ def _check_one(
     truth: Any,
     own_first: str | None,
 ) -> AnswerResult:
-    line = f"{field.label}: {text}"
-    answer, detail = extract_answer(line, "answer_line", field.label)
-    if answer is None:
-        return AnswerResult(field, None, None, False, False, detail)
+    # Raw responses have already been parsed in _answer_values. Parsing a stored
+    # value as a response again could silently select one of several answers.
+    answer = strip_markdown_edges(text)
+    if not answer:
+        return AnswerResult(field, None, None, False, False, "empty answer")
+    if len(answer.splitlines()) > 1:
+        return AnswerResult(field, None, None, False, False, "expected one answer line")
     if field.check == "count":
         number, why = parse_single_decimal(answer)
         if number is None:

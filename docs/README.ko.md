@@ -554,6 +554,11 @@ mblab benchmark report benchmarks/benchmark-001-constraint-reasoning --check
 mblab dashboard -s benchmarks/benchmark-001-constraint-reasoning
 ```
 
+응답 요약만 있는 경우 `raw_response`에 `null`을 사용하세요. `answers`의 각 값과 기준 답안에는
+답을 한 줄만 적습니다. 두 줄에 다른 답을 쓰면 첫 줄이 맞아도 판독 불가로 처리합니다.
+응답 원문에서 라벨 다음 줄에 답을 쓰는 형식은 계속 지원합니다. `reported_breakdown`의 중간
+집계값에는 JSON 정수를 사용하세요.
+
 조건마다 2회씩 더(모두 18회) 실행할 계획입니다. 새 실행으로 추가하고 두 번째 보고서를
 만들며, 이 보고서는 그대로 둡니다. 저장 방식: [benchmarks/README.md](../benchmarks/README.md)(영문).
 

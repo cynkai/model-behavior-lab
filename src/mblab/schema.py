@@ -39,6 +39,7 @@ from pydantic import (
     ConfigDict,
     Field,
     StringConstraints,
+    ValidationInfo,
     ValidatorFunctionWrapHandler,
     WrapValidator,
     field_validator,
@@ -56,6 +57,21 @@ SCHEMA_VERSION = 1
 
 ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.-]*$"
 Identifier = Annotated[str, Field(pattern=ID_PATTERN, max_length=64)]
+
+
+def _stored_timestamp(
+    value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo
+) -> datetime:
+    # JSON imports have already been decoded to retain the original numeric tokens.
+    external = info.mode == "json" or info.context == "json_import"
+    if isinstance(value, str):
+        value = record_time_input(value, require_iso=external)
+    elif external:
+        raise ValueError("expected an ISO 8601 timestamp with a UTC offset")
+    return storable_time(handler(value))
+
+
+StoredTimestamp = Annotated[AwareDatetime, WrapValidator(_stored_timestamp)]
 
 ExecutionMethod = Literal["manual_ui", "official_api"]
 DataOrigin = Literal["observed", "synthetic"]
@@ -238,12 +254,22 @@ class ExactMatchScoring(StrictModel):
     normalize: list[NormalizeStep] = Field(default_factory=lambda: list(DEFAULT_NORMALIZE))
 
 
+def _flag_input(value: object, handler: ValidatorFunctionWrapHandler) -> bool:
+    """A decimal can round to 0 or 1 before the boolean validator sees it."""
+    if isinstance(value, (float, Decimal)):
+        raise ValueError("use true or false for a flag, not a decimal number")
+    return handler(value)
+
+
+BooleanFlag = Annotated[bool, WrapValidator(_flag_input)]
+
+
 class RegexScoring(StrictModel):
     method: Literal["regex"]
     extract: ExtractMode = "answer_line"
     answer_label: str = "ANSWER"
     pattern: str = Field(min_length=1)
-    ignore_case: bool = True
+    ignore_case: BooleanFlag = True
 
     @field_validator("pattern")
     @classmethod
@@ -421,7 +447,7 @@ class Confounder(StrictModel):
     id: Identifier
     question: str = Field(min_length=1)
     allowed_values: list[str] = Field(min_length=2)
-    per_run: bool = Field(
+    per_run: BooleanFlag = Field(
         default=False,
         description=(
             "True for an observation that can change with every response (a tool used, a "
@@ -584,10 +610,10 @@ class ExperimentDefinition(VersionedModel):
         default=None,
         description="Pre-registered analysis settings; the defaults apply when omitted.",
     )
-    demo: bool = Field(
+    demo: BooleanFlag = Field(
         default=False, description="True only for synthetic demo studies created by `mblab demo`."
     )
-    pilot: bool = Field(
+    pilot: BooleanFlag = Field(
         default=False,
         description=(
             "True for a pilot study made by `mblab pilot`: real observations used to check the "
@@ -740,7 +766,7 @@ class RunPlan(VersionedModel):
     definition_snapshot: dict[str, Any]
     seed: ExactInt
     strategy: RandomizationStrategy
-    generated_at: AwareDatetime
+    generated_at: StoredTimestamp
     tool_version: str
     runs: list[PlannedRun]
 
@@ -854,7 +880,7 @@ class RunRecord(VersionedModel):
     task_id: str
     repetition: ExactInt = Field(ge=1)
     execution_method: ExecutionMethod
-    timestamp: AwareDatetime = Field(description="When the prompt was sent, with a UTC offset.")
+    timestamp: StoredTimestamp = Field(description="When the prompt was sent, with a UTC offset.")
     data_origin: DataOrigin = "observed"
 
     # What was sent and what came back.
@@ -875,27 +901,15 @@ class RunRecord(VersionedModel):
     latency_confidence: Confidence | None = None
 
     # Protocol bookkeeping.
-    new_conversation: bool = True
+    new_conversation: BooleanFlag = True
     confounders: dict[str, str] = Field(default_factory=dict)
     protocol_deviation: str | None = None
     notes: str | None = None
     recorded_by: str | None = None
-    recorded_at: AwareDatetime | None = None
+    recorded_at: StoredTimestamp | None = None
 
     # Reported by the official API (official_api records only).
     api_reported: ApiReported | None = None
-
-    @field_validator("timestamp", "recorded_at", mode="before")
-    @classmethod
-    def _timestamp_text(cls, value: object) -> object:
-        """Guard ISO precision before Pydantic discards unsupported fractional digits."""
-        return record_time_input(value) if isinstance(value, str) else value
-
-    @field_validator("timestamp", "recorded_at")
-    @classmethod
-    def _timestamp_offset(cls, value: datetime | None) -> datetime | None:
-        """Use UTC only for offsets that Pydantic JSON would round to whole minutes."""
-        return storable_time(value) if value is not None else None
 
     @model_serializer(mode="wrap")
     def _serialize(self, handler: Any) -> dict[str, Any]:
@@ -979,8 +993,8 @@ class ManualGrade(VersionedModel):
     points: ExactFloat = Field(ge=0)
     max_points: ExactFloat = Field(gt=0)
     grader_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
-    blind: bool
-    graded_at: AwareDatetime
+    blind: BooleanFlag
+    graded_at: StoredTimestamp
     notes: str | None = None
     material_sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None = None
 

@@ -19,6 +19,14 @@
 
 ### Fixes
 
+- Generated entry sheets now flag populated columns with unknown names before
+  skipping blank rows. Signed and scientific measurements and grades use the
+  same decimal-comma ambiguity checks as plain numbers.
+
+- JSON timestamps require explicit ISO times with offsets and preserve
+  microseconds across records, grades, plans and benchmarks. Decimal inputs
+  can no longer silently change yes/no flags by rounding.
+
 - Registration settings, run numbers and confidence overrides reject inputs
   that would be rounded on save. Explicit file versions must be integers.
 

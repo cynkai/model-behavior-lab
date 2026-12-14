@@ -66,6 +66,7 @@ PLAN_COLUMNS = [
     "task_id",
     "repetition",
 ]
+EXTRA_PLAN_COLUMNS = ("platform", "execution_method", "experiment_version", "block")
 ENTRY_COLUMNS = [
     "timestamp",
     "client_version",
@@ -230,6 +231,10 @@ class _ImportContext:
         return self.study.require_plan().by_run_id()
 
     @cached_property
+    def sheet_columns(self) -> set[str]:
+        return {*template_columns(self.study), *EXTRA_PLAN_COLUMNS}
+
+    @cached_property
     def template_hashes(self) -> dict[str, str]:
         return _template_hashes(self.study, self.study.require_plan())
 
@@ -290,6 +295,15 @@ def _row_to_record(row: dict[str, str], context: _ImportContext) -> RunRecord | 
     run_id = (row.get("run_id") or "").strip()
     if not run_id:
         raise ValueError("missing run_id")
+    if any(
+        key in row for key in (TEMPLATE_PLAN_HASH, TEMPLATE_DEFINITION_HASH, LITERAL_ENTRY_FIELDS)
+    ):
+        # A renamed column can hide even the only observation on an otherwise blank row.
+        for column, value in row.items():
+            if not _blank(value) and column not in context.sheet_columns:
+                raise ValueError(
+                    f"unrecognized entry sheet column {column!r}. Check the original template."
+                )
     filled = any(
         not _blank(value)
         for col, value in row.items()
@@ -312,7 +326,7 @@ def _row_to_record(row: dict[str, str], context: _ImportContext) -> RunRecord | 
                     "and use its matching plan and experiment definition."
                 )
 
-    for col in (*PLAN_COLUMNS[1:], "platform", "execution_method", "experiment_version", "block"):
+    for col in (*PLAN_COLUMNS[1:], *EXTRA_PLAN_COLUMNS):
         given = row.get(col)
         if _blank(given):
             continue
@@ -478,7 +492,7 @@ def import_file(
                         result.errors.append(f"line {number}: not valid JSON: {exc}")
         for number, item in items:
             try:
-                record = RunRecord.model_validate(item)
+                record = RunRecord.model_validate(item, context="json_import")
             except ValidationError as exc:
                 result.errors.append(f"item {number}: {format_validation_error(exc)}")
                 continue

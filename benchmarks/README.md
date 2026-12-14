@@ -143,6 +143,9 @@ those two command lines. Use `--check` to inspect the difference before replacin
 If a saved report differs, the write command lists the conflict before writing any
 selected report. Run `--report <id> --check` to inspect the differences. To replace
 that report, run `--report <id> --force`. An identical report keeps its modification time.
+Without `--force`, a different file that appears during publication also stops the
+command. Each report is saved separately, so earlier writes may have completed.
+If a selected archive or input changes during `--check`, retry after editing stops.
 
 Earlier reports cover only their own batches, so they do not change when runs are added.
 To inspect one or more batches directly, pass `--batch <name>` to `benchmark show` once

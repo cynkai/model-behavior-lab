@@ -29,6 +29,13 @@
 
 ### Fixes
 
+- Study creation, plan registration and benchmark publication preserve files that
+  appear during a write without `--force`. Generated studies check file identity
+  before rolling back interrupted writes.
+- Study and benchmark report checks discard comparisons when a saved report or
+  source changes during verification. Benchmark Markdown handles embedded CR and
+  CRLF line breaks consistently.
+
 - Blind sheets with an export ID reject unexpected columns containing data
   before skipping grades or filling missing grader names. Unmarked legacy
   sheets keep their existing behavior.

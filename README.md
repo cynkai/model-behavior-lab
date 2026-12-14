@@ -495,6 +495,10 @@ my-study/
 
 Everything is a local file. There is no database and no server-side component.
 
+- **Creating a study.** Without `--force`, `init`, `plan`, `pilot` and `demo` leave
+  occupied file names alone, even if another program creates a file while the command
+  is running. Inspect the existing file or broken link before retrying. A registered
+  plan with recorded data cannot be replaced even with `--force`.
 - **No lost or doubled runs.** Every command that writes to a study (`record`, `import`,
   the dashboard form, `grade import`, `plan`, `run-api`) takes one study-wide lock and
   reads the files again inside it. They can run side by side: a second writer is told to
@@ -983,6 +987,7 @@ welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). To share results, share the 
 study directory (after the privacy check) so others can check the report: its
 *Reproduction* section names the commit of the code that made it, and
 `mblab report --check` makes the report again and compares it without writing anything.
+If the study inputs or saved report change during comparison, retry once editing stops.
 The *Result submission* issue templates list what to include.
 
 A saved report must be valid UTF-8 for `--check` to compare it. If the file is

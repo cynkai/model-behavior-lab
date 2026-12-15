@@ -626,6 +626,24 @@ def held_token_count(value: object) -> int | None:
     return value if type(value) is int and value >= 0 else None
 
 
+def held_usage_totals(values: Iterable[object]) -> tuple[int | None, int]:
+    """Return the sum and coverage of known counts, preserving a reported zero."""
+    total = reported = 0
+    for value in values:
+        count = held_token_count(value)
+        if count is not None:
+            total += count
+            reported += 1
+    if not reported:
+        return None, 0
+    try:
+        # Individually readable JSON integers can sum past Python's decimal digit limit.
+        str(total)
+    except ValueError:
+        return None, reported
+    return total, reported
+
+
 def read_unrecorded_log(root: Path) -> tuple[list[dict[str, Any]], list[LineError]]:
     """Entries of the unrecorded-response log, and its unreadable lines."""
     lines = load_jsonl_lines(root / UNRECORDED_FILE, _parse_unrecorded)

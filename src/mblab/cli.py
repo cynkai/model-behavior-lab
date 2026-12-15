@@ -1264,6 +1264,69 @@ def _print_comparisons(a: Analysis) -> None:
     console.print(table)
 
 
+@app.command("api-review")
+@_errors
+def api_review_cmd(
+    study: StudyOpt = Path("."),
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print per-run attempt counts and token coverage as JSON."),
+    ] = False,
+) -> None:
+    """Review possibly billed API attempts offline without sending requests."""
+    from mblab.api_review import summarize_api_attempts
+
+    result = summarize_api_attempts(_load_labeled_study(study, "Study"))
+    if json_output:
+        typer.echo(dump_json(result), nl=False)
+        return
+
+    line = functools.partial(console.print, markup=False, soft_wrap=False)
+    line("API attempt review", style="bold")
+    if result["synthetic_data"]:
+        line(DEMO_BANNER, style="bold red")
+    if result["pilot"]:
+        line(PILOT_BANNER, style="bold yellow")
+    line(
+        f"{result['unrecorded_attempts']} readable attempt(s). "
+        f"{result['held_runs']} held run(s), {result['recorded_runs']} with a saved record."
+    )
+    if result["runs"]:
+        table = _comparison_table("#", "Run ID", "State", "Attempts", "Input", "Output")
+        for row in result["runs"]:
+            attempts = row["attempts"]
+            table.add_row(
+                str(row["sequence"]),
+                Text(row["run_id"]),
+                row["state"],
+                str(attempts),
+                _review_tokens(row["input_tokens"], row["input_tokens_reported"], attempts),
+                _review_tokens(row["output_tokens"], row["output_tokens_reported"], attempts),
+            )
+        console.print(table)
+        line(
+            "Token sums cover the attempt log only (reported/attempts). "
+            "A dash means no count was reported. A log entry does not confirm a charge."
+        )
+    if result["send_blocked"]:
+        line(
+            f"Sending is blocked. Unknown run attempts {result['unknown_run_attempts']}, "
+            f"unreadable attempts {result['unreadable_unrecorded_attempts']}, "
+            f"unreadable records {result['unreadable_records']}. Run mblab validate.",
+            style="yellow",
+        )
+    elif result["held_runs"]:
+        line("Check provider activity before resending. A new request may incur another charge.")
+        line("mblab run-api --resend-run RUN_ID --dry-run")
+
+
+def _review_tokens(total: int | None, reported: int, attempts: int) -> str:
+    if not reported:
+        return "—"
+    value = str(total) if total is not None else "too large"
+    return f"{value} ({reported}/{attempts})"
+
+
 @app.command("cost")
 @_errors
 def cost_cmd(

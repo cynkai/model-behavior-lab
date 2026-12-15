@@ -40,7 +40,7 @@ from mblab.stats import (
     stratified_newcombe,
     wilson_interval,
 )
-from mblab.study import Study, held_token_count
+from mblab.study import Study, held_token_count, held_usage_totals
 from mblab.validate import OrderAdherence, ValidationReport, validate_study
 
 LabelClass = Literal[
@@ -1783,10 +1783,13 @@ def _api_data_limitations(analysis: Analysis) -> list[Limitation]:
         usage = []
         for label in ("input", "output"):
             counts = (entry[f"{label}_tokens"] for entry in unrecorded)
-            valid = [value for value in counts if value is not None]
-            total = f"{sum(valid):,} tokens" if valid else "unknown"
+            total, reported = held_usage_totals(counts)
+            if total is None:
+                value = "too large" if reported else "unknown"
+            else:
+                value = f"{total:,} tokens"
             usage.append(
-                f"{label} {total} ({len(valid)}/{len(unrecorded)} attempts with valid counts)"
+                f"{label} {value} ({reported}/{len(unrecorded)} attempts with valid counts)"
             )
         out.append(
             Limitation(

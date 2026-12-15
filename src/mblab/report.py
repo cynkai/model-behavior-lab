@@ -66,6 +66,7 @@ from mblab.study import (
     UNRECORDED_FILE,
     Study,
     StudyError,
+    input_stamp,
 )
 
 SCOPE_NOTE = (
@@ -113,15 +114,6 @@ def _sha256_file(path: Path) -> str | None:
     if not path.exists():
         return None
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def input_stamp(path: Path) -> tuple[int, int, int, int, int] | None:
-    """Detect edits and replacements, including files copied with their original timestamps."""
-    try:
-        stat = path.stat()
-    except (FileNotFoundError, NotADirectoryError):
-        return None
-    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
 @contextmanager

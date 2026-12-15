@@ -860,6 +860,14 @@ def run_api(
         float, typer.Option(min=0, help="Minimum seconds between request starts (rate limit).")
     ] = 1.0,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Send without asking first.")] = False,
+    resend_run: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--resend-run",
+            metavar="RUN_ID",
+            help="Send only this held run. A new request may incur another charge.",
+        ),
+    ] = None,
     resend_unrecorded: Annotated[
         bool,
         typer.Option(
@@ -873,32 +881,49 @@ def run_api(
     Reads the key from OPENAI_API_KEY only and never stores it. Each request is billed by
     the provider. Runs that already have a record are skipped, so re-running resumes.
     """
+    if resend_run and (len(resend_run) != 1 or resend_unrecorded):
+        raise StudyError("Use --resend-run once and separately from --resend-unrecorded.")
     api_runner.check_min_interval(min_interval)
     s = Study.load(study)
     plan_ = api_runner.check_api_study(s)
     d = s.definition
     assert d.api is not None
     held = s.unrecorded_attempts.keys() - s.recorded_run_ids()
-    if held:
-        err_console.print(
-            f"[yellow]warning:[/] {len(held)} run(s) have a possibly billed attempt without "
-            f"a saved record (see {api_runner.UNRECORDED_FILE}): {escape(', '.join(sorted(held)))}. "
-            + (
-                "They will be sent again (--resend-unrecorded)."
-                if resend_unrecorded
-                else "They are held back. Use --resend-unrecorded to send a new request."
+    if resend_run:
+        target = resend_run[0]
+        if target not in held:
+            raise StudyError(
+                "--resend-run requires a held run without a saved record. Check mblab api-review."
             )
+        runs = [plan_.by_run_id()[target]]
+        scope = "One held run selected"
+        err_console.print(
+            f"[yellow]warning:[/] Resending {escape(target)} may incur another charge."
         )
-    all_pending = api_runner.pending_runs(
-        plan_, s.recorded_run_ids(), held=frozenset() if resend_unrecorded else held
-    )
-    runs = all_pending[:limit] if limit else all_pending
+    else:
+        all_pending = api_runner.pending_runs(
+            plan_, s.recorded_run_ids(), held=frozenset() if resend_unrecorded else held
+        )
+        runs = all_pending[:limit] if limit else all_pending
+        scope = f"{len(all_pending)} of {len(plan_.runs)} planned runs pending"
+        if held:
+            included = sum(run.run_id in held for run in runs)
+            advice = (
+                f"{included} held run(s) in this batch may incur another charge."
+                if included
+                else "They are held back. Review them with mblab api-review before resending."
+            )
+            err_console.print(
+                f"[yellow]warning:[/] {len(held)} run(s) have a possibly billed attempt without "
+                f"a saved record (see {api_runner.UNRECORDED_FILE}): {escape(', '.join(sorted(held)))}. "
+                + advice
+            )
     if not runs:
         console.print("No runs to send: every planned run is recorded or held back.")
         return
     efforts = Counter(d.option(r.model_selection).reasoning_effort for r in runs)
     console.print(
-        f"{len(all_pending)} of {len(plan_.runs)} planned runs pending; this would send {len(runs)} request(s) to "
+        f"{scope}. This would send {len(runs)} request(s) to "
         f"model {d.api.model} (reasoning.effort: "
         + ", ".join(f"{e} ×{n}" for e, n in efforts.items())
         + f"), store=false, max_output_tokens={d.api.max_output_tokens or 'not set'}."
@@ -911,13 +936,13 @@ def run_api(
             "Make sure that is the provider's official endpoint."
         )
     if dry_run:
-        table = Table("#", "run id", "reasoning.effort", "task", "prompt chars")
+        table = _comparison_table("#", "run id", "reasoning.effort", "task", "prompt chars")
         for run in runs:
             table.add_row(
                 str(run.sequence),
-                run.run_id,
+                Text(run.run_id),
                 str(d.option(run.model_selection).reasoning_effort),
-                run.task_id,
+                Text(run.task_id),
                 str(len(d.task(run.task_id).prompt)),
             )
         console.print(table)
@@ -953,7 +978,7 @@ def run_api(
             min_interval=min_interval,
             on_record=lambda o: console.print(_api_outcome_line(o, len(plan_.runs)), markup=False),
             on_retry=on_retry,
-            resend_unrecorded=resend_unrecorded,
+            resend_unrecorded=resend_unrecorded or bool(resend_run),
         )
     except KeyboardInterrupt as exc:
         err_console.print(
@@ -966,8 +991,8 @@ def run_api(
     console.print(f"Recorded {len(result.recorded)} run(s) to {s.records_path}.")
     if result.skipped:
         console.print(
-            f"Skipped {len(result.skipped)} run(s) that another command recorded or held back "
-            "after this one started: " + ", ".join(r.run_id for r in result.skipped)
+            f"Skipped {len(result.skipped)} run(s) with a saved record or changed attempt history: "
+            + ", ".join(r.run_id for r in result.skipped)
         )
     if result.stopped_at is not None:
         raise StudyError(
@@ -1262,6 +1287,69 @@ def _print_comparisons(a: Analysis) -> None:
             COMPARISON_STATUS[row.status],
         )
     console.print(table)
+
+
+@app.command("api-review")
+@_errors
+def api_review_cmd(
+    study: StudyOpt = Path("."),
+    json_output: Annotated[
+        bool,
+        typer.Option("--json", help="Print per-run attempt counts and token coverage as JSON."),
+    ] = False,
+) -> None:
+    """Review possibly billed API attempts offline without sending requests."""
+    from mblab.api_review import summarize_api_attempts
+
+    result = summarize_api_attempts(_load_labeled_study(study, "Study"))
+    if json_output:
+        typer.echo(dump_json(result), nl=False)
+        return
+
+    line = functools.partial(console.print, markup=False, soft_wrap=False)
+    line("API attempt review", style="bold")
+    if result["synthetic_data"]:
+        line(DEMO_BANNER, style="bold red")
+    if result["pilot"]:
+        line(PILOT_BANNER, style="bold yellow")
+    line(
+        f"{result['unrecorded_attempts']} readable attempt(s). "
+        f"{result['held_runs']} held run(s), {result['recorded_runs']} with a saved record."
+    )
+    if result["runs"]:
+        table = _comparison_table("#", "Run ID", "State", "Attempts", "Input", "Output")
+        for row in result["runs"]:
+            attempts = row["attempts"]
+            table.add_row(
+                str(row["sequence"]),
+                Text(row["run_id"]),
+                row["state"],
+                str(attempts),
+                _review_tokens(row["input_tokens"], row["input_tokens_reported"], attempts),
+                _review_tokens(row["output_tokens"], row["output_tokens_reported"], attempts),
+            )
+        console.print(table)
+        line(
+            "Token sums cover the attempt log only (reported/attempts). "
+            "A dash means no count was reported. A log entry does not confirm a charge."
+        )
+    if result["send_blocked"]:
+        line(
+            f"Sending is blocked. Unknown run attempts {result['unknown_run_attempts']}, "
+            f"unreadable attempts {result['unreadable_unrecorded_attempts']}, "
+            f"unreadable records {result['unreadable_records']}. Run mblab validate.",
+            style="yellow",
+        )
+    elif result["held_runs"]:
+        line("Check provider activity before resending. A new request may incur another charge.")
+        line("mblab run-api --resend-run RUN_ID --dry-run")
+
+
+def _review_tokens(total: int | None, reported: int, attempts: int) -> str:
+    if not reported:
+        return "—"
+    value = str(total) if total is not None else "too large"
+    return f"{value} ({reported}/{attempts})"
 
 
 @app.command("cost")

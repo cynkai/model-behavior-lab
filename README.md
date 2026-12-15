@@ -172,7 +172,8 @@ takes a benchmark directory. `mblab <command> --help` lists all options.
 | `mblab status` | Count each planned run ID with a readable record once under its registered condition. Show the next run and validation summary. |
 | `mblab next [--copy]` | Show the next run: what to set in the client and the exact prompt |
 | `mblab record` | Record one run interactively (`--response-file`, `--paste`, `--run-id`, `--replace`) |
-| `mblab run-api` | Send the pending runs of an official-API study through the OpenAI Responses API (`--dry-run`, `--limit N`, `--min-interval`, `--yes`, `--resend-unrecorded`); needs the `api` extra and `OPENAI_API_KEY` |
+| `mblab run-api` | Send the pending runs of an official-API study through the OpenAI Responses API (`--dry-run`, `--limit N`, `--min-interval`, `--yes`, `--resend-run RUN_ID`, `--resend-unrecorded`). Sending needs the `api` extra and `OPENAI_API_KEY` |
+| `mblab api-review -s STUDY [--json]` | Review held attempts, saved records and token coverage by run offline |
 | `mblab cost -s STUDY --rates rates.json [--json]` | Estimate official-API token costs from a local rate card, with coverage counts. `--json` prints structured JSON to stdout |
 | `mblab template` | Write a CSV entry template, one row per planned run |
 | `mblab import FILE` | Import a filled CSV, a JSON array, or JSON lines — all rows valid or nothing is imported (`--dry-run`, `--replace`, `--default-tz`) |
@@ -805,17 +806,35 @@ mblab report -s api-study
   list held runs and point at the run `run-api` sends next. If the API study fails
   its preflight, all three show the reason. Progress and the registered plan remain
   available for inspection, and `next --copy` exits with code 2 before copying a prompt.
-  `mblab run-api --resend-unrecorded` sends a new request and may incur another charge.
   The report lists held attempts even when no response was saved. It shows how many attempts
   supplied input and output token counts separately. In `mblab analyze --json`,
   `environment.api_unrecorded` contains only those two counts for each readable
-  attempt. Missing or invalid counts are null. The runner checks the registered plan
-  again before the first request. An additional held attempt since the preview needs
-  a fresh preview and resend. Share `api-unrecorded.jsonl` with the
-  study.
+  attempt. Missing or invalid counts are null. Share `api-unrecorded.jsonl` with the study.
 - **UI vs. API.** A study uses one execution method. API results describe API access
   with this account and model id — not the ChatGPT app — and are compared with UI
   studies side by side, never pooled.
+
+### Review a held API run
+
+```bash
+mblab api-review -s api-study
+mblab api-review -s api-study --json
+mblab run-api -s api-study --resend-run RUN_ID --dry-run
+```
+
+Replace `RUN_ID` with a `held` ID from the review. These commands work offline without
+an SDK or API key. The review lists only runs with logged attempts. A `recorded` row
+already has a readable record and cannot be resent. Input and output totals cover
+the logged attempts only. For example, `13 (2/3)` means two of three attempts reported
+a total of 13 tokens. A dash means no count was available. A hold alone cannot
+confirm a charge.
+
+Check provider activity first. **Removing `--dry-run` may incur another charge.**
+`--resend-run` selects just the named run. The separate `--resend-unrecorded` option
+includes held runs alongside ordinary pending runs in plan order, subject to `--limit`.
+Each invocation loads a new preview. If a run's attempt history changes while you
+confirm, the runner skips it. If the records file changes during a batch, the
+runner stops. Review the files before resuming.
 
 ### Outcomes by API-reported model ID
 

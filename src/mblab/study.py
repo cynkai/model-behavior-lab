@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import contextlib
 import filecmp
+import hashlib
 import json
 import os
 import shutil
@@ -543,6 +544,15 @@ def write_jsonl(path: Path, items: Iterable[BaseModel]) -> None:
     atomic_write_text(path, text)
 
 
+def input_stamp(path: Path) -> tuple[int, int, int, int, int] | None:
+    """Detect edits and replacements, including files copied with their original timestamps."""
+    try:
+        stat = path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
 def check_ledger_destinations(path: Path, *, backup: bool = False) -> None:
     """Require an independent regular file or an unused name for each write."""
     targets = (path.with_name(path.name + ".bak"), path) if backup else (path,)
@@ -626,9 +636,35 @@ def held_token_count(value: object) -> int | None:
     return value if type(value) is int and value >= 0 else None
 
 
-def read_unrecorded_log(root: Path) -> tuple[list[dict[str, Any]], list[LineError]]:
+def held_usage_totals(values: Iterable[object]) -> tuple[int | None, int]:
+    """Return the sum and coverage of known counts, preserving a reported zero."""
+    total = reported = 0
+    for value in values:
+        count = held_token_count(value)
+        if count is not None:
+            total += count
+            reported += 1
+    if not reported:
+        return None, 0
+    try:
+        # Individually readable JSON integers can sum past Python's decimal digit limit.
+        str(total)
+    except ValueError:
+        return None, reported
+    return total, reported
+
+
+def read_unrecorded_log(
+    root: Path, *, fingerprints: dict[str, list[bytes]] | None = None
+) -> tuple[list[dict[str, Any]], list[LineError]]:
     """Entries of the unrecorded-response log, and its unreadable lines."""
     lines = load_jsonl_lines(root / UNRECORDED_FILE, _parse_unrecorded)
+    if fingerprints is not None:
+        for line in lines:
+            if line.item is not None:
+                fingerprints.setdefault(line.item["run_id"], []).append(
+                    hashlib.sha256(line.raw).digest()
+                )
     entries = [line.item for line in lines if line.error is None]
     errors = [LineError(UNRECORDED_FILE, line.number, line.error) for line in lines if line.error]
     return entries, errors
@@ -647,6 +683,14 @@ class Study:
     load_errors: list[LineError] = field(default_factory=list)
     unrecorded_attempts: dict[str, int] = field(default_factory=dict)
     _unrecorded_entries: list[dict[str, Any]] | None = field(default=None, repr=False)
+    _attempt_fingerprints: dict[str, list[bytes]] = field(
+        default_factory=dict, repr=False, compare=False
+    )
+
+    def same_held_attempts(self, other: Study, run_id: str) -> bool:
+        """Authorize a resend only for the same nonempty sequence of reviewed log lines."""
+        reviewed = self._attempt_fingerprints.get(run_id)
+        return bool(reviewed) and reviewed == other._attempt_fingerprints.get(run_id)
 
     @property
     def unrecorded_log(self) -> tuple[list[dict[str, Any]], list[LineError]]:
@@ -686,7 +730,8 @@ class Study:
         plan = load_plan(paths["plan"])
         records, record_errors = read_jsonl(paths["records"], RunRecord)
         grades, grade_errors = read_jsonl(paths["grades"], ManualGrade)
-        attempts, unrecorded_errors = read_unrecorded_log(root)
+        fingerprints: dict[str, list[bytes]] = {}
+        attempts, unrecorded_errors = read_unrecorded_log(root, fingerprints=fingerprints)
         errors = record_errors + grade_errors + unrecorded_errors
         return cls(
             root,
@@ -697,6 +742,7 @@ class Study:
             load_errors=errors,
             unrecorded_attempts=Counter(a["run_id"] for a in attempts),
             _unrecorded_entries=attempts,
+            _attempt_fingerprints=fingerprints,
         )
 
     @property

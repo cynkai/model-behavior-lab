@@ -44,6 +44,7 @@ from mblab.study import (
     append_jsonl,
     check_ledger_destinations,
     held_token_count,
+    input_stamp,
     read_unrecorded_log,
     write_lock,
 )
@@ -58,6 +59,20 @@ _KEY_PATTERN = re.compile(r"\bsk-[A-Za-z0-9_*-]{8,}")
 
 
 # -- requests ----------------------------------------------------------------------
+
+
+class _RecordsChanged(StudyError):
+    """A different writer changed the ledger while a batch was in progress."""
+
+
+def _records_stamp(path: Path) -> tuple[int, int, int, int, int] | None:
+    check_ledger_destinations(path)
+    try:
+        return input_stamp(path)
+    except OSError:
+        raise StudyError(
+            "Could not verify records.jsonl. Check the file before resuming."
+        ) from None
 
 
 def _check_log_destinations(study: Study) -> None:
@@ -182,7 +197,8 @@ class HeldRuns:
         return (
             f"{len(self.runs)} run(s) held back after a possibly billed attempt. "
             f"{UNRECORDED_FILE} lists {ids}. `mblab run-api` skips these runs. "
-            "Using --resend-unrecorded sends a new request and may incur another charge."
+            "Review with mblab api-review. --resend-run RUN_ID or --resend-unrecorded "
+            "may incur another charge."
         )
 
     def describe_log_errors(self) -> str:
@@ -475,6 +491,14 @@ def send_runs(
     with study_lock(study.root):
         # Read the study again inside the lock: runs recorded or held by another command
         # since `runs` was chosen must not be sent (and billed) a second time.
+        records_stamp = _records_stamp(study.records_path)
+
+        def require_same_records() -> None:
+            if _records_stamp(study.records_path) != records_stamp:
+                raise _RecordsChanged(
+                    "records.jsonl changed during the batch. Review it before resuming."
+                )
+
         original_log = read_attempt_bytes(study.root)
         fresh = Study.load(study.root)
         plan = check_api_study(fresh)
@@ -485,12 +509,10 @@ def send_runs(
                 "again to review the current requests."
             )
         selected = _registered_selection(plan, runs)
-        recorded = fresh.recorded_run_ids()
-        held = {
-            run_id
-            for run_id, attempts in fresh.unrecorded_attempts.items()
-            if not resend_unrecorded or attempts != study.unrecorded_attempts.get(run_id)
-        }
+        recorded = fresh.recorded_run_ids() | study.recorded_run_ids()
+        held = fresh.unrecorded_attempts.keys() | study.unrecorded_attempts.keys()
+        if resend_unrecorded:
+            held = {run_id for run_id in held if not study.same_held_attempts(fresh, run_id)}
         last_start: float | None = None
         for run in selected:
             if run.run_id in recorded or run.run_id in held:
@@ -503,7 +525,7 @@ def send_runs(
                     wait = min_interval - (clock() - last_start)
                     if wait > 0:
                         sleep(wait)
-                check_ledger_destinations(study.records_path)
+                require_same_records()
                 attempt = PendingAttempt.begin(study.root, run.run_id, original_log)
                 last_start = clock()
                 sent_at = datetime.now().astimezone()
@@ -528,9 +550,7 @@ def send_runs(
                 except Exception as exc:
                     # Unclassified SDK failures can happen after dispatch. Keep the
                     # hold and never expose arbitrary decoder or transport details.
-                    unreadable = not isinstance(exc, sdk.OpenAIError) or isinstance(
-                        exc, getattr(sdk, "APIResponseValidationError", ())
-                    )
+                    unreadable = not isinstance(exc, (sdk.APIStatusError, sdk.APIConnectionError))
                     message = (
                         "the SDK could not confirm the request outcome"
                         if unreadable
@@ -596,9 +616,15 @@ def send_runs(
                     )
                     return result
                 try:
+                    require_same_records()
                     append_jsonl(study.records_path, [record])
+                    records_stamp = _records_stamp(study.records_path)
                 except (OSError, UnicodeError, PydanticSerializationError, StudyError) as exc:
-                    reason = f"could not confirm the write to {study.records_path.name} ({type(exc).__name__})"
+                    reason = (
+                        "records.jsonl changed during the request"
+                        if isinstance(exc, _RecordsChanged)
+                        else f"could not confirm the write to {study.records_path.name} ({type(exc).__name__})"
+                    )
                     _log_unrecorded(attempt, response, reason)
                     result.stopped_at = run
                     result.stop_reason = (

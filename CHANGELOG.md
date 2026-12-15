@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### API recovery
+
+- `api-review [--json]` lists attempts, saved-record status and token coverage
+  by run offline. `run-api --resend-run RUN_ID` selects a single held run.
+- Resends skip runs whose attempt history changed during confirmation. Batches
+  stop on unexpected record edits and hold unclassified SDK failures for review.
+
 ### Trend comparisons
 
 - `change-point --metric success_rate` counts refusals, errors and incomplete

@@ -32,6 +32,11 @@
 
 ### Fixes
 
+- The API runner saves a hold before dispatch so an abrupt process exit cannot
+  cause an automatic resend. Cost summaries use the loaded attempt log.
+- Competing writers recovering a stale study lock now coordinate on the original
+  lock file. Exiting writers leave replacement locks intact.
+
 - New blind grading keys identify the registered plan. Imports reject ambiguous
   mappings and the agreement table wraps long task IDs.
 - API batches hold unreadable success responses for review. Unknown run IDs in

@@ -861,19 +861,34 @@ def test_failed_write_after_response_stops_batch_and_prevents_resend(
     assert [out.run.sequence for out in resent.recorded] == [2 if write_state == "absent" else 3]
 
 
+def fail_hold_update(monkeypatch, error=OSError):
+    """Let the provisional hold succeed, then fail while adding final evidence."""
+    from mblab import api_attempt
+
+    publish = api_attempt.atomic_write_bytes
+
+    def fail_update(path, data, *, overwrite=True):
+        if overwrite:
+            raise error("private diagnostic")
+        publish(path, data, overwrite=False)
+
+    monkeypatch.setattr(api_attempt, "atomic_write_bytes", fail_update)
+
+
 def test_double_write_failure_requires_reconciling_before_resuming(api_study, fake, monkeypatch):
     def failed_append(*args, **kwargs):
         raise OSError("synthetic storage failure")
 
     monkeypatch.setattr(api_runner, "append_jsonl", failed_append)
-    monkeypatch.setattr(api_runner, "append_json_object", failed_append)
+    fail_hold_update(monkeypatch)
 
     with pytest.raises(StudyError) as failure:
         _send(api_study, fake, limit=2)
 
     assert len(fake.client.calls) == 1
     assert "provider" in str(failure.value) and "charge" in str(failure.value)
-    assert not (api_study / api_runner.UNRECORDED_FILE).exists()
+    reloaded = Study.load(api_study)
+    assert reloaded.unrecorded_attempts == {reloaded.require_plan().runs[0].run_id: 1}
 
 
 def test_ctrl_c_waits_until_the_record_is_written(api_study, fake, monkeypatch):

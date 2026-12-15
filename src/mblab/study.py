@@ -218,7 +218,7 @@ def write_output_bytes(root: Path, path: Path, data: bytes) -> None:
 
 # -- the study-wide write lock ------------------------------------------------------
 
-_held_locks: dict[tuple[str, int], int] = {}
+_held_locks: dict[tuple[str, int, int], int] = {}
 _held_guard = threading.Lock()
 
 
@@ -229,16 +229,49 @@ def _pid_alive(pid: int) -> bool:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    except OSError:
+    except (OSError, OverflowError):
         return True  # exists but belongs to someone else, or cannot be checked
     return True
 
 
-def _lock_holder(path: Path) -> dict[str, Any]:
+def _lock_holder(path: Path, *, recover: bool) -> dict[str, Any] | None:
+    """Return the holder, {} for an unknown owner, or None to retry creation."""
+
+    def open_lock(name: str, flags: int) -> int:
+        return os.open(name, flags | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0))
+
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
+        with open(path, encoding="utf-8", opener=open_lock) as reader:
+            marker = os.fstat(reader.fileno())
+            if not stat.S_ISREG(marker.st_mode):
+                return {}
+            holder = json.load(reader)
+            if not isinstance(holder, dict):
+                return {}
+            pid = holder.get("pid")
+            if (
+                recover
+                and type(pid) is int
+                and pid > 0
+                and holder.get("host") == socket.gethostname()
+                and pid != os.getpid()
+                and not _pid_alive(pid)
+            ):
+                # Only one reclaimer can check and remove this inode. A late
+                # reclaimer may still have the old inode open after a takeover.
+                import fcntl
+
+                fcntl.flock(reader, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if os.path.samestat(marker, path.lstat()):
+                    reader.seek(0)
+                    if json.load(reader) != holder:
+                        return {}
+                    path.unlink()
+                return None
+            return holder
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, ImportError, RecursionError):
         return {}
 
 
@@ -250,7 +283,7 @@ def write_lock(root: Path, purpose: str) -> Iterator[None]:
     this computer is removed automatically.
     """
     root = Path(root)
-    key = (str(root.resolve()), threading.get_ident())
+    key = (str(root.resolve()), os.getpid(), threading.get_ident())
     with _held_guard:
         if key in _held_locks:
             _held_locks[key] += 1
@@ -277,19 +310,11 @@ def write_lock(root: Path, purpose: str) -> Iterator[None]:
             fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
             break
         except FileExistsError:
-            holder = _lock_holder(path)
-            pid = holder.get("pid")
-            stale = (
-                isinstance(pid, int)
-                and holder.get("host") == info["host"]
-                and pid != os.getpid()
-                and not _pid_alive(pid)
-            )
-            if attempt == 1 and stale:
-                path.unlink(missing_ok=True)  # left behind by a process that no longer exists
+            holder = _lock_holder(path, recover=attempt == 1)
+            if attempt == 1 and holder is None:
                 continue
             who = (
-                f"`{holder.get('purpose', 'another command')}` (pid {pid}, since "
+                f"`{holder.get('purpose', 'another command')}` (pid {holder.get('pid')}, since "
                 f"{holder.get('since', '?')})"
                 if holder
                 else "another command"
@@ -298,16 +323,23 @@ def write_lock(root: Path, purpose: str) -> Iterator[None]:
                 f"the study is being written by {who}. Wait for it to finish and try again; "
                 f"if nothing is running, delete {path}."
             ) from None
+    owned = os.fstat(fd)
+    ready = False
     try:
-        os.write(fd, json.dumps(info).encode("utf-8"))
-        os.close(fd)
+        with os.fdopen(fd, "w", encoding="utf-8") as writer:
+            json.dump(info, writer)
+        ready = True
         with _held_guard:
             _held_locks[key] = 1
         yield
     finally:
         with _held_guard:
             _held_locks.pop(key, None)
-        path.unlink(missing_ok=True)
+        with contextlib.suppress(FileNotFoundError):
+            if os.path.samestat(owned, path.lstat()) and (
+                not ready or _lock_holder(path, recover=False) == info
+            ):
+                path.unlink()
 
 
 # -- templates ---------------------------------------------------------------
@@ -617,11 +649,16 @@ class Study:
     _unrecorded_entries: list[dict[str, Any]] | None = field(default=None, repr=False)
 
     @property
+    def unrecorded_log(self) -> tuple[list[dict[str, Any]], list[LineError]]:
+        """Held attempts and their line errors from the same snapshot as the records."""
+        if self._unrecorded_entries is None:  # directly constructed studies have no disk snapshot
+            return read_unrecorded_log(self.root)
+        return self._unrecorded_entries, [e for e in self.load_errors if e.file == UNRECORDED_FILE]
+
+    @property
     def unrecorded_entries(self) -> list[dict[str, Any]]:
         """Readable held attempts from the same snapshot as the retry counts and line errors."""
-        if self._unrecorded_entries is None:  # directly constructed studies have no disk snapshot
-            return read_unrecorded_log(self.root)[0]
-        return self._unrecorded_entries
+        return self.unrecorded_log[0]
 
     @staticmethod
     def paths(root: Path) -> dict[str, Path]:

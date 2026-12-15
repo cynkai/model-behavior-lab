@@ -32,6 +32,7 @@ from typing import Any
 from pydantic_core import PydanticSerializationError
 
 from mblab import install_hint
+from mblab.api_attempt import PendingAttempt, read_attempt_bytes
 from mblab.records import api_response_status, build_record
 from mblab.schema import ApiReported, ExperimentDefinition, PlannedRun, RunPlan, RunRecord
 from mblab.study import (
@@ -40,7 +41,6 @@ from mblab.study import (
     LineError,
     Study,
     StudyError,
-    append_json_object,
     append_jsonl,
     check_ledger_destinations,
     held_token_count,
@@ -220,7 +220,7 @@ def _held_text(value: object) -> str | None:
     return value
 
 
-def _log_unrecorded(root: Path, run: PlannedRun, response: Any, reason: str) -> None:
+def _log_unrecorded(attempt: PendingAttempt, response: Any, reason: str) -> None:
     """Keep a trace of an attempt whose outcome or record could not be confirmed.
 
     Only identifiers, the status, token counts, and the reason are kept; no text.
@@ -234,7 +234,7 @@ def _log_unrecorded(root: Path, run: PlannedRun, response: Any, reason: str) -> 
             return None
 
     entry = {
-        "run_id": run.run_id,
+        "run_id": attempt.run_id,
         "received_at": datetime.now().astimezone().isoformat(),
         "response_id": _held_text(metadata("id")),
         "status": _held_text(metadata("status")),
@@ -242,14 +242,7 @@ def _log_unrecorded(root: Path, run: PlannedRun, response: Any, reason: str) -> 
         "output_tokens": held_token_count(metadata("usage", "output_tokens")),
         "reason": reason.encode("utf-8", "backslashreplace").decode("utf-8"),
     }
-    try:
-        append_json_object(root / UNRECORDED_FILE, entry)
-    except (OSError, UnicodeError, StudyError):
-        raise StudyError(
-            f"Could not confirm the hold for {run.run_id} in {UNRECORDED_FILE}. Check provider "
-            f"activity, records.jsonl and {UNRECORDED_FILE} before sending again. A retry may "
-            "incur another charge."
-        ) from None
+    attempt.finish(entry)
 
 
 # -- safety around sending ------------------------------------------------------------
@@ -482,6 +475,7 @@ def send_runs(
     with study_lock(study.root):
         # Read the study again inside the lock: runs recorded or held by another command
         # since `runs` was chosen must not be sent (and billed) a second time.
+        original_log = read_attempt_bytes(study.root)
         fresh = Study.load(study.root)
         plan = check_api_study(fresh)
         definition = fresh.definition
@@ -509,7 +503,8 @@ def send_runs(
                     wait = min_interval - (clock() - last_start)
                     if wait > 0:
                         sleep(wait)
-                _check_log_destinations(study)
+                check_ledger_destinations(study.records_path)
+                attempt = PendingAttempt.begin(study.root, run.run_id, original_log)
                 last_start = clock()
                 sent_at = datetime.now().astimezone()
                 started = time.perf_counter()
@@ -519,7 +514,7 @@ def send_runs(
                     with defer_interrupt():
                         try:
                             _log_unrecorded(
-                                study.root, run, None, "possibly billed: interrupted during request"
+                                attempt, None, "possibly billed: interrupted during request"
                             )
                         except StudyError as exc:
                             raise InterruptedRequest(
@@ -530,9 +525,9 @@ def send_runs(
                             f"It is listed in {UNRECORDED_FILE} and will be skipped on resume. "
                             "Use --resend-unrecorded only if you intend to send another request."
                         ) from None
-                except (sdk.OpenAIError, ValueError, RecursionError) as exc:
-                    # After dispatch, the decoder can also raise a plain ValueError
-                    # for large integers or RecursionError for deeply nested JSON.
+                except Exception as exc:
+                    # Unclassified SDK failures can happen after dispatch. Keep the
+                    # hold and never expose arbitrary decoder or transport details.
                     unreadable = not isinstance(exc, sdk.OpenAIError) or isinstance(
                         exc, getattr(sdk, "APIResponseValidationError", ())
                     )
@@ -543,7 +538,7 @@ def send_runs(
                     )
                     if unreadable or _possibly_billed(exc, sdk):
                         with defer_interrupt():
-                            _log_unrecorded(study.root, run, None, f"possibly billed: {message}")
+                            _log_unrecorded(attempt, None, f"possibly billed: {message}")
                         result.stopped_at = run
                         result.stop_reason = (
                             f"{message}. The request may have reached the API and been billed, "
@@ -551,6 +546,7 @@ def send_runs(
                             "(--resend-unrecorded sends it again)"
                         )
                         return result
+                    attempt.finish()
                     if _is_transient(exc, sdk) and len(failures) < max_retries:
                         failures.append(type(exc).__name__)
                         delay = retry_wait * 2 ** (len(failures) - 1)
@@ -592,7 +588,7 @@ def send_runs(
                         else "invalid response fields"
                     )
                     reason = f"response not recorded: {detail}"
-                    _log_unrecorded(study.root, run, response, reason)
+                    _log_unrecorded(attempt, response, reason)
                     result.stopped_at = run
                     result.stop_reason = (
                         f"{reason}. The attempt is listed in {UNRECORDED_FILE} and the "
@@ -603,13 +599,14 @@ def send_runs(
                     append_jsonl(study.records_path, [record])
                 except (OSError, UnicodeError, PydanticSerializationError, StudyError) as exc:
                     reason = f"could not confirm the write to {study.records_path.name} ({type(exc).__name__})"
-                    _log_unrecorded(study.root, run, response, reason)
+                    _log_unrecorded(attempt, response, reason)
                     result.stopped_at = run
                     result.stop_reason = (
                         f"{reason}. The response is logged in {UNRECORDED_FILE}. Check both "
                         "ledgers before resending; the write may have reached the records file."
                     )
                     return result
+                attempt.finish()
                 recorded.add(run.run_id)
                 study.records.append(record)
             outcome = RunOutcome(run, record, len(failures))

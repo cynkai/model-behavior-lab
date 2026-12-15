@@ -8,7 +8,7 @@ from mblab.plan import generate_plan
 from mblab.study import Study, StudyError, parse_definition, save_plan, template_text
 
 from .conftest import FIXED_NOW
-from .test_api_runner import FakeClient, _fake_module, make_response
+from .test_api_runner import FakeClient, _fake_module, fail_hold_update, make_response
 
 
 @pytest.fixture
@@ -121,10 +121,7 @@ def test_zero_usage_and_completed_empty_response_are_recorded(study: Study) -> N
 def test_failed_hold_write_gives_manual_reconciliation_guidance(
     study: Study, monkeypatch, write_error
 ) -> None:
-    def failed_write(*args):
-        raise write_error("private diagnostic")
-
-    monkeypatch.setattr(api_runner, "append_json_object", failed_write)
+    fail_hold_update(monkeypatch, write_error)
     with pytest.raises(StudyError) as raised:
         send_first(study, FakeClient([make_response(status="in_progress")]))
 
@@ -133,4 +130,4 @@ def test_failed_hold_write_gives_manual_reconciliation_guidance(
     assert "records.jsonl" in message and "api-unrecorded.jsonl" in message
     assert "provider activity" in message and "another charge" in message
     assert "private diagnostic" not in message
-    assert not Study.load(study.root).unrecorded_attempts
+    assert Study.load(study.root).unrecorded_attempts == {study.require_plan().runs[0].run_id: 1}

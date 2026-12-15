@@ -10,7 +10,7 @@ from mblab import api_runner
 from mblab.cli import app
 from mblab.study import Study
 
-from .test_api_runner import ENV, FakeClient, RateLimitError, _fake_module
+from .test_api_runner import ENV, FakeClient, RateLimitError, _fake_module, fail_hold_update
 
 
 @pytest.fixture
@@ -93,14 +93,11 @@ def test_interrupted_request_reports_a_failed_hold_write(collection, monkeypatch
     first = Study.load(root).require_plan().runs[0]
     client.script = [KeyboardInterrupt()]
 
-    def fail_save(*_args):
-        raise OSError("simulated held-ledger write failure")
-
-    monkeypatch.setattr(api_runner, "append_json_object", fail_save)
+    fail_hold_update(monkeypatch)
 
     result = CliRunner().invoke(app, ["run-api", "-s", str(root), "-y", "--limit", "1"], env=ENV)
 
     assert result.exit_code == 130
     assert first.run_id in result.output and api_runner.UNRECORDED_FILE in result.output
     assert "check" in result.output.lower() and "provider" in result.output.lower()
-    assert not Study.load(root).unrecorded_attempts
+    assert Study.load(root).unrecorded_attempts == {first.run_id: 1}

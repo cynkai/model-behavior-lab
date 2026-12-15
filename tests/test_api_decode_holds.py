@@ -49,6 +49,7 @@ def send(study: Study, client: FakeClient, *, resend: bool = False):
         json.JSONDecodeError("private diagnostic", '{"answer":', 10),
         UnicodeDecodeError("utf-8", b"\xff", 0, 1, "private diagnostic"),
         APIResponseValidationError("private diagnostic"),
+        OpenAIError("private diagnostic"),
         ValueError("private diagnostic: integer exceeds decoder limit"),
         RecursionError("private diagnostic: nested JSON"),
     ],

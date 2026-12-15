@@ -544,6 +544,15 @@ def write_jsonl(path: Path, items: Iterable[BaseModel]) -> None:
     atomic_write_text(path, text)
 
 
+def input_stamp(path: Path) -> tuple[int, int, int, int, int] | None:
+    """Detect edits and replacements, including files copied with their original timestamps."""
+    try:
+        stat = path.stat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
 def check_ledger_destinations(path: Path, *, backup: bool = False) -> None:
     """Require an independent regular file or an unused name for each write."""
     targets = (path.with_name(path.name + ".bak"), path) if backup else (path,)

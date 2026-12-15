@@ -818,6 +818,17 @@ protocol deviations. If an ID occurs more than once in this group, every copy is
 omitted. A missing or blank ID alone does not establish duplication. `mblab cost` estimates token costs with a supplied rate card under the
 coverage rules below.
 
+Immediately before each SDK call the runner writes a provisional hold to
+`api-unrecorded.jsonl` under the study lock. It contains the run ID, a local
+start time and a fixed reason. The write finishes before the request timer starts.
+After a successful record flush or a known rejection, the runner restores the
+prior log bytes (or removes a newly created log) before proceeding. For an
+uncertain outcome it replaces the provisional entry with the available evidence.
+A failed update stops the batch. An interrupted process can leave a hold even if
+the provider never received the request, or leave both a record and a hold if it
+stopped after saving. A hold alone cannot establish a charge. The cost estimate
+counts attempt entries from the same loaded snapshot as its records.
+
 Ctrl+C during an SDK request leaves its outcome unknown. The runner logs the attempt
 in `api-unrecorded.jsonl` and exits with code 130. It also logs a hold if a returned
 response cannot be converted or saved, retaining usable ID, status and token counts.

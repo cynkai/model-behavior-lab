@@ -785,6 +785,12 @@ mblab report -s api-study
   request pending. An invalid or unsupported pacing interval stops the preview or
   batch before the first request.
   `run-api` refuses to send if `experiment.yaml` changed after the plan.
+- **Interrupted requests.** Before contacting the API, the runner saves a provisional
+  entry in `api-unrecorded.jsonl`. It removes that entry once it saves the response
+  or determines it can safely move on. If the process dies, a request with no
+  recorded response stays on hold. This can include an interruption just before
+  dispatch. Check provider activity before deciding whether to resend. A saved
+  response always takes priority, even if the process stopped during cleanup.
 - **Held runs.** Ctrl+C during an SDK request, a read timeout or a dropped connection can
   leave the provider's outcome unknown. The runner logs the attempt in `api-unrecorded.jsonl`
   and skips that run on resume. The same protection applies when the SDK cannot

@@ -649,11 +649,16 @@ class Study:
     _unrecorded_entries: list[dict[str, Any]] | None = field(default=None, repr=False)
 
     @property
+    def unrecorded_log(self) -> tuple[list[dict[str, Any]], list[LineError]]:
+        """Held attempts and their line errors from the same snapshot as the records."""
+        if self._unrecorded_entries is None:  # directly constructed studies have no disk snapshot
+            return read_unrecorded_log(self.root)
+        return self._unrecorded_entries, [e for e in self.load_errors if e.file == UNRECORDED_FILE]
+
+    @property
     def unrecorded_entries(self) -> list[dict[str, Any]]:
         """Readable held attempts from the same snapshot as the retry counts and line errors."""
-        if self._unrecorded_entries is None:  # directly constructed studies have no disk snapshot
-            return read_unrecorded_log(self.root)[0]
-        return self._unrecorded_entries
+        return self.unrecorded_log[0]
 
     @staticmethod
     def paths(root: Path) -> dict[str, Path]:

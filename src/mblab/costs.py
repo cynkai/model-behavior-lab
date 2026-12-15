@@ -14,7 +14,7 @@ from mblab.plan import plan_integrity_errors
 from mblab.rates import RateCard
 from mblab.records import api_response_id, observed_api_text, unplaced_records
 from mblab.schema import ExperimentDefinition, RunRecord
-from mblab.study import RECORDS_FILE, Study, StudyError, read_unrecorded_log
+from mblab.study import RECORDS_FILE, Study, StudyError
 
 
 class PricingPayload(TypedDict):
@@ -175,7 +175,7 @@ def estimate_costs(study: Study, card: RateCard) -> CostEstimate:
         }
         for condition_id, effort in current_conditions.items()
     ]
-    held, held_errors = read_unrecorded_log(study.root)
+    held, held_errors = study.unrecorded_log
     return {
         "experiment_id": study.definition.experiment_id,
         "experiment_version": study.definition.experiment_version,

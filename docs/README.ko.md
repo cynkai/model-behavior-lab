@@ -153,7 +153,8 @@ mblab report -s my-study
 | `mblab pilot` | 프로토콜을 미리 해 보고 앱이 표시하는 라벨을 확인하는 별도 파일럿 실험 생성(`<study>-pilot`, 반복 1회) |
 | `mblab labels [--json]` | 등록된 수동 UI 실험에서 관측한 라벨 원문을 조건·표시 위치별로 집계합니다. 현재 정의에서 일치하는 선택지, 라벨 없는 회차 수, 집계에서 빠진 행 수도 표시합니다. |
 | `mblab record` | 한 회를 대화형으로 기록(`--response-file`, `--paste`, `--run-id`, `--replace`) |
-| `mblab run-api` | 공식 API 실험의 남은 회차를 OpenAI Responses API로 전송(`--dry-run`, `--limit N`, `--min-interval`, `--yes`). `api` 추가 설치와 `OPENAI_API_KEY` 필요 |
+| `mblab run-api` | 공식 API 실험의 남은 회차를 OpenAI Responses API로 전송(`--dry-run`, `--limit N`, `--min-interval`, `--yes`, `--resend-run RUN_ID`, `--resend-unrecorded`). 실제 전송에는 `api` 추가 설치와 `OPENAI_API_KEY` 필요 |
+| `mblab api-review -s STUDY [--json]` | 보류 이력, 응답 저장 여부, 토큰 수가 기록된 시도 건수를 실행별로 오프라인 조회 |
 | `mblab cost -s STUDY --rates rates.json [--json]` | 로컬 요금표로 공식 API 토큰 비용 추정, 계산 가능 건수 표시. `--json`은 구조화된 JSON을 표준 출력으로 내보냄 |
 | `mblab template` | 계획된 실행마다 한 행인 CSV 입력 양식 생성 |
 | `mblab import FILE` | 채운 CSV, JSON 배열, JSON Lines 가져오기 — 모든 행이 유효해야만 가져옴(`--dry-run`, `--replace`, `--default-tz`) |
@@ -699,15 +700,34 @@ mblab report -s api-study
   보류된 실행을 보여 주고 `run-api`가 다음에 보낼 실행을 가리킵니다. 전송 전 검사에서
   문제가 발견되면 각 도구가 이유를 표시합니다. 진행 현황과 등록된 계획은 계속 조회할 수
   있고, `next --copy`는 프롬프트를 복사하기 전에 종료 코드 2를 반환합니다.
-  `mblab run-api --resend-unrecorded`는 새 요청을 보내며 추가 요금이 발생할 수 있습니다. 보고서는
-  저장된 응답이 하나도 없을 때도 보류된 시도를 표시하고, 입력·출력 토큰 수가 기록된
+  보고서는 저장된 응답이 하나도 없을 때도 보류된 시도를 표시하고, 입력·출력 토큰 수가 기록된
   건수를 각각 보여 줍니다. `mblab analyze --json`의 `environment.api_unrecorded`에는
   시도별 입력·출력 토큰 수만 담고, 없거나 유효하지 않은 값은 `null`로 표시합니다.
-  전송 직전에 등록 계획을 다시 확인하며,
-  미리보기 이후 보류 시도가 늘어난 실행은 새로 확인해야 재전송할 수 있습니다. 실험을 공유할 때 `api-unrecorded.jsonl`도 함께
-  공유하세요.
+  실험을 공유할 때 `api-unrecorded.jsonl`도 함께 공유하세요.
 - **UI와 API.** 한 실험은 한 실행 방식만 씁니다. API 결과는 이 계정과 모델 id로 API를 쓴
   결과이지 ChatGPT 앱에 대한 결과가 아니며, UI 실험과 나란히 비교할 뿐 합치지 않습니다.
+
+### 보류된 API 실행 확인하기
+
+```bash
+mblab api-review -s api-study
+mblab api-review -s api-study --json
+mblab run-api -s api-study --resend-run RUN_ID --dry-run
+```
+
+`RUN_ID`에는 조회 결과에서 `held`로 표시된 실행 ID를 넣으세요. 위 명령은 SDK나
+API 키 없이 오프라인에서 쓸 수 있습니다. 보류 이력이 있는 실행만 표시하며, `recorded`는
+이미 읽을 수 있는 응답 기록이 있어 재전송할 수 없습니다. 입력·출력 토큰 합계는
+보류 이력에서 확인된 값만 더합니다. 예를 들어 `13 (2/3)`은 시도 3건 중 2건에서
+확인한 토큰이 총 13개라는 뜻입니다. 값이 하나도 없으면 대시로 표시합니다.
+보류 기록만으로는 과금 여부를 알 수 없습니다.
+
+제공자의 사용 내역을 먼저 확인하세요. **`--dry-run`을 빼면 추가 요금이 발생할 수 있습니다.**
+`--resend-run`은 지정한 실행 하나만 선택합니다. 별도 옵션인 `--resend-unrecorded`는
+일반 대기 실행과 보류된 실행을 합쳐 계획 순서대로 선택하며 `--limit`을 적용합니다.
+명령을 실행할 때마다 최신 자료를 다시 읽습니다. 전송을 확인하는 동안 보류 이력이 바뀐
+실행은 건너뜁니다. 일괄 전송 중 응답 기록 파일이 바뀌면 전송을 중단하므로
+파일을 검토한 뒤 재개하세요.
 
 ### API가 반환한 모델 ID별 결과
 

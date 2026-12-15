@@ -845,6 +845,32 @@ activity and both ledgers before resuming. Only one command writes to a study at
 and `run-api` reads the study again under that lock, so a run recorded meanwhile is
 skipped instead of being sent (and billed) twice.
 
+### Reviewing and resending held attempts
+
+`mblab api-review --json` groups readable log entries in registered run order.
+`held_runs` and `recorded_runs` count distinct registered IDs with log entries,
+split by whether any readable record exists. `unrecorded_attempts` counts all
+readable entries, including `unknown_run_attempts`. Unknown IDs and unreadable
+lines are counted separately and block sending. `send_blocked` reflects local
+study checks only. It says nothing about credentials or network availability.
+Review output omits raw diagnostics, unregistered IDs, response IDs and prompts.
+
+Input and output token sums cover only the attempt log, with independent
+`input_tokens_reported` and `output_tokens_reported` denominators. A reported
+zero contributes to coverage. A null sum means no valid counts when coverage
+is zero, or a total too large to print when coverage is positive. A saved record
+and a log entry may describe the same request. Do not add the two totals.
+
+`run-api --resend-run RUN_ID` requires one held ID. It excludes every other run.
+`--resend-unrecorded` includes both pending and held runs. Both options recheck
+the ordered line hashes for each selected hold under the study lock. A removed,
+new or edited attempt invalidates the selection for that run, even if the count
+is unchanged. These checks cover the current invocation. A separate dry run
+does not preserve a selection for a later command. During a batch the runner
+checks the records file identity, size and timestamps before sending and before
+appending a response. A detected change stops the batch. A response that could
+not be saved remains on hold. An unclassified SDK exception also leaves a hold.
+
 ### API-reported model IDs
 
 `mblab api-trend -s STUDY [--shared-tasks] [--json]` uses the response's `api_reported.model` as its

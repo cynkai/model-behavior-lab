@@ -182,7 +182,8 @@ class HeldRuns:
         return (
             f"{len(self.runs)} run(s) held back after a possibly billed attempt. "
             f"{UNRECORDED_FILE} lists {ids}. `mblab run-api` skips these runs. "
-            "Using --resend-unrecorded sends a new request and may incur another charge."
+            "Review with mblab api-review. --resend-run RUN_ID or --resend-unrecorded "
+            "may incur another charge."
         )
 
     def describe_log_errors(self) -> str:
@@ -485,12 +486,10 @@ def send_runs(
                 "again to review the current requests."
             )
         selected = _registered_selection(plan, runs)
-        recorded = fresh.recorded_run_ids()
-        held = {
-            run_id
-            for run_id, attempts in fresh.unrecorded_attempts.items()
-            if not resend_unrecorded or attempts != study.unrecorded_attempts.get(run_id)
-        }
+        recorded = fresh.recorded_run_ids() | study.recorded_run_ids()
+        held = fresh.unrecorded_attempts.keys() | study.unrecorded_attempts.keys()
+        if resend_unrecorded:
+            held = {run_id for run_id in held if not study.same_held_attempts(fresh, run_id)}
         last_start: float | None = None
         for run in selected:
             if run.run_id in recorded or run.run_id in held:
